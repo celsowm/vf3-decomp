@@ -8,7 +8,7 @@ static int run_case(const vf3_case *c, vf3_harness_mem *m,
 {
     uint32_t got[VF3H_NVALS];
     memcpy(got, c->in, sizeof(got));
-    int modeled = vf3_f9f9a8_guard(c->in, got, &m->ram);
+    int modeled = vf3_f9f9a8(c->in, got, &m->ram);
     if (modeled < 0)
         return -1;
     if (modeled == 0) {
