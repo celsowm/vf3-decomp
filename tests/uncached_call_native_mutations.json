@@ -5,7 +5,7 @@
  { "name": "T_inverted", "subs": [["a->sr = (a->sr & ~1u) | (zero ? 1u : 0u);", "a->sr = (a->sr & ~1u) | (zero ? 0u : 1u);"]] },
  { "name": "answer_inverted", "subs": [["    R(0) = zero ? 0u : 1u;", "    R(0) = zero ? 1u : 0u;"]] },
  { "name": "pr_push_removed", "subs": [["    WR(R(15), pr0);", "    /* push dropped */"]] },
- { "name": "pr_pop_removed", "subs": [["    R(16) = RD(R(15));\n    R(15) += 4u;", "    R(15) += 4u;"]] },
+ { "name": "pr_pop_removed", "subs": [["    a->pr = RD(R(15));\n    R(15) += 4u;", "    R(15) += 4u;"]] },
  { "name": "continuation_ignores_alias", "subs": [["    a->pr = (base & 0xff000000u) | 0x0c000000u | CONT;", "    a->pr = 0x0c000000u | CONT;"]] },
  { "name": "callee_alias_not_set", "subs": [["    vf3_native_call_alias = target & 0xff000000u;", "    vf3_native_call_alias = 0u;"]] },
  { "name": "mask_register_not_set", "subs": [["    R(2) = RD(MIRROR_MASK_ADDR);", "    R(2) = 0u;"]] },
