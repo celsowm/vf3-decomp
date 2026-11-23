@@ -73,7 +73,7 @@ address,name,native_symbol,mapped,differential,mutation,capture,runtime_call,con
 0x0c04409c,table_getter_1,vf3_native_table_getter_1,1,1,1,0,0,1,table_getter_native_replay.c,table_getter_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c0440c8,table_getter_0,vf3_native_table_getter_0,1,1,1,0,0,1,table_getter_native_replay.c,table_getter_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c053ca4,node_query,vf3_native_node_query,1,1,1,0,0,1,node_query_native_replay.c,node_query_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
-0x0c0ab870,node_handler,vf3_native_node_handler,0,0,0,0,0,0,,,No native definition for vf3_native_node_handler in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
+0x0c0ab870,node_handler,vf3_native_node_handler,1,1,1,0,0,1,node_handler_native_replay.c,node_handler_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c09d4b0,halfword_frame,vf3_native_halfword_frame,1,1,1,0,1,1,native_pose_callees_replay.c,pose_callees_halfword_frame_mutations.json,No captured oracle leg for this entry.
 0x0c0961f4,status_flags,vf3_native_status_flags,1,1,1,0,0,1,status_flags_native_replay.c,status_flags_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c044c7c,table_grow,vf3_native_table_grow,1,1,1,0,0,1,table_grow_native_replay.c,table_grow_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
