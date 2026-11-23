@@ -63,6 +63,7 @@ MUTATION_GROUPS = {
     "matrix_wrappers": ["store_keep_translation", "xform_axis", "rotate_euler",
                         "vec3_load", "call_seq_da1e", "root_orientation"],
     "matrix_concat": ["matrix_concat_parent"],
+    "matrix_op_dispatch": ["matrix_op_dispatch_38"],
     "sin_cos": ["sin_u16", "cos_u16"],
     "vertex_writer": ["vertex_writer0", "vertex_writer1"],
     "div_helpers": ["div_signed", "div_s32", "div_u32", "mod_u32", "mod_s32"],
@@ -255,6 +256,15 @@ def find_notes(address: str, name: str, symbol: str) -> list[str]:
 
 
 def main() -> None:
+    # Verification results are written by the audit tools, not derived from
+    # the source tree.  Preserve them across ledger regeneration.
+    prior = {}
+    if OUT_JSON.exists():
+        try:
+            old = json.loads(OUT_JSON.read_text(encoding="utf-8"))
+            prior = {(r["address"], r["name"]): r for r in old.get("rows", [])}
+        except (ValueError, KeyError, TypeError):
+            prior = {}
     defs, build_sources = native_definitions()
     targets = cmake_test_targets()
     plan = plan_rows()
@@ -293,6 +303,7 @@ def main() -> None:
         if not integrations:
             limitations.append("No runtime call site; integration unverified.")
         work = plan.get(row["address"])
+        before = prior.get((row["address"], row["name"]), {})
         row_out = {
             **row,
             "plan_group": work["group"] if work else None,
@@ -318,6 +329,10 @@ def main() -> None:
             "notes": notes,
             "limitations": limitations,
         }
+        for key in ("mutation_result_reported", "mutation_result_verified",
+                    "differential_result"):
+            if key in before:
+                row_out[key] = before[key]
         ledger.append(row_out)
 
     OUT_JSON.write_text(json.dumps({
