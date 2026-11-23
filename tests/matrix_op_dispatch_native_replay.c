@@ -44,6 +44,8 @@ static const struct scenario scenarios[] = {
     { "distinct slots", 0x8c035ce8u, NODE, 0x0c03ccb0u, 0x0c03c610u, NODE_WORD, 0 },
     { "relocated pointer word", 0x8c035ce8u, NODE, 0x0c03ccb0u, 0u, NODE_WORD + 0x40u, 0 },
     { "fr negate leaf, +0x50", 0x8c035ce8u, NODE, 0x0c03c610u, 0u, NODE_WORD, 0 },
+    { "matrix_store, +0x50", 0x8c035ce8u, NODE, 0x0c03b620u, 0u, NODE_WORD, 0 },
+    { "matrix_load, +0x50", 0x8c035ce8u, NODE, 0x0c03bd80u, 0u, NODE_WORD, 0 },
     { "unknown target", 0x8c035ce8u, NODE, 0x0c123456u, 0u, NODE_WORD, 1 },
 };
 
