@@ -58,27 +58,31 @@ static void op_negate_xf8_11(vf3_native_aim *a)
     for (int i = 8; i < 12; ++i) a->xm[i] = -a->xm[i];
 }
 
-struct op_entry { uint32_t guest; native_op_fn fn; };
+struct op_entry {
+    uint32_t guest;
+    native_op_fn fn;
+    int target_in_r0;             /* 0 when the leaf writes its own r0 */
+};
 
 static const struct op_entry ops[] = {
-    { 0x0c03b450u, vf3_native_xform_point },
-    { 0x0c03b4b0u, op_xform_vector },
-    { 0x0c03b530u, vf3_native_matrix_copy },
-    { 0x0c03b620u, vf3_native_matrix_store },
-    { 0x0c03b820u, vf3_native_xf_store },
-    { 0x0c03bd80u, vf3_native_matrix_load },
-    { 0x0c03c0e0u, op_matrix_concat },
-    { 0x0c03c4a0u, vf3_native_matrix_pop },
-    { 0x0c03c4f0u, vf3_native_matrix_push },
-    { 0x0c03c610u, op_negate_xf8_11 },
-    { 0x0c03c6c0u, op_rotate_x },
-    { 0x0c03c880u, op_rotate_y },
-    { 0x0c03c940u, op_rotate_z },
-    { 0x0c03c970u, op_rotate_sc },
-    { 0x0c03cbd0u, vf3_native_matrix_set_translation },
-    { 0x0c03cc60u, op_translate_by },
-    { 0x0c03cc90u, vf3_native_vec3_load },
-    { 0x0c03ccb0u, vf3_native_xmtrx_identity },
+    { 0x0c03b450u, vf3_native_xform_point, 1 },
+    { 0x0c03b4b0u, op_xform_vector, 1 },
+    { 0x0c03b530u, vf3_native_matrix_copy, 1 },
+    { 0x0c03b620u, vf3_native_matrix_store, 0 },
+    { 0x0c03b820u, vf3_native_xf_store, 1 },
+    { 0x0c03bd80u, vf3_native_matrix_load, 1 },
+    { 0x0c03c0e0u, op_matrix_concat, 1 },
+    { 0x0c03c4a0u, vf3_native_matrix_pop, 1 },
+    { 0x0c03c4f0u, vf3_native_matrix_push, 1 },
+    { 0x0c03c610u, op_negate_xf8_11, 1 },
+    { 0x0c03c6c0u, op_rotate_x, 1 },
+    { 0x0c03c880u, op_rotate_y, 1 },
+    { 0x0c03c940u, op_rotate_z, 1 },
+    { 0x0c03c970u, op_rotate_sc, 1 },
+    { 0x0c03cbd0u, vf3_native_matrix_set_translation, 1 },
+    { 0x0c03cc60u, op_translate_by, 1 },
+    { 0x0c03cc90u, vf3_native_vec3_load, 1 },
+    { 0x0c03ccb0u, vf3_native_xmtrx_identity, 1 },
 };
 
 static int dispatch(vf3_native_aim *a, uint32_t slot)
@@ -106,7 +110,7 @@ static int dispatch(vf3_native_aim *a, uint32_t slot)
             ops[i].fn(a);
             /* the guest leaves the operation's address in r0 after the tail
              * transfer; none of these matrix leaves overwrites it. */
-            R(0) = target;
+            if (ops[i].target_in_r0) R(0) = target;
             return 1;                /* the operation returns to pr */
         }
     }

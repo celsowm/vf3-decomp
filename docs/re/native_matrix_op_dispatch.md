@@ -25,10 +25,13 @@ window.
 
 `tests/matrix_op_dispatch_native_replay.c` (`vf3nativeopdispatch`) runs the
 native dispatchers and the retained generated translation over the same RAM
-fixture.  Nine cases cover both slots, a null node, distinct slot values, a
-relocated pointer word (to catch a hard-coded global), the negate leaf and
-an unknown target.  **9/9 cases pass**; the unknown-target case asserts the
-native side refuses the target.
+fixture.  Eleven cases cover both slots, a null node, distinct slot values, a
+relocated pointer word (to catch a hard-coded global), the negate leaf,
+matrix_store, matrix_load and an unknown target.  **11/11 cases pass**; the
+unknown-target case asserts the native side refuses the target.  The
+per-operation `target_in_r0` flag is needed because matrix_store's generated
+body leaves the destination in r0 while the other leaves leave the operation
+address.
 
 `tests/matrix_op_dispatch_native_mutations.json` changes twelve observable
 decisions or effects.  Its gate run is recorded in the ledger; the intended
@@ -43,8 +46,9 @@ python tools/mutate.py --port src/native/matrix_op_dispatch.c \
 
 ## Limitations
 
-Only two of the 18 operation targets (matrix_identity and the negate leaf)
-are exercised by the differential fixture so far; the other native leaves
+Four of the 18 operation targets (matrix_identity, the negate leaf,
+matrix_store and matrix_load) are exercised by the differential fixture so
+far; the other native leaves
 are individually proved by their own tests, but the dispatcher-to-leaf wiring
 for those targets is not yet covered.  No captured oracle corpus is used; the
 evidence is differential against the generated translation.
