@@ -1,0 +1,13 @@
+[
+ { "name": "mirror_mask_slot_wrong", "subs": [["#define MIRROR_MASK_ADDR 0x0c011a78u", "#define MIRROR_MASK_ADDR 0x0c011a7cu"]] },
+ { "name": "offset_subtracted", "subs": [["    R(3) += R(0);", "    R(3) -= R(0);"]] },
+ { "name": "mirror_and_not_or", "subs": [["    R(0) = R(3) | R(2);", "    R(0) = R(3) & R(2);"]] },
+ { "name": "T_inverted", "subs": [["a->sr = (a->sr & ~1u) | (zero ? 1u : 0u);", "a->sr = (a->sr & ~1u) | (zero ? 0u : 1u);"]] },
+ { "name": "answer_inverted", "subs": [["    R(0) = zero ? 0u : 1u;", "    R(0) = zero ? 1u : 0u;"]] },
+ { "name": "pr_push_removed", "subs": [["    WR(R(15), pr0);", "    /* push dropped */"]] },
+ { "name": "pr_pop_removed", "subs": [["    R(16) = RD(R(15));\n    R(15) += 4u;", "    R(15) += 4u;"]] },
+ { "name": "continuation_ignores_alias", "subs": [["    a->pr = (base & 0xff000000u) | 0x0c000000u | CONT;", "    a->pr = 0x0c000000u | CONT;"]] },
+ { "name": "callee_alias_not_set", "subs": [["    vf3_native_call_alias = target & 0xff000000u;", "    vf3_native_call_alias = 0u;"]] },
+ { "name": "mask_register_not_set", "subs": [["    R(2) = RD(MIRROR_MASK_ADDR);", "    R(2) = 0u;"]] },
+ { "name": "base_ignores_alias", "subs": [["        (vf3_native_call_alias_pc == (ENTRY & 0x1fffffffu))", "        (0)"]] }
+]
