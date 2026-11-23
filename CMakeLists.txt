@@ -6796,6 +6796,7 @@ add_library(vf3nativeview STATIC
     src/native/float_to_short.c
     src/native/tri_winding.c
     src/native/terrain_quad_test.c
+    src/native/matrix_op_dispatch.c
     src/native/vec_shift.c
     src/native/color_pack.c
     src/native/atan_turn.c
@@ -7033,6 +7034,9 @@ target_include_directories(vf3nativetriwinding PRIVATE src/fight src/native)
 add_executable(vf3nativeterrainquad tests/terrain_quad_test_native_replay.c)
 target_link_libraries(vf3nativeterrainquad PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativeterrainquad PRIVATE src/fight src/native)
+add_executable(vf3nativeopdispatch tests/matrix_op_dispatch_native_replay.c)
+target_link_libraries(vf3nativeopdispatch PRIVATE vf3core vf3nativeview vf3nativegame)
+target_include_directories(vf3nativeopdispatch PRIVATE src/fight src/native)
 add_executable(vf3nativevecshift tests/vec_shift_native_replay.c)
 target_link_libraries(vf3nativevecshift PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativevecshift PRIVATE src/fight src/native)
