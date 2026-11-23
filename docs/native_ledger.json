@@ -5093,28 +5093,31 @@
       "plan_work": "Compare both handler calls, their order and combined result.",
       "native_symbol": "vf3_native_node_query",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/node_query.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
-        "runtime_call_site": true,
-        "contract_reviewed": false
+        "runtime_call_site": false,
+        "contract_reviewed": true
       },
       "tests": [
         "node_query_native_replay.c"
       ],
       "differential_target": "vf3nativenodequery",
-      "mutation_files": [],
-      "mutation_result_reported": null,
-      "oracle_tests": [],
-      "runtime_call_sites": [
+      "mutation_files": [
         {
-          "file": "src/native/node_query.c",
-          "calls": 1
+          "file": "node_query_native_mutations.json",
+          "matched": 9,
+          "total": 9
         }
       ],
+      "mutation_result_reported": null,
+      "oracle_tests": [],
+      "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_node_query.md",
@@ -5122,8 +5125,8 @@
         "docs/re/reios_exec_server.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_node_query in vf3nativeview/vf3nativegame.",
-        "No captured oracle leg for this entry."
+        "No captured oracle leg for this entry.",
+        "No runtime call site; integration unverified."
       ],
       "differential_result": {
         "status": "pass",
@@ -5137,6 +5140,15 @@
           "PASS: 5/5 cases"
         ],
         "fail_lines": []
+      },
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "node_query_native_mutations.json",
+        "port": "src/native/node_query.c",
+        "matched_subs": 9,
+        "total_subs": 9,
+        "summary": "9/9 mutations caught",
+        "returncode": 0
       }
     },
     {
