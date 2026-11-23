@@ -143,6 +143,7 @@
     "src/native/strip_light.c",
     "src/native/strip_vertex_lit.c",
     "src/native/strlen.c",
+    "src/native/table_getter.c",
     "src/native/table_grow.c",
     "src/native/table_probe.c",
     "src/native/tenpp_fill.c",
@@ -4895,30 +4896,62 @@
       "plan_work": "Test the handler's three frame words, lookup and mirror-aware continuation.",
       "native_symbol": "vf3_native_table_getter",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/table_getter.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "table_getter_native_replay.c"
+      ],
+      "differential_target": "vf3nativetablegetter",
+      "mutation_files": [
+        {
+          "file": "table_getter_native_mutations.json",
+          "matched": 9,
+          "total": 9
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_table_getter.md",
         "docs/re/table_getter.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_table_getter in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "table_getter_native_mutations.json",
+        "port": "src/native/table_getter.c",
+        "matched_subs": 9,
+        "total_subs": 9,
+        "summary": "9/9 mutations caught",
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  answer = 22, handler pr = 0c0440aa",
+          "== 0 words, busy slot",
+          "  answer = 31, handler pr = 0c0440d2",
+          "== 1 word, 0x8c mirror",
+          "  answer = 41, handler pr = 8c0440aa",
+          "PASS: 6/6 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c04409c",
@@ -4928,30 +4961,62 @@
       "plan_work": "Test the one-word variant and its own continuation.",
       "native_symbol": "vf3_native_table_getter_1",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/table_getter.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "table_getter_native_replay.c"
+      ],
+      "differential_target": "vf3nativetablegetter",
+      "mutation_files": [
+        {
+          "file": "table_getter_native_mutations.json",
+          "matched": 9,
+          "total": 9
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_table_getter.md",
         "docs/re/table_getter.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_table_getter_1 in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "table_getter_native_mutations.json",
+        "port": "src/native/table_getter.c",
+        "matched_subs": 9,
+        "total_subs": 9,
+        "summary": "9/9 mutations caught",
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  answer = 22, handler pr = 0c0440aa",
+          "== 0 words, busy slot",
+          "  answer = 31, handler pr = 0c0440d2",
+          "== 1 word, 0x8c mirror",
+          "  answer = 41, handler pr = 8c0440aa",
+          "PASS: 6/6 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c0440c8",
@@ -4961,30 +5026,62 @@
       "plan_work": "Test the zero-word variant, target selection and alias.",
       "native_symbol": "vf3_native_table_getter_0",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/table_getter.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "table_getter_native_replay.c"
+      ],
+      "differential_target": "vf3nativetablegetter",
+      "mutation_files": [
+        {
+          "file": "table_getter_native_mutations.json",
+          "matched": 9,
+          "total": 9
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_table_getter.md",
         "docs/re/table_getter.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_table_getter_0 in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "table_getter_native_mutations.json",
+        "port": "src/native/table_getter.c",
+        "matched_subs": 9,
+        "total_subs": 9,
+        "summary": "9/9 mutations caught",
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  answer = 22, handler pr = 0c0440aa",
+          "== 0 words, busy slot",
+          "  answer = 31, handler pr = 0c0440d2",
+          "== 1 word, 0x8c mirror",
+          "  answer = 41, handler pr = 8c0440aa",
+          "PASS: 6/6 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c053ca4",
@@ -8721,6 +8818,15 @@
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
       ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "gd_service_stub_native_mutations.json",
+        "port": "src/native/gd_service_stub.c",
+        "matched_subs": 7,
+        "total_subs": 7,
+        "summary": "7/7 mutations caught",
+        "returncode": 0
+      },
       "differential_result": {
         "status": "pass",
         "exit": 0,
@@ -8733,15 +8839,6 @@
           "PASS: 3/3 cases"
         ],
         "fail_lines": []
-      },
-      "mutation_result_verified": {
-        "status": "pass",
-        "mutation_file": "gd_service_stub_native_mutations.json",
-        "port": "src/native/gd_service_stub.c",
-        "matched_subs": 7,
-        "total_subs": 7,
-        "summary": "7/7 mutations caught",
-        "returncode": 0
       }
     },
     {
@@ -8787,6 +8884,15 @@
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
       ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "gd_service_stub_native_mutations.json",
+        "port": "src/native/gd_service_stub.c",
+        "matched_subs": 7,
+        "total_subs": 7,
+        "summary": "7/7 mutations caught",
+        "returncode": 0
+      },
       "differential_result": {
         "status": "pass",
         "exit": 0,
@@ -8799,15 +8905,6 @@
           "PASS: 3/3 cases"
         ],
         "fail_lines": []
-      },
-      "mutation_result_verified": {
-        "status": "pass",
-        "mutation_file": "gd_service_stub_native_mutations.json",
-        "port": "src/native/gd_service_stub.c",
-        "matched_subs": 7,
-        "total_subs": 7,
-        "summary": "7/7 mutations caught",
-        "returncode": 0
       }
     },
     {

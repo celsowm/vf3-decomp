@@ -28,6 +28,9 @@ PREFERRED_GATE = {
     "aim_frame_b": "native_motion_aimframe_mutations.json",
     "gd_get_cmd_stat_stub": "gd_service_stub_native_mutations.json",
     "gd_exec_server_stub": "gd_service_stub_native_mutations.json",
+    "table_getter": "table_getter_native_mutations.json",
+    "table_getter_1": "table_getter_native_mutations.json",
+    "table_getter_0": "table_getter_native_mutations.json",
 }
 
 

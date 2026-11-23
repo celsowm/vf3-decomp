@@ -1,0 +1,11 @@
+[
+ { "name": "three_word_displacement", "subs": [["{ 3u, 16u,", "{ 3u, 12u,"]] },
+ { "name": "one_word_count", "subs": [["{ 1u, 8u,", "{ 1u, 2u,"]] },
+ { "name": "mirror_rule_inverted", "subs": [["((pr0 & 0xff000000u) == 0x0c000000u) ? 0x0c000000u : 0x8c000000u", "((pr0 & 0xff000000u) != 0x0c000000u) ? 0x0c000000u : 0x8c000000u"]] },
+ { "name": "T_inverted", "subs": [["((R(1) == 0u) ? 1u : 0u)", "((R(1) != 0u) ? 1u : 0u)"]] },
+ { "name": "fallback_never_called", "subs": [["    if (R(1) != 0u) {", "    if (0) {"]] },
+ { "name": "fallback_always_called", "subs": [["    if (R(1) != 0u) {", "    if (1) {"]] },
+ { "name": "answer_from_saved_r14", "subs": [["    R(0) = RD(R(15));", "    R(0) = R(14);"]] },
+ { "name": "pr_pop_removed", "subs": [["    a->pr = RD(R(15));", "    a->pr = base | v->cont_handler;"]] },
+ { "name": "index_read_as_byte", "subs": [["vf3_aim_h16(a, G_INDEX)", "vf3_aim_u8(a, G_INDEX)"]] }
+]
