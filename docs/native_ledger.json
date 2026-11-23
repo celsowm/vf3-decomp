@@ -95,6 +95,7 @@
     "src/native/move_cap.c",
     "src/native/negate_copy.c",
     "src/native/negate_run.c",
+    "src/native/node_query.c",
     "src/native/node_rotate.c",
     "src/native/pack_expand.c",
     "src/native/pair_verdict.c",
@@ -4923,6 +4924,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/native_table_getter.md",
         "docs/re/table_getter.md"
       ],
@@ -5097,25 +5099,45 @@
         "differential_tested": false,
         "mutation_tested": false,
         "capture_tested": false,
-        "runtime_call_site": false,
+        "runtime_call_site": true,
         "contract_reviewed": false
       },
-      "tests": [],
-      "differential_target": null,
+      "tests": [
+        "node_query_native_replay.c"
+      ],
+      "differential_target": "vf3nativenodequery",
       "mutation_files": [],
       "mutation_result_reported": null,
       "oracle_tests": [],
-      "runtime_call_sites": [],
+      "runtime_call_sites": [
+        {
+          "file": "src/native/node_query.c",
+          "calls": 1
+        }
+      ],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_node_query.md",
         "docs/re/node_query.md",
         "docs/re/reios_exec_server.md"
       ],
       "limitations": [
         "No native definition for vf3_native_node_query in vf3nativeview/vf3nativegame.",
-        "No captured oracle leg for this entry.",
-        "No runtime call site; integration unverified."
-      ]
+        "No captured oracle leg for this entry."
+      ],
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  answer = 0",
+          "== index three",
+          "  answer = 1",
+          "== 0x8c mirror",
+          "  answer = 1",
+          "PASS: 5/5 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c0ab870",
@@ -8812,6 +8834,7 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_gd_service_stub.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/reios_exec_server.md"
       ],
       "limitations": [
@@ -8878,6 +8901,7 @@
         "docs/re/boot_asic_order.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_gd_service_stub.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/reios_exec_server.md"
       ],
       "limitations": [
