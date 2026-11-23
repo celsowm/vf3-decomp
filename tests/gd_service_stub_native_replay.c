@@ -64,10 +64,9 @@ static int guest_bios(uint32_t entry, vf3_matrix_state *s,
     return 1;
 }
 
-static int native_bios(vf3_native_aim *a, uint32_t call)
+static int native_bios(vf3_native_aim *a, uint32_t call, uint32_t vector)
 {
-    /* the native boundary carries the call number, not the vector address */
-    seen_entry = VECTOR;
+    seen_entry = vector;
     seen_call = call;
     a->r[0] = current->answer;
     return 1;

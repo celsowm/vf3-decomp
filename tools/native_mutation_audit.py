@@ -21,6 +21,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LEDGER = ROOT / "docs/native_ledger.json"
 
+# Gates whose file name is not derived from the registry name or symbol.
+PREFERRED_GATE = {
+    "matrix_transpose": "xmtrx_transpose_native_mutations.json",
+    "aim_frame": "native_motion_aimframe_mutations.json",
+    "aim_frame_b": "native_motion_aimframe_mutations.json",
+    "gd_get_cmd_stat_stub": "gd_service_stub_native_mutations.json",
+    "gd_exec_server_stub": "gd_service_stub_native_mutations.json",
+}
+
 
 def load_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
@@ -38,15 +47,13 @@ def choose_gate(row: dict):
     # targets native C; a bare *_mutations.json usually targets the readable
     # port.
     short = row["native_symbol"].removeprefix("vf3_native_")
-    # Some gates are named after the source file rather than the registry
-    # name (matrix_transpose lives in xmtrx_transpose.c).
-    source_stems = {Path(f).stem + "_native" for f in row["definition_files"]}
+    preferred = PREFERRED_GATE.get(row["name"])
     candidates = sorted(
         candidates,
         key=lambda m: (
-            m["file"][:-len("_mutations.json")] not in
-                {row["name"], short, row["name"] + "_native",
-                 short + "_native"} | source_stems,
+            (m["file"] != preferred and
+             m["file"][:-len("_mutations.json")] not in
+             {row["name"], short, row["name"] + "_native", short + "_native"}),
             not m["file"].endswith("_native_mutations.json"),
             -m["matched"]),
     )
@@ -65,7 +72,7 @@ def choose_gate(row: dict):
             n = sum(1 for s in subs if s in body)
             if n and (best is None or n > best[1]):
                 best = (src.relative_to(ROOT).as_posix(), n)
-        if best is None:
+        if best is None or best[1] * 2 < len(subs):
             for src in sorted((ROOT / "src/native").glob("*.c")):
                 body = src.read_text(encoding="utf-8", errors="replace")
                 n = sum(1 for s in subs if s in body)

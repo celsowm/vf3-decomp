@@ -10,9 +10,12 @@ pool, sets `r6 = 0`, `r7 = call` and tail-calls the BIOS entry:
   `0x0C0430C0` and `0x0C0430C4`.
 
 The pointer slot holds the address of the word that holds the vector, so the
-native port reproduces the **double** indirection.  The drive state behind the
-answer is external: the native function takes an explicit service callback
-and fails closed if none is supplied.  No synthetic drive state is invented.
+native port reproduces the **double** indirection.  The callback carries both
+the call number and the computed vector address; the first version of the
+boundary omitted the vector and a single-indirection mutation was invisible.
+The drive state behind the answer is external: the native function takes an
+explicit service callback and fails closed if none is supplied.  No synthetic
+drive state is invented.
 
 Evidence: `tests/gd_service_stub_native_replay.c` (`vf3nativegdstub`) runs the
 generated translation with a family hook and the native port with a callback
@@ -20,7 +23,10 @@ double over the same RAM, including a relocated vector word.  It compares the
 declared registers, the recorded call number and entry, and all RAM:
 **3/3 cases pass**.  `tests/gd_service_stub_native_mutations.json` has seven
 mutations (both call slots, both pointer slots, single indirection, r6, call
-number and the handler call); its gate is pending the CMake registration.
+number and the handler call); `python tools/mutate.py --port
+src/native/gd_service_stub.c --exe build/vf3nativegdstub.exe --mutations
+tests/gd_service_stub_native_mutations.json --target vf3nativegdstub
+--keep-going` catches **7/7**.
 
 No captured corpus is used.  The service model behind the callback is a
 separate milestone; this port only proves the dispatch boundary.

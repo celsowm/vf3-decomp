@@ -27,7 +27,7 @@ static int stub(vf3_native_aim *a, uint32_t call_slot, uint32_t ptr_slot,
     R(7) = RD(call_slot);
     /* the pool holds the address of the word that holds the BIOS entry */
     R(0) = RD(RD(ptr_slot));
-    if (!handler || !handler(a, R(7))) return 0;
+    if (!handler || !handler(a, R(7), R(0))) return 0;
     /* a tail transfer: pr and the stack are untouched */
     return 1;
 }
