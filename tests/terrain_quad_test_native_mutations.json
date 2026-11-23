@@ -1,0 +1,14 @@
+[
+ { "name": "ignored_bit_inverted", "subs": [["    if (flags & 1u) {", "    if (!(flags & 1u)) {"]] },
+ { "name": "initial_T_inverted", "subs": [["(((flags & 1u) == 0u) ? 1u : 0u)", "(((flags & 1u) != 0u) ? 1u : 0u)"]] },
+ { "name": "degenerate_test_removed", "subs": [["    if (F(4) == F(3)) goto done;", "    if (0) goto done;"]] },
+ { "name": "one_side_inverted", "subs": [["    return ((bits & RIGHT) != 0) != ((bits & LEFT) != 0);", "    return ((bits & RIGHT) != 0) == ((bits & LEFT) != 0);"]] },
+ { "name": "single_sided_gate_removed", "subs": [["    if (single_sided) goto done;", "    if (0) goto done;"]] },
+ { "name": "abc_ignores_w3", "subs": [["    const uint32_t abc = w3 | (abc_ab & SIDES);", "    const uint32_t abc = w3;"]] },
+ { "name": "cda_mix_dropped", "subs": [["    const uint32_t both = abc_ab | (cda & SIDES);", "    const uint32_t both = cda & SIDES;"]] },
+ { "name": "first_triangle_answer", "subs": [["        result = 2u;", "        result = 4u;"]] },
+ { "name": "second_triangle_answer", "subs": [["    if (one_side(both)) result = 4u;", "    if (one_side(both)) result = 2u;"]] },
+ { "name": "fr15_stack_slot_moved", "subs": [["    WR(sp0 - 24u - slot, saved_f[0]);", "    WR(sp0 - 20u - slot, saved_f[0]);"]] },
+ { "name": "r14_restore_skipped", "subs": [["    for (int i = 0; i < 6; ++i) R(pushed[i]) = saved_r[i];", "    for (int i = 1; i < 6; ++i) R(pushed[i]) = saved_r[i];"]] },
+ { "name": "frame_word_not_written", "subs": [["    WR(f, single_sided);", "    WR(f, 0u);"]] }
+]
