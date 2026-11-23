@@ -1,0 +1,11 @@
+[
+ { "name": "record_kind_wrong", "subs": [["#define RECORD_KIND 14u", "#define RECORD_KIND 13u"]] },
+ { "name": "status_sign_inverted", "subs": [["(int32_t)R(4) >= 0", "(int32_t)R(4) < 0"]] },
+ { "name": "first_header_word_wrong", "subs": [["set_t(a, R(0) == 1u)) goto done;", "set_t(a, R(0) == 2u)) goto done;"]] },
+ { "name": "expected_from_constant", "subs": [["R(3) = vf3_aim_h16(a, G_EXPECTED);", "R(3) = 0u;"]] },
+ { "name": "flag_a_not_checked", "subs": [["vf3_aim_u8(a, R(15) + HDR_FLAG_A)", "vf3_aim_u8(a, R(15) + HDR_FLAG_B)"]] },
+ { "name": "pr_push_dropped", "subs": [["    WR(sp - 8u, pr0);", "    /* pr push dropped */"]] },
+ { "name": "header_skip_wrong", "subs": [["    R(15) += 12u;", "    R(15) += 16u;"]] },
+ { "name": "first_callback_skipped", "subs": [["    if (!first || !first(a)) return 0;", "    if (!first) return 0;"]] },
+ { "name": "final_flag_test_inverted", "subs": [["    if (set_t(a, R(0) == 0u)) answer = 1u;", "    if (!set_t(a, R(0) == 0u)) answer = 1u;"]] }
+]
