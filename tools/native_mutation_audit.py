@@ -31,25 +31,46 @@ def choose_gate(row: dict):
     candidates = row.get("mutation_files") or []
     if not candidates:
         return None
-    # Prefer the native gate: a *_native_mutations.json list targets native
-    # C, a bare *_mutations.json usually targets the readable port.
+    # Prefer the list written for this exact entry (its stem matches the
+    # entry name or native symbol); a grouped list can name mutations whose
+    # substitutions live in a sibling source file, and using it for the wrong
+    # entry makes every mutation invisible.  A *_native_mutations.json list
+    # targets native C; a bare *_mutations.json usually targets the readable
+    # port.
+    short = row["native_symbol"].removeprefix("vf3_native_")
+    # Some gates are named after the source file rather than the registry
+    # name (matrix_transpose lives in xmtrx_transpose.c).
+    source_stems = {Path(f).stem + "_native" for f in row["definition_files"]}
     candidates = sorted(
         candidates,
-        key=lambda m: (not m["file"].endswith("_native_mutations.json"),
-                       -m["matched"]),
+        key=lambda m: (
+            m["file"][:-len("_mutations.json")] not in
+                {row["name"], short, row["name"] + "_native",
+                 short + "_native"} | source_stems,
+            not m["file"].endswith("_native_mutations.json"),
+            -m["matched"]),
     )
     for candidate in candidates:
         path = ROOT / "tests" / candidate["file"]
         subs = [s[0] for e in load_json(path) for s in e.get("subs", [])
                 if isinstance(s, list) and s]
+        # A grouped list names one gate that covers several entries.  Its
+        # substitutions were written for each entry's own definition file;
+        # prefer that file even when another source happens to match more
+        # lines (picking the wrong file makes every mutation invisible).
         sources = [ROOT / f for f in row["definition_files"]]
-        sources += sorted((ROOT / "src/native").glob("*.c"))
         best = None
         for src in sources:
             body = src.read_text(encoding="utf-8", errors="replace")
             n = sum(1 for s in subs if s in body)
             if n and (best is None or n > best[1]):
                 best = (src.relative_to(ROOT).as_posix(), n)
+        if best is None:
+            for src in sorted((ROOT / "src/native").glob("*.c")):
+                body = src.read_text(encoding="utf-8", errors="replace")
+                n = sum(1 for s in subs if s in body)
+                if n and (best is None or n > best[1]):
+                    best = (src.relative_to(ROOT).as_posix(), n)
         if best and best[1] * 2 >= len(subs):
             return candidate["file"], best[0], best[1], len(subs)
     return None
@@ -128,6 +149,21 @@ def main() -> None:
             break
         # Save after every row so an interrupted batch keeps its evidence.
         LEDGER.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    # Several registry rows are two names of one native body (the two matrix
+    # dispatchers share src/native/matrix_op_dispatch.c).  Credit the gate
+    # once, with the sharing made explicit rather than leaving a blank.
+    for row in data["rows"]:
+        if not row["evidence"]["mapped"] or row.get("mutation_result_verified"):
+            continue
+        for other in data["rows"]:
+            ref = other.get("mutation_result_verified")
+            if (ref and ref.get("status") == "pass" and other is not row
+                    and other["definition_files"] == row["definition_files"]):
+                row["mutation_result_verified"] = {
+                    "status": "shared-pass", "shared_with": other["name"],
+                    "summary": ref.get("summary", ""),
+                }
+                break
     LEDGER.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     print(f"verified={verified} failed={failed} skipped={skipped}")
 

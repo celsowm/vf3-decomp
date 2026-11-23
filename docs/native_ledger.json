@@ -69,6 +69,7 @@
     "src/native/matrix_invert_scaled.c",
     "src/native/matrix_io.c",
     "src/native/matrix_load_wxyz.c",
+    "src/native/matrix_op_dispatch.c",
     "src/native/matrix_pop.c",
     "src/native/matrix_premul.c",
     "src/native/matrix_push.c",
@@ -154,6 +155,7 @@
     "src/native/terrain_wrap.c",
     "src/native/tex_cell_load.c",
     "src/native/tri_winding.c",
+    "src/native/uncached_call.c",
     "src/native/unit_triple.c",
     "src/native/vec3_sub.c",
     "src/native/vec_add_pair.c",
@@ -240,7 +242,7 @@
         "quad_node_native_replay.c",
         "tri_winding_native_replay.c"
       ],
-      "differential_target": "vf3nativequadnode",
+      "differential_target": "vf3nativetriwinding",
       "mutation_files": [
         {
           "file": "tri_winding_native_mutations.json",
@@ -249,7 +251,7 @@
         }
       ],
       "mutation_result_reported": {
-        "note": "docs/re/native_quad_node.md",
+        "note": "docs/re/native_m1_progress.md",
         "caught": 12,
         "total": 12,
         "status": "reported_only"
@@ -267,6 +269,7 @@
       ],
       "notes": [
         "docs/re/fight_geometry.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/native_quad_node.md",
         "docs/re/native_terrain_quad_test.md",
         "docs/re/native_tri_winding.md",
@@ -280,12 +283,12 @@
         "status": "pass",
         "exit": 0,
         "summary": [
-          "  quad_node: match",
-          "== on diagonal",
-          "  quad_node: match",
-          "== different rec_off",
-          "  quad_node: match",
-          "quad_node_native_replay: PASS"
+          "  r0 = 4",
+          "== scaled large",
+          "  r0 = 4",
+          "== mutation-sensitive",
+          "  r0 = 1",
+          "tri_winding_native_replay: PASS"
         ],
         "fail_lines": []
       }
@@ -337,6 +340,7 @@
         "docs/re/coverage_roadmap.md",
         "docs/re/native_extent_list.md",
         "docs/re/native_ledger_m0.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/native_quad_node.md",
         "docs/re/native_record_run.md",
         "docs/re/native_terrain_quad_test.md",
@@ -508,7 +512,7 @@
         "vertex_emit_native_replay.c",
         "vertex_emit_ring_native_replay.c"
       ],
-      "differential_target": "vf3nativevertexemit",
+      "differential_target": "vf3nativevertexemitring",
       "mutation_files": [
         {
           "file": "vertex_emit_ring_native_mutations.json",
@@ -539,12 +543,12 @@
         "status": "pass",
         "exit": 0,
         "summary": [
-          "  ram: match",
-          "  regs+model: match",
-          "== slot 0 large r11",
-          "  ram: match",
-          "  regs+model: match",
-          "vertex_emit_native_replay: PASS"
+          "  vertex_emit_ring: match (0)",
+          "== slot-3 (r11=3)",
+          "  vertex_emit_ring: match (0)",
+          "== slot-wraparound (r11=7)",
+          "  vertex_emit_ring: match (0)",
+          "vertex_emit_ring_native_replay: PASS"
         ],
         "fail_lines": []
       }
@@ -863,6 +867,7 @@
         "docs/re/native_matrix_copy.md",
         "docs/re/native_matrix_frame.md",
         "docs/re/native_matrix_io.md",
+        "docs/re/native_matrix_op_dispatch.md",
         "docs/re/native_matrix_premul.md",
         "docs/re/node_handler.md",
         "docs/re/node_rotate.md",
@@ -1084,6 +1089,7 @@
       "notes": [
         "docs/re/native_matrix_concat_save.md",
         "docs/re/native_matrix_frame.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -1686,6 +1692,10 @@
       "oracle_tests": [],
       "runtime_call_sites": [
         {
+          "file": "src/native/matrix_op_dispatch.c",
+          "calls": 1
+        },
+        {
           "file": "src/native/matrix_wrappers.c",
           "calls": 5
         }
@@ -1763,6 +1773,10 @@
       "oracle_tests": [],
       "runtime_call_sites": [
         {
+          "file": "src/native/matrix_op_dispatch.c",
+          "calls": 1
+        },
+        {
           "file": "src/native/matrix_wrappers.c",
           "calls": 3
         }
@@ -1780,6 +1794,7 @@
         "docs/re/native_matrix_rotate_y.md",
         "docs/re/native_matrix_rotate_z.md",
         "docs/re/native_midpoint_angles.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/oracle_recomp.md",
         "docs/re/root_orientation.md",
         "docs/re/sh4_matrix_helpers.md"
@@ -1855,6 +1870,7 @@
       "notes": [
         "docs/re/matrix_op_dispatch.md",
         "docs/re/native_decomp_port.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/native_pass_prep.md",
         "docs/re/native_pose_orchestration.md",
         "docs/re/native_seven_pass.md",
@@ -1914,6 +1930,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_mem_move.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -1969,6 +1986,8 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_axis_extract.md",
+        "docs/re/native_m1_progress.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -2157,6 +2176,10 @@
       "oracle_tests": [],
       "runtime_call_sites": [
         {
+          "file": "src/native/matrix_op_dispatch.c",
+          "calls": 1
+        },
+        {
           "file": "src/native/matrix_wrappers.c",
           "calls": 1
         }
@@ -2223,6 +2246,10 @@
       },
       "oracle_tests": [],
       "runtime_call_sites": [
+        {
+          "file": "src/native/matrix_op_dispatch.c",
+          "calls": 1
+        },
         {
           "file": "src/native/unit_triple.c",
           "calls": 1
@@ -2351,6 +2378,10 @@
       "oracle_tests": [],
       "runtime_call_sites": [
         {
+          "file": "src/native/matrix_op_dispatch.c",
+          "calls": 1
+        },
+        {
           "file": "src/native/pass_prep.c",
           "calls": 1
         }
@@ -2416,6 +2447,10 @@
       },
       "oracle_tests": [],
       "runtime_call_sites": [
+        {
+          "file": "src/native/matrix_op_dispatch.c",
+          "calls": 1
+        },
         {
           "file": "src/native/matrix_wrappers.c",
           "calls": 3
@@ -2551,6 +2586,7 @@
         "docs/re/coverage_roadmap.md",
         "docs/re/native_decomp_port.md",
         "docs/re/native_matrix_wrappers.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/oracle_recomp.md",
         "docs/re/sh4_resolve.md"
       ],
@@ -2607,6 +2643,10 @@
       "runtime_call_sites": [
         {
           "file": "src/native/bone_transforms.c",
+          "calls": 1
+        },
+        {
+          "file": "src/native/matrix_op_dispatch.c",
           "calls": 1
         },
         {
@@ -2688,6 +2728,7 @@
         }
       ],
       "notes": [
+        "docs/re/native_mutation_audit.md",
         "docs/re/native_xmtrx_transpose.md",
         "docs/re/oracle_recomp.md"
       ],
@@ -3141,6 +3182,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -3214,10 +3256,17 @@
           "total": 10
         }
       ],
-      "mutation_result_reported": null,
+      "mutation_result_reported": {
+        "note": "docs/re/native_m1_progress.md",
+        "caught": 12,
+        "total": 12,
+        "status": "reported_only"
+      },
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_m1_progress.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -3396,7 +3445,7 @@
         "pose_blend_full_native_replay.c",
         "pose_blend_native_replay.c"
       ],
-      "differential_target": "vf3nativeposeblendfull",
+      "differential_target": "vf3nativeposeblend",
       "mutation_files": [
         {
           "file": "pose_blend_full_native_mutations.json",
@@ -3432,7 +3481,12 @@
         "status": "pass",
         "exit": 0,
         "summary": [
-          "full pose blend: 10 cases match"
+          "  match",
+          "== negative sums / half-multiples",
+          "  match",
+          "== mid blend, weight 0.95",
+          "  match",
+          "pose_blend_native_replay: PASS"
         ],
         "fail_lines": []
       }
@@ -3463,6 +3517,7 @@
       "notes": [
         "docs/re/evidence_tools.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
@@ -3497,6 +3552,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
@@ -4139,30 +4195,61 @@
       "plan_work": "Verify its node/global lookup and target selection separately from the +0x38 variant.",
       "native_symbol": "vf3_native_matrix_op_dispatch",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/matrix_op_dispatch.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
-      "mutation_result_reported": null,
+      "tests": [
+        "matrix_op_dispatch_native_replay.c"
+      ],
+      "differential_target": "vf3nativeopdispatch",
+      "mutation_files": [
+        {
+          "file": "matrix_op_dispatch_native_mutations.json",
+          "matched": 10,
+          "total": 10
+        }
+      ],
+      "mutation_result_reported": {
+        "note": "docs/re/native_m1_progress.md",
+        "caught": 12,
+        "total": 12,
+        "status": "reported_only"
+      },
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/matrix_op_dispatch.md",
-        "docs/re/native_completion_plan.md"
+        "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
+        "docs/re/native_matrix_op_dispatch.md",
+        "docs/re/native_mutation_audit.md",
+        "docs/re/vtable_trampoline_resolution.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_matrix_op_dispatch in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  answer = 203424256",
+          "== matrix_load, +0x50",
+          "  answer = 201571712",
+          "== unknown target",
+          "  unresolved reported",
+          "PASS: 11/11 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c035c60",
@@ -4172,17 +4259,21 @@
       "plan_work": "Verify node field +0x38, dispatch targets, null/error behavior and register effects.",
       "native_symbol": "vf3_native_matrix_op_dispatch_38",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/matrix_op_dispatch.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
+        "mapped": true,
+        "differential_tested": true,
         "mutation_tested": false,
         "capture_tested": false,
         "runtime_call_site": false,
         "contract_reviewed": false
       },
-      "tests": [],
-      "differential_target": null,
+      "tests": [
+        "matrix_op_dispatch_native_replay.c"
+      ],
+      "differential_target": "vf3nativeopdispatch",
       "mutation_files": [],
       "mutation_result_reported": null,
       "oracle_tests": [],
@@ -4190,13 +4281,29 @@
       "notes": [
         "docs/re/matrix_op_dispatch.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
+        "docs/re/native_matrix_op_dispatch.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/phase4_findings.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_matrix_op_dispatch_38 in vf3nativeview/vf3nativegame.",
+        "No mutation file targets the native definition.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  answer = 203424256",
+          "== matrix_load, +0x50",
+          "  answer = 201571712",
+          "== unknown target",
+          "  unresolved reported",
+          "PASS: 11/11 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c03772a",
@@ -6121,6 +6228,7 @@
         "docs/re/coverage_after_5914_plan.md",
         "docs/re/motion_frame.md",
         "docs/re/mt_fields.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/native_pack_expand.md",
         "docs/re/pack_expand.md"
       ],
@@ -6149,31 +6257,61 @@
       "plan_work": "Model uncached alias and return normalization; test all relevant mirrors, offset, T bit and callback continuation. See `docs/re/uncached_call.md`.",
       "native_symbol": "vf3_native_uncached_call",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/uncached_call.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
-      "mutation_result_reported": null,
+      "tests": [
+        "uncached_call_native_replay.c"
+      ],
+      "differential_target": "vf3nativeuncached",
+      "mutation_files": [
+        {
+          "file": "uncached_call_native_mutations.json",
+          "matched": 11,
+          "total": 11
+        }
+      ],
+      "mutation_result_reported": {
+        "note": "docs/re/native_m1_progress.md",
+        "caught": 12,
+        "total": 12,
+        "status": "reported_only"
+      },
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
+        "docs/re/native_mutation_audit.md",
+        "docs/re/native_uncached_call.md",
         "docs/re/service_pointer_and_teardown.md",
         "docs/re/uncached_call.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_uncached_call in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  answer = 1, target = 0c123456, continuation = 8c011992",
+          "== 0xac mirror",
+          "  answer = 0, target = 0c123456, continuation = ac011992",
+          "== negative offset",
+          "  answer = 1, target = 0c12fff0, continuation = 0c011992",
+          "PASS: 5/5 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c0b0fd2",
@@ -6298,7 +6436,8 @@
       "notes": [
         "docs/re/artifact_gap.md",
         "docs/re/bit_alloc.md",
-        "docs/re/native_bit_alloc.md"
+        "docs/re/native_bit_alloc.md",
+        "docs/re/native_mutation_audit.md"
       ],
       "limitations": [
         "No runtime call site; integration unverified."
@@ -6447,6 +6586,7 @@
         "docs/re/native_clip_near_triangle.md",
         "docs/re/native_fdiv.md",
         "docs/re/native_glyph_cache.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/native_quad_strip.md",
         "docs/re/native_strip_light.md",
         "docs/re/native_strip_vertex_lit.md",
@@ -6521,6 +6661,7 @@
       ],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_mutation_audit.md",
         "docs/re/native_table_probe.md",
         "docs/re/table_probe.md"
       ],
@@ -6589,6 +6730,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_fdiv.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/native_tenpp_fill.md",
         "docs/re/slot_claim.md",
         "docs/re/table_probe.md",
@@ -6664,7 +6806,8 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/counter_select.md",
-        "docs/re/native_counter_select.md"
+        "docs/re/native_counter_select.md",
+        "docs/re/native_mutation_audit.md"
       ],
       "limitations": [
         "No runtime call site; integration unverified."
@@ -6802,6 +6945,7 @@
         "docs/re/advance_progress.md",
         "docs/re/max_walk.md",
         "docs/re/native_max_walk.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/native_scene_walk.md",
         "docs/re/native_slot_claim.md",
         "docs/re/native_table_probe.md"
@@ -6875,6 +7019,7 @@
       ],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_mutation_audit.md",
         "docs/re/native_scene_walk.md",
         "docs/re/native_slot_claim.md",
         "docs/re/native_table_probe.md",
@@ -6946,6 +7091,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/advance_progress.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/native_slot_claim.md",
         "docs/re/native_table_probe.md",
         "docs/re/slot_claim.md"
@@ -7021,6 +7167,7 @@
         "docs/re/motion_row0.md",
         "docs/re/native_decomp_port.md",
         "docs/re/native_matrix_wrappers.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/native_pose_orchestration.md",
         "docs/re/pose_orchestration.md",
         "docs/re/root_orientation.md"
@@ -7203,7 +7350,7 @@
         "pose_chain_native_replay.c",
         "pose_orchestration_native_replay.c"
       ],
-      "differential_target": "vf3nativeposechain",
+      "differential_target": "vf3nativeposeorch",
       "mutation_files": [
         {
           "file": "pose_orchestration_native_mutations.json",
@@ -7262,11 +7409,11 @@
         "exit": 0,
         "summary": [
           "  region: match",
-          "== pose kind 21 + post band skip",
+          "== pose kind 21",
           "  region: match",
-          "== pose kind 0 + post gated wraps",
+          "== pose kind 0",
           "  region: match",
-          "pose_chain_native_replay: PASS"
+          "pose_orchestration_native_replay: PASS"
         ],
         "fail_lines": []
       }
@@ -7544,6 +7691,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -7865,10 +8013,12 @@
         "docs/re/matrix_op_dispatch.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_ledger_m0.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/native_strip_light.md",
         "docs/re/plan_native_slice.md",
         "docs/re/playable_roadmap.md",
-        "docs/re/reios_exec_server.md"
+        "docs/re/reios_exec_server.md",
+        "docs/re/vtable_trampoline_resolution.md"
       ],
       "limitations": [
         "Untrusted: the readable port does not match the retained translation (wrong r14 restore and literal-pool/global address), marked unexercised in the ledger; no native port may be credited before that is resolved.",
@@ -8636,7 +8786,8 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
-        "docs/re/native_ledger_m0.md"
+        "docs/re/native_ledger_m0.md",
+        "docs/re/native_m1_progress.md"
       ],
       "limitations": [
         "No captured oracle leg for this entry.",
@@ -8811,7 +8962,7 @@
         "pose_chain_native_replay.c",
         "pose_post_native_replay.c"
       ],
-      "differential_target": "vf3nativeposechain",
+      "differential_target": "vf3nativeposepost",
       "mutation_files": [
         {
           "file": "pose_post_native_mutations.json",
@@ -8845,12 +8996,12 @@
         "status": "pass",
         "exit": 0,
         "summary": [
-          "  region: match",
-          "== pose kind 21 + post band skip",
-          "  region: match",
-          "== pose kind 0 + post gated wraps",
-          "  region: match",
-          "pose_chain_native_replay: PASS"
+          "  match",
+          "== kind 3 negate",
+          "  match",
+          "== gated wraps, quantisers still run",
+          "  match",
+          "pose_post_native_replay: PASS"
         ],
         "fail_lines": []
       }
@@ -9864,6 +10015,7 @@
         "docs/re/motion_aim.md",
         "docs/re/motion_row0.md",
         "docs/re/native_decomp_port.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/native_pose_chain.md",
         "docs/re/native_pose_orchestration.md",
         "docs/re/oracle_recomp.md",
@@ -9935,6 +10087,7 @@
         "docs/re/motion_aim.md",
         "docs/re/motion_row0.md",
         "docs/re/native_decomp_port.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/native_pose_chain.md",
         "docs/re/native_pose_orchestration.md",
         "docs/re/native_seven_pass.md",
@@ -10568,6 +10721,7 @@
       ],
       "notes": [
         "docs/re/motion_row0.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/native_pass_prep.md",
         "docs/re/oracle_recomp.md"
       ],
@@ -10782,6 +10936,8 @@
         "docs/re/coverage_roadmap.md",
         "docs/re/native_extent_list.md",
         "docs/re/native_ledger_m0.md",
+        "docs/re/native_m1_progress.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/native_quad_node.md",
         "docs/re/native_record_run.md",
         "docs/re/native_terrain_quad_test.md",
@@ -11036,7 +11192,7 @@
         "extent_list_native_replay.c",
         "frame_counter_step_native_replay.c"
       ],
-      "differential_target": "vf3nativeextentlist",
+      "differential_target": "vf3nativeframecounterstep",
       "mutation_files": [
         {
           "file": "frame_counter_step_native_mutations.json",
@@ -11069,12 +11225,7 @@
         "status": "pass",
         "exit": 0,
         "summary": [
-          "  extent_list: match",
-          "== bit1 skip-floor in extent_flip",
-          "  extent_list: match",
-          "== fr4 zero (fr4 speed path off)",
-          "  extent_list: match",
-          "extent_list_native_replay: PASS"
+          "frame_counter_step_native_replay: PASS"
         ],
         "fail_lines": []
       }
@@ -11632,6 +11783,7 @@
         "docs/re/native_matrix_copy.md",
         "docs/re/native_matrix_io.md",
         "docs/re/native_matrix_load_wxyz.md",
+        "docs/re/native_matrix_op_dispatch.md",
         "docs/re/node_handler.md",
         "docs/re/node_rotate.md",
         "docs/re/oracle_recomp.md",
@@ -11707,6 +11859,7 @@
         "docs/re/d9ec.md",
         "docs/re/halfword_frame.md",
         "docs/re/matrix_op_dispatch.md",
+        "docs/re/native_matrix_op_dispatch.md",
         "docs/re/native_seven_pass.md",
         "docs/re/native_xmtrx_identity.md",
         "docs/re/oracle_recomp.md",
@@ -12148,7 +12301,7 @@
         "matrix_concat_pair_native_replay.c",
         "matrix_concat_save_native_replay.c"
       ],
-      "differential_target": "vf3nativeaxisangle",
+      "differential_target": "vf3nativematrixconcat",
       "mutation_files": [
         {
           "file": "matrix_concat_native_mutations.json",
@@ -12171,6 +12324,10 @@
         {
           "file": "src/native/matrix_frame.c",
           "calls": 1
+        },
+        {
+          "file": "src/native/matrix_op_dispatch.c",
+          "calls": 1
         }
       ],
       "notes": [
@@ -12182,6 +12339,7 @@
         "docs/re/native_matrix_invert_rigid.md",
         "docs/re/native_matrix_invert_scaled.md",
         "docs/re/native_matrix_premul.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/native_rotation_xmtrx.md",
         "docs/re/native_xform_vector.md",
         "docs/re/oracle_recomp.md"
@@ -12193,12 +12351,12 @@
         "status": "pass",
         "exit": 0,
         "summary": [
-          "  xmtrx   : match",
-          "  axis_angle_matrix: match (0)",
-          "== rot y identity-xm",
-          "  xmtrx   : match",
-          "  axis_angle_matrix: match (0)",
-          "axis_angle_matrix_native_replay: PASS"
+          "  matrix_concat: match (0)",
+          "== identity XMTRX",
+          "  matrix_concat: match (0)",
+          "== negative FR sentinels",
+          "  matrix_concat: match (0)",
+          "matrix_concat_native_replay: PASS"
         ],
         "fail_lines": []
       }
@@ -12933,6 +13091,7 @@
       "notes": [
         "docs/re/matrix_op_dispatch.md",
         "docs/re/native_matrix_wrappers.md",
+        "docs/re/native_mutation_audit.md",
         "docs/re/native_seven_pass.md",
         "docs/re/oracle_recomp.md"
       ],
