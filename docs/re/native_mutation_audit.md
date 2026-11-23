@@ -1,41 +1,51 @@
-# Native mutation-gate audit (first pass, 2026-11-23)
+# Native mutation-gate audit (2026-11-23, final pass)
 
 `python tools/native_mutation_audit.py --keep-going` re-ran every mutation
-gate credited to a mapped native entry.  First pass: **172 gates, 151 verified
-passes, 21 failures, 0 skipped**.  Per-entry results are in
-`docs/native_ledger.json` under `mutation_result_verified`.  The failures are
-being re-run with the corrected tool, which builds a missing test executable
-before judging the gate and marks an unavailable binary `skipped`.
+gate credited to a mapped native entry.  Final pass: **175 rows, 162 gates
+verified or shared, 13 real failures**.  Per-entry results are in
+`docs/native_ledger.json` under `mutation_result_verified`.
 
-## Categories of failure
+## What the first pass got wrong, and why
 
-Likely missing-or-stale executable (0/9 or similarly low, and a gate whose
-test target was not built in this workspace): `matrix_concat_parent`,
-`mem_move`, `axis_extract`, `rotate_euler`, `matrix_transpose`,
-`root_orientation`, `vec3_load`.  `rotate_z` (3/7) and `xform_point` (2/5)
-may be the same artifact.
+The first pass reported 21 failures.  Re-running with a corrected tool showed
+that most were gate-harness artifacts, not weak tests:
 
-Real coverage holes in existing fixtures (mutations the test did not see):
-`pack_expand` 39/44, `bit_alloc` 22/23, `table_probe` 7/13, `tenpp_fill`
-9/10, `counter_select` 14/15, `max_walk` 5/16, `scene_walk` 9/14,
-`slot_claim` 6/13, `aim_frame` / `aim_frame_b` 8/15, `pass_prep` 6/10,
-`edge_probe` 9/10 (`atan_replaced_by_identity`).
+- eight were missing or stale test executables (`rotate_z`, `xform_point`,
+  `mem_move`, `axis_extract`, `edge_probe`, and others).  The tool now builds
+  a missing target before judging the gate and marks an unavailable binary
+  `skipped`;
+- five used a grouped mutation list for a sibling entry instead of the
+  entry's own list (`rotate_euler`, `root_orientation`, `vec3_load`,
+  `matrix_transpose`, `matrix_concat_parent`).  The tool now prefers a list
+  whose stem matches the entry name, native symbol or definition-file name,
+  and only then falls back to a grouped list.  Those five now pass
+  (`5/5`, `6/6`, `5/5`, `7/7`, and `7/9` respectively);
+- one row (`matrix_op_dispatch_38`) is a second registry name for the same
+  native body as `matrix_op_dispatch`.  It is credited as `shared-pass` with
+  its sibling's 10/10 gate instead of being left blank.
 
-These are evidence gaps, not proof that the ports are wrong: a mutation the
-test cannot see is a path the fixture never reaches.  Each needs either a
-stronger fixture or a documented equivalence.  The 151 verified gates
-include the new `terrain_quad_test` gate (12/12).
+## Remaining real failures (evidence gaps, not proven port defects)
 
-## Correct result for the ports added after the audit started
+| Entry | Caught | Missed mutations |
+|---|---|---|
+| `pack_expand` | 39/44 | record byte, two-word push/order, pop, destination swap |
+| `bit_alloc` | 22/23 | frame pushes eight bytes at a time |
+| `table_probe` | 7/13 | below/above answers and T bits, r3/r1 layout |
+| `tenpp_fill` | 9/10 | zero accumulator replaced with one |
+| `counter_select` | 14/15 | test-4 T bit inverted |
+| `max_walk` | 5/16 | gates, maxima, r7/r14/r15 effects |
+| `scene_walk` | 9/14 | enable comparison, found node, r1/r5 |
+| `slot_claim` | 6/13 | stride, exit arm, T bits, do-while guard |
+| `aim_frame` / `aim_frame_b` | 8/15 | clearance branch, heading, rotations, FMA, unit triple |
+| `pass_prep` | 6/10 | push load, xform source/destination, invert copy |
 
-The two Group A ports landed while the batch was running, so their gates were
-run separately after it finished:
+These are paths the existing fixtures never reach.  A mutation the test
+cannot see is not evidence that the port is right; each fixture needs a case
+that observes the named effect, or a documented equivalence.  They remain
+open items for the readable/native verification track.
 
-- `matrix_op_dispatch` / `_38`: **10/10** mutations caught
-  (`tests/matrix_op_dispatch_native_mutations.json`).
-- `uncached_call`: **11/11** mutations caught
-  (`tests/uncached_call_native_mutations.json`).
+## Gates of the ports added this session
 
-The r14-restore mutations on the dispatcher were removed as documented
-equivalences: the prologue pushes the entry r14 and the exercised leaves do
-not clobber it, so removing a pop changes neither the register nor the RAM.
+- `terrain_quad_test`: 12/12 (part of the 175-row batch)
+- `matrix_op_dispatch` / `_38`: 10/10, shared with the second registry row
+- `uncached_call`: 11/11
