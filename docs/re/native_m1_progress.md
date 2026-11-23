@@ -38,11 +38,14 @@ Commit history: `59a52a6` (ledger + terrain quad), `5894aa2` (vtable),
 `tools/native_mutation_audit.py --keep-going` is re-running all 172 credited
 mutation gates.  Early results include `tri_winding 9/9`, `fdiv 15/15`,
 `axis_angle_matrix 6/6` verified.  One real finding so far:
-**`axis_extract` reports 0/8 mutations caught** — the existing
-`vf3nativeaxisextract` test does not see any of the mutations its own gate
-claims to cover.  That is exactly the "a mutation the test cannot see is a
-path the test never reaches" failure mode from the repo guide; it needs a
-stronger fixture, not a different count.
+**`axis_extract` reports 0/8 mutations caught** — but its executable was
+missing at verification time (`mutate.py` exits 2 without running a mutation
+when the binary is absent).  `tools/native_mutation_audit.py` now builds a
+missing target first and marks an unavailable binary `skipped` rather than
+recording it as a weak test; the gate will be re-run after the batch.  If it
+still reports missed mutations, the fixture needs strengthening.  A second
+finding is `edge_probe` at **9/10** with `atan_replaced_by_identity` missed;
+that one is a real coverage hole in the fixture and is queued for repair.
 
 ## What M1 still requires
 
