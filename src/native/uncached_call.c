@@ -57,8 +57,8 @@ int vf3_native_uncached_call(vf3_native_aim *a,
 
     /* pop pr into the PC slot; the return address the caller sees is the one
      * that was pushed on entry */
-    R(16) = RD(R(15));
+    /* the guest pops the saved word into pr and takes the PC from it */
+    a->pr = RD(R(15));
     R(15) += 4u;
-    a->pr = pr0;
     return 1;
 }

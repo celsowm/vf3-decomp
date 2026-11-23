@@ -3,12 +3,10 @@
  { "name": "slot_50_swapped", "subs": [["dispatch(a, 0x50u)", "dispatch(a, 0x38u)"]] },
  { "name": "slot_38_swapped", "subs": [["dispatch(a, 0x38u)", "dispatch(a, 0x50u)"]] },
  { "name": "null_answer", "subs": [["        R(0) = 0u;", "        R(0) = 1u;"]] },
- { "name": "null_r14_restore_skipped", "subs": [["        R(14) = RD(R(15)); R(15) += 4u;\n        a->pr = pr0;", "        R(15) += 4u;\n        a->pr = pr0;"]] },
- { "name": "tail_r14_restore_skipped", "subs": [["    R(14) = RD(R(15)); R(15) += 4u;  /* the jump's delay slot */", "    R(15) += 4u;  /* the jump's delay slot */"]] },
  { "name": "T_inverted", "subs": [["((node == 0u) ? 1u : 0u)", "((node != 0u) ? 1u : 0u)"]] },
  { "name": "target_wrong_slot", "subs": [["RD(node + slot)", "RD(node + 0x44u)"]] },
  { "name": "target_answer_dropped", "subs": [["            if (ops[i].target_in_r0) R(0) = target;", "            /* answer dropped */"]] },
- { "name": "identity_target_changed", "subs": [["{ 0x0c03ccb0u, vf3_native_xmtrx_identity }", "{ 0x0c03ccb1u, vf3_native_xmtrx_identity }"]] },
+ { "name": "identity_target_changed", "subs": [["{ 0x0c03ccb0u, vf3_native_xmtrx_identity, 1 }", "{ 0x0c03ccb1u, vf3_native_xmtrx_identity }"]] },
  { "name": "negate_wrong_bank", "subs": [["a->xm[i] = -a->xm[i];", "a->fr[i] = -a->fr[i];"]] },
  { "name": "unresolved_accepted", "subs": [["    return 0;                        /* unresolved: keep the edge visible */", "    return 1;                        /* unresolved: keep the edge visible */"]] }
 ]

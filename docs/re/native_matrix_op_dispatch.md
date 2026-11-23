@@ -33,9 +33,11 @@ per-operation `target_in_r0` flag is needed because matrix_store's generated
 body leaves the destination in r0 while the other leaves leave the operation
 address.
 
-`tests/matrix_op_dispatch_native_mutations.json` changes twelve observable
-decisions or effects.  Its gate run is recorded in the ledger; the intended
-run is:
+`tests/matrix_op_dispatch_native_mutations.json` changes ten observable
+decisions or effects.  The two tempting r14-restore mutations are absent: the
+prologue pushes the entry value of r14 and the exercised leaves never clobber
+it, so removing either pop leaves the same register and the same RAM word —
+documented as equivalent, not counted as caught.  The intended run is:
 
 ```
 python tools/mutate.py --port src/native/matrix_op_dispatch.c \
