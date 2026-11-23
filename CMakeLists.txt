@@ -6802,6 +6802,7 @@ add_library(vf3nativeview STATIC
     src/native/table_getter.c
     src/native/node_query.c
     src/native/node_handler.c
+    src/native/record_match.c
     src/native/vec_shift.c
     src/native/color_pack.c
     src/native/atan_turn.c
@@ -7057,6 +7058,9 @@ target_include_directories(vf3nativenodequery PRIVATE src/fight src/native)
 add_executable(vf3nativenodehandler tests/node_handler_native_replay.c)
 target_link_libraries(vf3nativenodehandler PRIVATE vf3core vf3nativeview vf3nativegame)
 target_include_directories(vf3nativenodehandler PRIVATE src/fight src/native)
+add_executable(vf3nativerecordmatch tests/record_match_native_replay.c)
+target_link_libraries(vf3nativerecordmatch PRIVATE vf3core vf3nativeview vf3nativegame)
+target_include_directories(vf3nativerecordmatch PRIVATE src/fight src/native)
 add_executable(vf3nativevecshift tests/vec_shift_native_replay.c)
 target_link_libraries(vf3nativevecshift PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativevecshift PRIVATE src/fight src/native)
