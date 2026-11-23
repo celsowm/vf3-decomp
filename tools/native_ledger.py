@@ -269,8 +269,12 @@ def main() -> None:
             symbol, name, row["readable_symbol"], row["address"], source_files)
         integrations = find_integrations(symbol, source_files)
         notes = find_notes(row["address"], name, symbol)
+        short_name = symbol.removeprefix("vf3_native_")
+        preferred = [t for t in tests if t in targets and "native" in t
+                     and t.replace("_native_replay.c", "") in {name, short_name}]
         differential_target = next(
-            (targets[t] for t in tests if t in targets and "native" in t), None)
+            (targets[t] for t in preferred),
+            next((targets[t] for t in tests if t in targets and "native" in t), None))
         limitations = []
         if name in KNOWN_LIMITATIONS:
             limitations.append(KNOWN_LIMITATIONS[name])
