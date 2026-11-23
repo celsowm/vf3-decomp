@@ -95,6 +95,7 @@
     "src/native/move_cap.c",
     "src/native/negate_copy.c",
     "src/native/negate_run.c",
+    "src/native/node_handler.c",
     "src/native/node_query.c",
     "src/native/node_rotate.c",
     "src/native/pack_expand.c",
@@ -5128,6 +5129,15 @@
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
       ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "node_query_native_mutations.json",
+        "port": "src/native/node_query.c",
+        "matched_subs": 9,
+        "total_subs": 9,
+        "summary": "9/9 mutations caught",
+        "returncode": 0
+      },
       "differential_result": {
         "status": "pass",
         "exit": 0,
@@ -5140,15 +5150,6 @@
           "PASS: 5/5 cases"
         ],
         "fail_lines": []
-      },
-      "mutation_result_verified": {
-        "status": "pass",
-        "mutation_file": "node_query_native_mutations.json",
-        "port": "src/native/node_query.c",
-        "matched_subs": 9,
-        "total_subs": 9,
-        "summary": "9/9 mutations caught",
-        "returncode": 0
       }
     },
     {
@@ -5159,18 +5160,28 @@
       "plan_work": "Reproduce the object's frame layout and callback contract.",
       "native_symbol": "vf3_native_node_handler",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/node_handler.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "node_handler_native_replay.c"
+      ],
+      "differential_target": "vf3nativenodehandler",
+      "mutation_files": [
+        {
+          "file": "node_handler_native_mutations.json",
+          "matched": 9,
+          "total": 9
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
@@ -5178,13 +5189,35 @@
         "docs/re/fight_reach.md",
         "docs/re/fight_scheduler_loop.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_node_handler.md",
         "docs/re/node_handler.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_node_handler in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "node_handler_native_mutations.json",
+        "port": "src/native/node_handler.c",
+        "matched_subs": 9,
+        "total_subs": 9,
+        "summary": "9/9 mutations caught",
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  answer = 22, frame = 0c20fee8",
+          "== negative float offset",
+          "  answer = 33, frame = 0c20fee8",
+          "== handler zero, second answer",
+          "  answer = 44, frame = 0c20fee8",
+          "PASS: 4/4 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c09d4b0",

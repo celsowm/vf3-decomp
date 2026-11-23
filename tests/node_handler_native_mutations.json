@@ -1,0 +1,11 @@
+[
+ { "name": "float_offset_read_as_byte", "subs": [["vf3_aim_h16(a, G_OFFSET)", "vf3_aim_u8(a, G_OFFSET)"]] },
+ { "name": "float_loaded_from_node", "subs": [["a->fr[3] = FBITS(RD(R(4) + off));", "a->fr[3] = FBITS(RD(R(6) + off));"]] },
+ { "name": "frame_word_from_node", "subs": [["WR(R(15) + 4u, RD(R(4)));", "WR(R(15) + 4u, RD(R(6)));"]] },
+ { "name": "index_shift_dropped", "subs": [["    R(2) = index << 2;", "    R(2) = index;"]] },
+ { "name": "table_not_dereferenced", "subs": [["const uint32_t table = RD(G_TABLE);", "const uint32_t table = G_TABLE;"]] },
+ { "name": "r5_not_advanced", "subs": [["    R(5) += 4u;", "    /* r5 not advanced */"]] },
+ { "name": "pr_push_dropped", "subs": [["    WR(R(15), pr0);", "    /* pr push dropped */"]] },
+ { "name": "frame_skip_wrong", "subs": [["    R(15) += 20u;", "    R(15) += 24u;"]] },
+ { "name": "callback_skipped", "subs": [["    if (!call || !call(a, target)) return 0;", "    if (!call) return 0;"]] }
+]
