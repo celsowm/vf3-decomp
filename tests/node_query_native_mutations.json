@@ -1,0 +1,11 @@
+[
+ { "name": "index_stride_wrong", "subs": [["    R(14) = R(4) << 2;", "    R(14) = R(4) << 3;"]] },
+ { "name": "table_single_indirection", "subs": [["    R(14) = RD(R(14) + R(0));", "    R(14) = RD(R(0));"]] },
+ { "name": "mirror_rule_inverted", "subs": [["((pr0 & 0xff000000u) == 0x0c000000u)", "((pr0 & 0xff000000u) != 0x0c000000u)"]] },
+ { "name": "status_T_inverted", "subs": [["((R(3) == 0u) ? 1u : 0u)", "((R(3) != 0u) ? 1u : 0u)"]] },
+ { "name": "flags_mask_wrong", "subs": [["#define FLAG_ACTIVE 2u", "#define FLAG_ACTIVE 1u"]] },
+ { "name": "flags_T_inverted", "subs": [["(((R(0) & FLAG_ACTIVE) == 0u) ? 1u : 0u)", "(((R(0) & FLAG_ACTIVE) != 0u) ? 1u : 0u)"]] },
+ { "name": "answer_inverted", "subs": [["answer = (R(0) & FLAG_ACTIVE) != 0u ? 1u : 0u;", "answer = (R(0) & FLAG_ACTIVE) == 0u ? 1u : 0u;"]] },
+ { "name": "pr_pop_removed", "subs": [["    a->pr = RD(R(15)); R(15) += 4u;", "    R(15) += 4u;"]] },
+ { "name": "first_callback_skipped", "subs": [["    if (!first || !first(a, R(14))) return 0;", "    if (!first) return 0;"]] }
+]
