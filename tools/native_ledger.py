@@ -65,6 +65,7 @@ MUTATION_GROUPS = {
     "matrix_concat": ["matrix_concat_parent"],
     "matrix_op_dispatch": ["matrix_op_dispatch_38"],
     "gd_service_stub": ["gd_get_cmd_stat_stub", "gd_exec_server_stub"],
+    "table_getter": ["table_getter_1", "table_getter_0"],
     "sin_cos": ["sin_u16", "cos_u16"],
     "vertex_writer": ["vertex_writer0", "vertex_writer1"],
     "div_helpers": ["div_signed", "div_s32", "div_u32", "mod_u32", "mod_s32"],
