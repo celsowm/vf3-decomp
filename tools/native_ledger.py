@@ -153,7 +153,8 @@ def native_definitions() -> dict[str, list[str]]:
     files = sorted(set(cmake_sources("vf3nativeview") + cmake_sources("vf3nativegame")))
     for name in files:
         src = strip_comments(text(ROOT / name))
-        for m in re.finditer(r"\b(vf3_[A-Za-z0-9_]+)\s*\([^;{}]*\)\s*\{", src, re.S):
+        for m in re.finditer(
+            r"\b(vf3_native_[A-Za-z0-9_]+)\s*\([^;{}]*?\)\s*\{", src, re.S):
             defs.setdefault(m.group(1), []).append(name)
     return defs, files
 
