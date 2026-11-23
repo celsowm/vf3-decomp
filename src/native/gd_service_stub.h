@@ -8,7 +8,8 @@
 /* The service boundary is explicit: the handler is called with the BIOS call
  * number in a->r[7] and must leave the service's answer in a->r[0].  A missing
  * handler fails closed instead of inventing drive state. */
-typedef int (*vf3_native_gd_handler)(vf3_native_aim *, uint32_t);
+typedef int (*vf3_native_gd_handler)(vf3_native_aim *, uint32_t /* call */,
+                                     uint32_t /* vector */);
 
 int vf3_native_gd_get_cmd_stat_stub(vf3_native_aim *a,
                                     vf3_native_gd_handler handler);

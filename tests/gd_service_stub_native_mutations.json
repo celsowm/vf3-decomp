@@ -5,5 +5,5 @@
  { "name": "single_indirection", "subs": [["    R(0) = RD(RD(ptr_slot));", "    R(0) = RD(ptr_slot);"]] },
  { "name": "r6_not_zero", "subs": [["    R(6) = 0u;", "    R(6) = 1u;"]] },
  { "name": "call_number_constant", "subs": [["    R(7) = RD(call_slot);", "    R(7) = 2u;"]] },
- { "name": "handler_not_called", "subs": [["    if (!handler || !handler(a, R(7))) return 0;", "    if (!handler) return 0;"]] }
+ { "name": "handler_not_called", "subs": [["    if (!handler || !handler(a, R(7), R(0))) return 0;", "    if (!handler) return 0;"]] }
 ]
