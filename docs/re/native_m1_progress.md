@@ -33,7 +33,20 @@ rebuilt and run: 147 pass.
 Commit history: `59a52a6` (ledger + terrain quad), `5894aa2` (vtable),
 `95c9e24` (dispatchers).
 
-## Mutation-gate audit (in progress)
+## Additions after the audit
+
+- `gd_get_cmd_stat_stub` / `gd_exec_server_stub`: native service-vector stubs
+  with an explicit callback carrying the call number and computed vector;
+  3/3 differential cases, 7/7 mutations (`docs/re/native_gd_service_stub.md`).
+- `table_getter` / `_1` / `_0`: native getters with explicit handler and
+  fallback callbacks; 6/6 differential cases, 9/9 mutations
+  (`docs/re/native_table_getter.md`).
+
+Ledger after these additions: **180 mapped rows**, all with differential and
+mutation evidence; **156/156 native differential executables pass**;
+168 gates verified or shared, 12 real fixture gaps outstanding.
+
+## Mutation-gate audit (completed)
 
 `tools/native_mutation_audit.py --keep-going` is re-running all 172 credited
 mutation gates.  Early results include `tri_winding 9/9`, `fdiv 15/15`,
