@@ -49,9 +49,15 @@ that one is a real coverage hole in the fixture and is queued for repair.
 
 ## What M1 still requires
 
-The 54 unique unmatched addresses remain open except for the two dispatchers;
-`uncached_call`, `call_stack_arg`, the two other trampolines, tables/records,
-services and the tick driver are still unported.  The 170 re-audited matches
+The 54 unique unmatched addresses remain open except for the dispatchers and
+`uncached_call`.  The remaining Group A entries are dependency-blocked, not
+just unwritten: `call_stack_arg` (0x8C043064) calls `printf_core`
+(0x8C04A6C8, itself unmatched); `trampoline_3ecb0` (0x8C03ECB0) tail-jumps to
+0x8C03EFF0, a larger renderer-side body with no native definition;
+`trampoline_a7662` (0x8C0A7662) calls 0x8C0558A0 among others, also unmatched.
+Those callees must be ported or given an explicitly proved service boundary
+before the callers can claim native coverage.  Tables/records, services and
+the tick driver are still unported too.  The 170 re-audited matches
 have mutation results labelled `reported_only` until the audit finishes, and
 124 mapped rows have no runtime call site.  No scenario-level native
 integration claim is made here.
