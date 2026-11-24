@@ -1,0 +1,14 @@
+[
+ { "name": "mask_wrong", "subs": [["#define MASK 0x3fu", "#define MASK 0x1fu"]] },
+ { "name": "row_extract_shift_wrong", "subs": [["    R(5) = (uint32_t)((int32_t)R(5) >> 7);  /* the row */", "    R(5) = (uint32_t)((int32_t)R(5) >> 8);"]] },
+ { "name": "tab_mask_wrong", "subs": [["            R(4) = 0xfffffff8u;", "            R(4) = 0xfffffff0u;"]] },
+ { "name": "backspace_not_handled", "subs": [["        if (R(0) == BACKSPACE) {", "        if (0) {"]] },
+ { "name": "newline_row_not_advanced", "subs": [["            R(13) += 1u;\n            R(14) = R(8);", "            R(14) = R(8);"]] },
+ { "name": "backslash_not_control", "subs": [["#define BACKSLASH 92u", "#define BACKSLASH 93u"]] },
+ { "name": "flag_check_inverted", "subs": [["        if (R(9) == 0u) goto draw;", "        if (R(9) != 0u) goto draw;"]] },
+ { "name": "glyph_skipped", "subs": [["        if (!glyph || !glyph(a)) return 0;", "        if (!glyph) return 0;"]] },
+ { "name": "glyph_answer_row_wrong", "subs": [["        R(5) = (uint32_t)((int32_t)R(5) >> 7);", "        R(5) = (uint32_t)((int32_t)R(5) >> 6);"]] },
+ { "name": "glyph_answer_col_wrong", "subs": [["        R(13) &= R(5);\n        R(14) &= R(0);", "        R(13) &= R(5);\n        R(14) &= R(5);"]] },
+ { "name": "obj_halfword_offset_wrong", "subs": [["    vf3_aim_set_u16(a, obj + 0x24u, (uint16_t)flag);", "    vf3_aim_set_u16(a, obj + 0x20u, (uint16_t)flag);"]] },
+ { "name": "last_pop_dropped", "subs": [["    R(14) = RD(R(15)); R(15) += 4u;\n    return 1;", "    return 1;"]] }
+]
