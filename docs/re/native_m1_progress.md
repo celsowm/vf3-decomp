@@ -96,9 +96,11 @@ test against the retained generated translation and a focused mutation gate:
 boundaries for its dynamic calls; the fixture details and the findings that
 the differentials caught are in the matching `docs/re/native_*.md` notes.
 
-Current ledger: **196 mapped rows** (all differential- and mutation-tested),
-**172/172 native differential executables pass**, 28 unique unmatched
-addresses left.  The Group A blockers (`printf_core` `0x8C04A6C8`,
+Current ledger: **197 mapped rows** (all differential- and mutation-tested),
+**173/173 native differential executables pass**, 29 unmatched rows left
+(`record_state_walk` added at `0x8C03550C`: 8/8 differential cases, 11/11
+mutations).  `tools/mutate.py` now has a `--timeout` guard so a mutation that
+makes the port spin fails instead of hanging the gate.  The Group A blockers (`printf_core` `0x8C04A6C8`,
 `0x8C03EFF0`, `0x8C0558A0`) remain open.  All 11 former mutation fixture gaps
 are resolved (`docs/re/native_mutation_audit.md`) after the CRLF fix in
 `tools/mutate.py` and the split-gate support in `tools/native_mutation_audit.py`.
