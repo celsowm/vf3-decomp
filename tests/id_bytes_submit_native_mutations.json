@@ -1,0 +1,14 @@
+[
+ { "name": "block_not_dereferenced", "subs": [["    R(14) = RD(G_BLOCK);", "    R(14) = G_BLOCK;"]] },
+ { "name": "clear_slot_wrong", "subs": [["    R(0) = stamp(a, STAMP3);\n    WR8(R(14) + R(0), R(3));", "    R(0) = stamp(a, STAMP2);\n    WR8(R(14) + R(0), R(3));"]] },
+ { "name": "stamp0_slot_wrong", "subs": [["#define STAMP0 0x0c0a05ceu", "#define STAMP0 0x0c0a05d0u"]] },
+ { "name": "byte1_arg_wrong", "subs": [["byte(a, key + 1u)", "byte(a, key + 2u)"]] },
+ { "name": "byte2_arg_wrong", "subs": [["byte(a, key + 2u)", "byte(a, key + 3u)"]] },
+ { "name": "clear_byte_dropped", "subs": [["    R(0) = stamp(a, STAMP3);\n    WR8(R(14) + R(0), R(3));", "    R(0) = stamp(a, STAMP3);\n    /* cleared byte dropped */"]] },
+ { "name": "byte_callback_skipped", "subs": [["    if (!byte || !byte(a, key + 1u)) return 0;", "    if (!byte) return 0;"]] },
+ { "name": "request_shift_wrong", "subs": [["    R(3) = 7u;", "    R(3) = 6u;"]] },
+ { "name": "request_flags_wrong", "subs": [["#define REQUEST_FLAGS 28u", "#define REQUEST_FLAGS 27u"]] },
+ { "name": "value_offset_wrong", "subs": [["    R(4) += 12u;", "    R(4) += 8u;"]] },
+ { "name": "tail_skipped", "subs": [["    if (!tail || !tail(a)) return 0;", "    if (!tail) return 0;"]] },
+ { "name": "tail_pr_wrong", "subs": [["    a->pr = pr0;\n    if (!tail", "    a->pr = 0u;\n    if (!tail"]] }
+]
