@@ -81,6 +81,15 @@ the next attempt needs:
 The readable port remains the best specification; the generated body is the
 authority for the differential.  No `printf_core` ledger row was added.
 
+**State rotate attempt (2026-11-24)**: `state_rotate` (`0x8C06DEC6`) was
+drafted from the readable source with `fmaf`/`fesetround` for the fused
+arithmetic and a rotation-helper callback.  The differential shows the
+readable's float-register shuffle and frame layout do not match the generated
+body (frame/stack pointer, r0 left by the helper and several FR values all
+differ), so the draft was removed rather than registered unverified.  Its
+port needs the generated body's FP sequence transcribed directly, not the
+readable summary.
+
 **Second attempt (2026-11-24)**: with the pool region seeded and all RAM
 accesses masked to 29 bits, the literal-only format `"abc"` replays cleanly
 (result 3), but the generated body's helper calls target `0x0C04C5A0` and
