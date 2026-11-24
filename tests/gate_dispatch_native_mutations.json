@@ -1,0 +1,13 @@
+[
+ { "name": "gate_mask_constant", "subs": [["    R(1) = (uint32_t)(int32_t)(int16_t)vf3_aim_h16(a, G_MASK);", "    R(1) = 0u;"]] },
+ { "name": "gate_sense_inverted", "subs": [["    if ((R(0) & R(1)) != 0u) goto leave;", "    if ((R(0) & R(1)) == 0u) goto leave;"]] },
+ { "name": "first_answer_inverted", "subs": [["    if (R(0) != 0u) goto leave;", "    if (R(0) == 0u) goto leave;"]] },
+ { "name": "marker_slot_wrong", "subs": [["#define G_MARKER 0x0c08b62au", "#define G_MARKER 0x0c08b62cu"]] },
+ { "name": "record_byte_offset_wrong", "subs": [["    R(0) = 16u;", "    R(0) = 12u;"]] },
+ { "name": "byte_sign_extension_dropped", "subs": [["(uint32_t)(int32_t)(int8_t)vf3_aim_u8(a, R(14) + R(0))", "vf3_aim_u8(a, R(14) + R(0))"]] },
+ { "name": "second_check_skipped", "subs": [["    if (!second || !second(a)) return 0;", "    if (!second) return 0;"]] },
+ { "name": "tail_skipped", "subs": [["    if (!tail || !tail(a, record)) return 0;", "    if (!tail) return 0;"]] },
+ { "name": "tail_r5_wrong", "subs": [["    R(5) = 16u;", "    R(5) = 12u;"]] },
+ { "name": "tail_pr_wrong", "subs": [["    a->pr = pr0;\n    if (!tail", "    a->pr = 0u;\n    if (!tail"]] },
+ { "name": "leave_sp_adjust_wrong", "subs": [["leave:\n    R(15) += 4u;", "leave:\n    R(15) += 8u;"]] }
+]
