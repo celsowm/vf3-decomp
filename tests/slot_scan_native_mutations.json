@@ -1,0 +1,13 @@
+[
+ { "name": "count_offset_wrong", "subs": [["    count = RD(R(5) + 52u);", "    count = RD(R(5) + 56u);"]] },
+ { "name": "slot_stride_wrong", "subs": [["    R(14) += SLOT_SIZE;", "    R(14) += 16u;"]] },
+ { "name": "active_offset_wrong", "subs": [["R(14) + ACTIVE", "R(14) + 24u"]] },
+ { "name": "arg_offset_wrong", "subs": [["R(14) + ARG", "R(14) + 24u"]] },
+ { "name": "active_bit_mask_wrong", "subs": [["    R(12) = 1u;\n    for (;;)", "    R(12) = 2u;\n    for (;;)"]] },
+ { "name": "active_test_inverted", "subs": [["        if ((R(0) & R(12)) != 0u) {", "        if ((R(0) & R(12)) == 0u) {"]] },
+ { "name": "count_decrement_wrong", "subs": [["        count -= 1u;", "        count -= 2u;"]] },
+ { "name": "setup1_skipped", "subs": [["    if (!setup1 || !setup1(a)) return 0;", "    if (!setup1) return 0;"]] },
+ { "name": "tail_skipped", "subs": [["    if (!tail || !tail(a)) return 0;", "    if (!tail) return 0;"]] },
+ { "name": "tail_pr_wrong", "subs": [["    a->pr = pr0;\n    if (!tail", "    a->pr = 0u;\n    if (!tail"]] },
+ { "name": "leave_last_pop_dropped", "subs": [["    R(13) = RD(R(15)); R(15) += 4u;\n    R(14) = RD(R(15)); R(15) += 4u;\n    return 1;\n}\n", "    R(13) = RD(R(15)); R(15) += 4u;\n    return 1;\n}\n"]] }
+]
