@@ -30,8 +30,8 @@
   "name": "push_load_flipped",
   "subs": [
    [
-    "    R(4) = 0;\n    vf3_native_matrix_push(a);",
-    "    R(4) = arg0;\n    vf3_native_matrix_push(a);"
+    "    R(4) = 0; a->pr = 0x0c09dbceu;",
+    "    R(4) = 1; a->pr = 0x0c09dbceu;"
    ]
   ]
  },
@@ -39,8 +39,8 @@
   "name": "xform_dst_is_src",
   "subs": [
    [
-    "    vf3_aim_xform_point(a, arg0, arg1);",
-    "    vf3_aim_xform_point(a, arg0, arg0);"
+    "    R(5) = arg1;\n    R(4) = arg0;",
+    "    R(5) = arg0;\n    R(4) = arg0;"
    ]
   ]
  },
@@ -48,8 +48,8 @@
   "name": "xform_src_is_dst",
   "subs": [
    [
-    "    vf3_aim_xform_point(a, arg0, arg1);",
-    "    vf3_aim_xform_point(a, arg1, arg1);"
+    "    R(5) = arg1;\n    R(4) = arg0;",
+    "    R(5) = arg1;\n    R(4) = arg1;"
    ]
   ]
  },
@@ -66,8 +66,8 @@
   "name": "invert_skipped_copy",
   "subs": [
    [
-    "    vf3_aim_invert_rigid(a->xm, inv);\n        memcpy(a->xm, inv, sizeof inv);",
-    "    vf3_aim_invert_rigid(a->xm, inv);"
+    "    vf3_native_matrix_invert_rigid(a);",
+    "    /* invert skipped */"
    ]
   ]
  },
