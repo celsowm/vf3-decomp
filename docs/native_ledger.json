@@ -60,6 +60,7 @@
     "src/native/gd_service_stub.c",
     "src/native/glyph_cache.c",
     "src/native/halfword_frame.c",
+    "src/native/handler_list.c",
     "src/native/hitbox_overlap.c",
     "src/native/id_bytes_submit.c",
     "src/native/jacky_parts.c",
@@ -4508,30 +4509,62 @@
       "plan_work": "Test handler order, mutation during traversal if supported, and termination.",
       "native_symbol": "vf3_native_handler_list",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/handler_list.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "handler_list_native_replay.c"
+      ],
+      "differential_target": "vf3nativehandlerlist",
+      "mutation_files": [
+        {
+          "file": "handler_list_native_mutations.json",
+          "matched": 10,
+          "total": 10
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_handler_list.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_handler_list in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "handler_list_native_mutations.json",
+        "port": "src/native/handler_list.c",
+        "matched_subs": 10,
+        "total_subs": 10,
+        "summary": "10/10 mutations caught",
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  calls=2 T=1",
+          "== index two",
+          "  calls=2 T=1",
+          "== clamped index",
+          "  calls=1 T=1",
+          "PASS: 5/5 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c0c1296",
