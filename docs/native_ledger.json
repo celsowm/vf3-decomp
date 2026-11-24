@@ -223,6 +223,7 @@
       "notes": [
         "docs/re/boot_asic_order.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
         "docs/re/p1_reference_frames.md",
         "docs/re/phase4_findings.md",
@@ -1062,6 +1063,7 @@
         "docs/re/exec_census_findings.md",
         "docs/re/matrix_op_dispatch.md",
         "docs/re/motion_row0.md",
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_matrix_frame.md",
         "docs/re/native_matrix_push.md",
         "docs/re/native_node_pass.md",
@@ -1565,6 +1567,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_text_cursor.md",
         "docs/re/oracle_recomp.md"
       ],
@@ -2098,6 +2101,7 @@
       "notes": [
         "docs/re/matrix_op_dispatch.md",
         "docs/re/native_decomp_port.md",
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_mutation_audit.md",
         "docs/re/native_pass_prep.md",
         "docs/re/native_pose_orchestration.md",
@@ -2993,6 +2997,7 @@
       ],
       "notes": [
         "docs/re/matrix_op_dispatch.md",
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_matrix_invert_rigid.md",
         "docs/re/native_matrix_invert_scaled.md",
         "docs/re/native_matrix_translate_by.md",
@@ -3212,6 +3217,7 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -3275,6 +3281,7 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_node_pass.md",
         "docs/re/oracle_recomp.md"
       ],
@@ -3331,6 +3338,7 @@
       "notes": [
         "docs/re/mt_fields.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
         "docs/re/pose_post.md"
       ],
@@ -3593,6 +3601,7 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_progress.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -3628,6 +3637,7 @@
         "docs/re/evidence_tools.md",
         "docs/re/mt_fields.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -3731,6 +3741,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -3842,6 +3853,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_slot_pass.md",
         "docs/re/oracle_recomp.md"
       ],
@@ -3956,6 +3968,7 @@
         "docs/re/evidence_tools.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_progress.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
@@ -3991,6 +4004,7 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_progress.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_scene_link.md",
         "docs/re/native_scene_slot.md",
         "docs/re/oracle_recomp.md",
@@ -4661,6 +4675,7 @@
       "notes": [
         "docs/re/artifact_gap.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/record_state_walk.md"
       ],
       "limitations": [
@@ -4782,6 +4797,7 @@
         "docs/re/matrix_op_dispatch.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_progress.md",
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_matrix_op_dispatch.md",
         "docs/re/native_mutation_audit.md",
         "docs/re/vtable_trampoline_resolution.md"
@@ -6888,6 +6904,7 @@
       "notes": [
         "docs/re/artifact_gap.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/pose_post.md",
         "docs/re/state_resolve.md"
       ],
@@ -6931,6 +6948,7 @@
         "docs/re/artifact_gap.md",
         "docs/re/coverage_100_gap_translation.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/state_rotate.md"
       ],
       "limitations": [
@@ -7253,13 +7271,60 @@
         "No runtime call site; integration unverified."
       ],
       "mutation_result_verified": {
-        "status": "fail",
+        "status": "pass",
         "mutation_file": "pack_expand_native_mutations.json",
         "port": "src/native/pack_expand.c",
         "matched_subs": 44,
         "total_subs": 44,
-        "summary": "39/44 mutations caught | MISSED: the_records_byte_is_not_written, the_two_words_are_not_pushed, the_two_words_are_pushed_in_the_wrong_order, the_stack_is_not_popped, the_destinations_words_are_swapped",
-        "returncode": 1
+        "summary": "44/44 mutations caught",
+        "caught_names": [
+          "the_table_address_comes_from_the_wrong_pool_entry",
+          "the_packed_bytes_offset_comes_from_the_wrong_pool_entry",
+          "the_destinations_offset_comes_from_the_wrong_pool_entry",
+          "the_entry_is_not_twelve_bytes",
+          "the_records_index_is_not_at_the_offset_sixty",
+          "the_index_is_not_counted_from_one",
+          "the_first_offset_is_not_at_the_entrys_start",
+          "the_second_offset_is_not_at_the_entrys_offset_four",
+          "the_third_offset_is_not_at_the_entrys_offset_eight",
+          "the_offsets_are_not_from_the_tables_base",
+          "the_third_offset_is_not_from_the_tables_base",
+          "the_head_is_not_shifted_by_twelve",
+          "the_heads_mask_is_not_four",
+          "the_packed_byte_moves_up_by_the_wrong_amount",
+          "the_groups_do_not_start_at_the_destinations_offset_twelve",
+          "the_group_is_not_four_bytes_wide",
+          "the_expansion_runs_for_eight_rounds",
+          "the_destinations_first_word_is_not_seventeen_past_the_source",
+          "the_first_field_is_the_wrong_two_bits",
+          "the_second_field_is_the_wrong_two_bits",
+          "the_third_field_is_the_wrong_two_bits",
+          "the_fourth_field_is_the_wrong_two_bits",
+          "the_expansion_reads_the_source_one_byte_off",
+          "the_records_byte_is_not_written",
+          "the_records_byte_29_up_is_not_written",
+          "the_records_packed_byte_is_read_at_the_wrong_place",
+          "the_packed_bytes_offset_is_not_sign_extended",
+          "the_destinations_offset_is_not_sign_extended",
+          "the_destination_pointer_is_read_at_the_wrong_place",
+          "the_dead_push_is_not_popped",
+          "the_two_words_are_not_pushed",
+          "the_two_words_are_pushed_in_the_wrong_order",
+          "the_stack_is_not_popped",
+          "the_t_bit_is_not_set",
+          "the_destinations_words_are_swapped",
+          "the_destinations_first_word_is_not_written",
+          "the_limit_is_not_sixteen",
+          "the_source_pointer_is_not_advanced",
+          "the_last_groups_address_is_wrong",
+          "the_stride_is_not_left_in_r5",
+          "the_round_counter_is_not_left_in_r7",
+          "the_destination_is_not_left_in_r4",
+          "the_last_byte_is_not_left_in_r0",
+          "the_packed_byte_is_not_left_in_r6"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
       },
       "differential_result": {
         "status": "pass",
@@ -7487,13 +7552,39 @@
         "No runtime call site; integration unverified."
       ],
       "mutation_result_verified": {
-        "status": "fail",
+        "status": "pass",
         "mutation_file": "bit_alloc_native_mutations.json",
         "port": "src/native/bit_alloc.c",
         "matched_subs": 23,
         "total_subs": 23,
-        "summary": "22/23 mutations caught | MISSED: the_frame_pushes_eight_bytes_at_a_time",
-        "returncode": 1
+        "summary": "23/23 mutations caught",
+        "caught_names": [
+          "the_count_comes_from_the_wrong_pool_entry",
+          "the_table_comes_from_the_wrong_pool_entry",
+          "the_end_marker_is_not_all_ones",
+          "a_word_holds_thirty_one_bits",
+          "the_frame_pushes_r13_before_r14",
+          "the_frame_pops_r14_before_r13",
+          "the_frame_pushes_eight_bytes_at_a_time",
+          "the_frame_pushes_a_word_that_is_one_too_big",
+          "the_guest_does_not_zero_its_counter",
+          "the_bit_offset_does_not_start_at_zero",
+          "the_index_does_not_start_at_zero",
+          "the_mask_does_not_start_at_one",
+          "the_count_is_read_through_the_table",
+          "the_count_test_is_inverted",
+          "the_exhausted_table_answers_zero_instead_of_minus_one",
+          "an_exhausted_slot_advances_the_byte_offset_by_eight",
+          "an_exhausted_slot_advances_the_index_by_two",
+          "the_bit_number_starts_at_one",
+          "the_scan_starts_with_a_zero_mask",
+          "the_taken_bit_replaces_the_word",
+          "the_mask_moves_two_bits_at_a_time",
+          "the_answer_counts_one_bit_too_many",
+          "the_bit_is_written_into_the_next_word"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
       },
       "differential_result": {
         "status": "pass",
@@ -7740,13 +7831,29 @@
         "No runtime call site; integration unverified."
       ],
       "mutation_result_verified": {
-        "status": "fail",
+        "status": "pass",
         "mutation_file": "table_probe_native_mutations.json",
         "port": "src/native/table_probe.c",
         "matched_subs": 13,
         "total_subs": 13,
-        "summary": "7/13 mutations caught | MISSED: the_below_range_answer_is_minus_two, the_above_range_answer_is_minus_two, the_below_range_t_bit_is_set, the_miss_t_bit_is_clear, r3_is_the_index_plus_one, r1_is_the_stride_not_the_base",
-        "returncode": 1
+        "summary": "13/13 mutations caught",
+        "caught_names": [
+          "the_table_stride_is_four_bytes",
+          "the_below_range_bound_is_zero",
+          "the_above_range_bound_is_seven",
+          "the_below_range_answer_is_minus_two",
+          "the_above_range_answer_is_minus_two",
+          "the_lookup_miss_answer_is_minus_one",
+          "the_below_range_t_bit_is_set",
+          "the_miss_t_bit_is_clear",
+          "r3_is_the_index_plus_one",
+          "the_stack_slot_is_sp_not_sp_minus_four",
+          "r2_is_the_index_plus_one",
+          "the_table_base_is_read_one_word_high",
+          "r1_is_the_stride_not_the_base"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
       },
       "differential_result": {
         "status": "pass",
@@ -7810,6 +7917,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_fdiv.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_mutation_audit.md",
         "docs/re/native_tenpp_fill.md",
         "docs/re/slot_claim.md",
@@ -7820,13 +7928,26 @@
         "No runtime call site; integration unverified."
       ],
       "mutation_result_verified": {
-        "status": "fail",
+        "status": "pass",
         "mutation_file": "tenpp_fill_native_mutations.json",
         "port": "src/native/tenpp_fill.c",
         "matched_subs": 10,
         "total_subs": 10,
-        "summary": "9/10 mutations caught | MISSED: the_zero_accumulator_is_one",
-        "returncode": 1
+        "summary": "10/10 mutations caught",
+        "caught_names": [
+          "the_auxiliary_cell_is_cleared_four_bytes_too_high",
+          "the_zero_accumulator_is_one",
+          "the_node_first_byte_is_one_too_high",
+          "the_node_first_byte_is_fe_not_ff",
+          "the_node_last_byte_is_one_too_high",
+          "the_last_cleared_halfword_is_two_bytes_low",
+          "the_tail_word_is_four_bytes_low",
+          "r3_is_the_node_plus_twenty",
+          "r5_is_the_narrowed_byte",
+          "r0_is_the_wrong_last_offset"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
       },
       "differential_result": {
         "status": "pass",
@@ -7902,13 +8023,31 @@
         "No runtime call site; integration unverified."
       ],
       "mutation_result_verified": {
-        "status": "fail",
+        "status": "pass",
         "mutation_file": "counter_select_native_mutations.json",
         "port": "src/native/counter_select.c",
         "matched_subs": 15,
         "total_subs": 15,
-        "summary": "14/15 mutations caught | MISSED: the_test4_t_bit_is_inverted",
-        "returncode": 1
+        "summary": "15/15 mutations caught",
+        "caught_names": [
+          "the_even_counter_starts_at_one",
+          "the_odd_counter_starts_at_five",
+          "test1_hands_out_the_other_counter",
+          "test1_clear_takes_the_other_counter",
+          "test4_advances_the_odd_counter",
+          "the_fourth_write_uses_base_not_base_plus_hw_ce",
+          "hw_ce_is_read_unsigned",
+          "the_frame_plus_58_slot_holds_plus_2c",
+          "the_test4_t_bit_is_inverted",
+          "r15_is_not_restored",
+          "r13_is_restored_from_r14_in",
+          "r2_is_m4_not_m3",
+          "r3_is_base_not_base_plus_hw_ce",
+          "r0_is_0x24_not_0x26",
+          "the_fourth_write_is_at_plus_24"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
       },
       "differential_result": {
         "status": "pass",
@@ -8061,13 +8200,32 @@
         "No runtime call site; integration unverified."
       ],
       "mutation_result_verified": {
-        "status": "fail",
+        "status": "pass",
         "mutation_file": "max_walk_native_mutations.json",
         "port": "src/native/max_walk.c",
         "matched_subs": 16,
         "total_subs": 16,
-        "summary": "5/16 mutations caught | MISSED: gated_lists_not_gated, second_gated_list_not_gated, gate_test_inverted, second_gate_test_inverted, list_a_max_is_min, list_c_accumulates_into_r7, r7_starts_from_one, step_is_value_not_next, r7_reg_not_written_back, r14_not_restored, r15_restored_four_low",
-        "returncode": 1
+        "summary": "16/16 mutations caught",
+        "caught_names": [
+          "gated_lists_not_gated",
+          "second_gated_list_not_gated",
+          "gate_test_inverted",
+          "second_gate_test_inverted",
+          "list_a_max_is_min",
+          "list_c_accumulates_into_r7",
+          "first_max_written_to_r5",
+          "second_max_written_to_r4",
+          "r7_starts_from_one",
+          "struct_offset_plus_8_read_as_plus_0c",
+          "list_d_reads_st_plus_10",
+          "step_is_value_not_next",
+          "t_bit_left_clear",
+          "r7_reg_not_written_back",
+          "r14_not_restored",
+          "r15_restored_four_low"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
       },
       "differential_result": {
         "status": "pass",
@@ -8146,13 +8304,30 @@
         "No runtime call site; integration unverified."
       ],
       "mutation_result_verified": {
-        "status": "fail",
+        "status": "pass",
         "mutation_file": "scene_walk_native_mutations.json",
         "port": "src/native/scene_walk.c",
         "matched_subs": 14,
         "total_subs": 14,
-        "summary": "9/14 mutations caught | MISSED: enable_comparison_inverted, enable_always_one, found_node_not_recorded, r5_not_zeroed_on_found, r1_not_reloaded_in_walk",
-        "returncode": 1
+        "summary": "14/14 mutations caught",
+        "caught_names": [
+          "enable_comparison_inverted",
+          "enable_always_one",
+          "flag_written_as_byte",
+          "table_stride_sixteen",
+          "table_ignores_byte",
+          "found_test_inverted",
+          "step_reads_value_not_next",
+          "found_node_not_recorded",
+          "r5_not_zeroed_on_found",
+          "r0_not_copied_from_r6",
+          "t_bit_left_clear",
+          "empty_table_still_walks",
+          "r1_not_reloaded_in_walk",
+          "next_reads_zero_offset"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
       },
       "differential_result": {
         "status": "pass",
@@ -8225,13 +8400,29 @@
         "No runtime call site; integration unverified."
       ],
       "mutation_result_verified": {
-        "status": "fail",
+        "status": "pass",
         "mutation_file": "slot_claim_native_mutations.json",
         "port": "src/native/slot_claim.c",
         "matched_subs": 13,
         "total_subs": 13,
-        "summary": "6/13 mutations caught | MISSED: stride_sixteen, exit_gives_last_slot, t_bit_left_clear_found, t_bit_left_clear_exit, do_while_guarded, exit_compare_wrong_sense, r3_not_updated",
-        "returncode": 1
+        "summary": "13/13 mutations caught",
+        "caught_names": [
+          "found_test_inverted",
+          "mark_writes_zero",
+          "mark_written_as_byte",
+          "tag_masked_to_byte",
+          "stride_sixteen",
+          "answer_is_not_slot",
+          "exit_gives_last_slot",
+          "t_bit_left_clear_found",
+          "t_bit_left_clear_exit",
+          "do_while_guarded",
+          "exit_compare_wrong_sense",
+          "r5_not_left_one",
+          "r3_not_updated"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
       },
       "differential_result": {
         "status": "pass",
@@ -8554,6 +8745,7 @@
         "docs/re/motion_aim.md",
         "docs/re/motion_row0.md",
         "docs/re/native_decomp_port.md",
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_pose_chain.md",
         "docs/re/native_pose_orchestration.md",
         "docs/re/native_pose_turns.md",
@@ -8683,6 +8875,7 @@
       "notes": [
         "docs/re/fight_reach.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
         "docs/re/target_campaign.md"
       ],
@@ -8728,6 +8921,7 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_frame_call.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -8922,6 +9116,7 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_frame_call.md",
         "docs/re/native_m1_progress.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -9021,7 +9216,8 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
-        "docs/re/native_completion_plan.md"
+        "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md"
       ],
       "limitations": [
         "No native definition for vf3_native_ring_probe in vf3nativeview/vf3nativegame.",
@@ -9189,6 +9385,7 @@
         "docs/re/boot_asic_order.md",
         "docs/re/coverage_92_translator_gaps.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/p1_reference_frames.md",
         "docs/re/phase4_findings.md",
         "docs/re/reios_exec_server.md"
@@ -9359,6 +9556,7 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_ledger_m0.md",
         "docs/re/native_m1_progress.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_strip_light.md",
         "docs/re/plan_native_slice.md",
         "docs/re/playable_roadmap.md",
@@ -9396,7 +9594,8 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
-        "docs/re/native_completion_plan.md"
+        "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md"
       ],
       "limitations": [
         "No native definition for vf3_native_loader_check_dispatch in vf3nativeview/vf3nativegame.",
@@ -9429,6 +9628,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/reios_exec_server.md"
       ],
       "limitations": [
@@ -9661,7 +9861,8 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/boot_gd_ladder.md",
-        "docs/re/native_completion_plan.md"
+        "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md"
       ],
       "limitations": [
         "No native definition for vf3_native_motion_state_exec in vf3nativeview/vf3nativegame.",
@@ -9762,6 +9963,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/reios_exec_server.md"
       ],
       "limitations": [
@@ -9862,7 +10064,8 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
-        "docs/re/native_completion_plan.md"
+        "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md"
       ],
       "limitations": [
         "No native definition for vf3_native_timecode_digits in vf3nativeview/vf3nativegame.",
@@ -10393,6 +10596,7 @@
         }
       ],
       "notes": [
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_point_wrap.md",
         "docs/re/native_pose_chain.md",
         "docs/re/native_pose_post.md",
@@ -10468,6 +10672,7 @@
         "docs/re/evidence_tools.md",
         "docs/re/mt_fields.md",
         "docs/re/native_decomp_port.md",
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_point_wrap.md",
         "docs/re/native_pose_chain.md",
         "docs/re/native_pose_post.md",
@@ -10547,6 +10752,7 @@
       "notes": [
         "docs/re/mt_fields.md",
         "docs/re/native_decomp_port.md",
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_point_wrap.md",
         "docs/re/native_pose_chain.md",
         "docs/re/native_pose_post.md",
@@ -10812,6 +11018,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/plan_native_slice.md"
       ],
       "limitations": [
@@ -10845,6 +11052,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/plan_native_slice.md"
       ],
       "limitations": [
@@ -10880,6 +11088,7 @@
         "docs/re/evidence_tools.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_decomp_port.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/plan_native_slice.md"
       ],
       "limitations": [
@@ -10913,6 +11122,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
@@ -11093,6 +11303,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -11271,6 +11482,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
@@ -11305,6 +11517,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -11565,6 +11778,7 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_id_bytes_submit.md",
         "docs/re/native_m1_progress.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
@@ -11620,8 +11834,13 @@
       "differential_target": "vf3nativemotionaimframe",
       "mutation_files": [
         {
+          "file": "aim_math_motion_native_mutations.json",
+          "matched": 4,
+          "total": 4
+        },
+        {
           "file": "native_motion_aimframe_mutations.json",
-          "matched": 10,
+          "matched": 15,
           "total": 15
         }
       ],
@@ -11642,6 +11861,7 @@
         "docs/re/motion_aim.md",
         "docs/re/motion_row0.md",
         "docs/re/native_decomp_port.md",
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_mutation_audit.md",
         "docs/re/native_pose_chain.md",
         "docs/re/native_pose_orchestration.md",
@@ -11654,13 +11874,56 @@
         "No captured oracle leg for this entry."
       ],
       "mutation_result_verified": {
-        "status": "fail",
-        "mutation_file": "native_motion_aimframe_mutations.json",
-        "port": "src/native/aim_math.c",
-        "matched_subs": 8,
-        "total_subs": 15,
-        "summary": "8/15 mutations caught | MISSED: clearance_branch_sense_inverted, wrapper_heading_uses_the_wrong_rotation_axis, wrapper_reads_the_heading_from_the_record, second_builder_first_rotation_not_negated, second_builder_clearance_ratio_denominator_swapped, second_builder_fma_row_reads_the_wrong_block, unit_triple_skips_the_inverse_transform",
-        "returncode": 1
+        "status": "pass",
+        "gates": [
+          {
+            "status": "pass",
+            "mutation_file": "aim_math_motion_native_mutations.json",
+            "port": "src/native/motion_aim.c",
+            "matched_subs": 4,
+            "total_subs": 4,
+            "summary": "4/4 mutations caught",
+            "caught_names": [
+              "clearance_branch_sense_inverted",
+              "second_builder_first_rotation_not_negated",
+              "second_builder_clearance_ratio_denominator_swapped",
+              "second_builder_fma_row_reads_the_wrong_block"
+            ],
+            "gate_missed_names": [],
+            "returncode": 0
+          },
+          {
+            "status": "fail",
+            "mutation_file": "native_motion_aimframe_mutations.json",
+            "port": "src/native/aim_math.c",
+            "matched_subs": 11,
+            "total_subs": 15,
+            "summary": "11/15 mutations caught | MISSED: clearance_branch_sense_inverted, second_builder_first_rotation_not_negated, second_builder_clearance_ratio_denominator_swapped, second_builder_fma_row_reads_the_wrong_block",
+            "caught_names": [
+              "unaligned_address_aliases_to_word",
+              "euler_angle_order_zyx_to_xyz",
+              "translate_by_drops_the_z_term",
+              "store_keep_keeps_the_rotation_not_the_translation",
+              "rotate_sc_swaps_sine_and_cosine",
+              "invert_rigid_translation_not_negated",
+              "wrapper_forgets_to_park_the_translation",
+              "wrapper_heading_uses_the_wrong_rotation_axis",
+              "wrapper_reads_the_heading_from_the_record",
+              "unit_triple_skips_the_inverse_transform",
+              "two_lengths_use_the_wrong_components"
+            ],
+            "gate_missed_names": [
+              "clearance_branch_sense_inverted",
+              "second_builder_first_rotation_not_negated",
+              "second_builder_clearance_ratio_denominator_swapped",
+              "second_builder_fma_row_reads_the_wrong_block"
+            ],
+            "returncode": 1
+          }
+        ],
+        "mutations_total": 19,
+        "mutations_missed": [],
+        "summary": "4/4 mutations caught | 11/15 mutations caught | MISSED: clearance_branch_sense_inverted, second_builder_first_rotation_not_negated, second_builder_clearance_ratio_denominator_swapped, second_builder_fma_row_reads_the_wrong_block"
       },
       "differential_result": {
         "status": "pass",
@@ -11701,8 +11964,13 @@
       "differential_target": "vf3nativemotionaimframe",
       "mutation_files": [
         {
+          "file": "aim_math_motion_native_mutations.json",
+          "matched": 4,
+          "total": 4
+        },
+        {
           "file": "native_motion_aimframe_mutations.json",
-          "matched": 10,
+          "matched": 15,
           "total": 15
         }
       ],
@@ -11723,6 +11991,7 @@
         "docs/re/motion_aim.md",
         "docs/re/motion_row0.md",
         "docs/re/native_decomp_port.md",
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_mutation_audit.md",
         "docs/re/native_pose_chain.md",
         "docs/re/native_pose_orchestration.md",
@@ -11736,13 +12005,56 @@
         "No captured oracle leg for this entry."
       ],
       "mutation_result_verified": {
-        "status": "fail",
-        "mutation_file": "native_motion_aimframe_mutations.json",
-        "port": "src/native/aim_math.c",
-        "matched_subs": 8,
-        "total_subs": 15,
-        "summary": "8/15 mutations caught | MISSED: clearance_branch_sense_inverted, wrapper_heading_uses_the_wrong_rotation_axis, wrapper_reads_the_heading_from_the_record, second_builder_first_rotation_not_negated, second_builder_clearance_ratio_denominator_swapped, second_builder_fma_row_reads_the_wrong_block, unit_triple_skips_the_inverse_transform",
-        "returncode": 1
+        "status": "pass",
+        "gates": [
+          {
+            "status": "pass",
+            "mutation_file": "aim_math_motion_native_mutations.json",
+            "port": "src/native/motion_aim.c",
+            "matched_subs": 4,
+            "total_subs": 4,
+            "summary": "4/4 mutations caught",
+            "caught_names": [
+              "clearance_branch_sense_inverted",
+              "second_builder_first_rotation_not_negated",
+              "second_builder_clearance_ratio_denominator_swapped",
+              "second_builder_fma_row_reads_the_wrong_block"
+            ],
+            "gate_missed_names": [],
+            "returncode": 0
+          },
+          {
+            "status": "fail",
+            "mutation_file": "native_motion_aimframe_mutations.json",
+            "port": "src/native/aim_math.c",
+            "matched_subs": 11,
+            "total_subs": 15,
+            "summary": "11/15 mutations caught | MISSED: clearance_branch_sense_inverted, second_builder_first_rotation_not_negated, second_builder_clearance_ratio_denominator_swapped, second_builder_fma_row_reads_the_wrong_block",
+            "caught_names": [
+              "unaligned_address_aliases_to_word",
+              "euler_angle_order_zyx_to_xyz",
+              "translate_by_drops_the_z_term",
+              "store_keep_keeps_the_rotation_not_the_translation",
+              "rotate_sc_swaps_sine_and_cosine",
+              "invert_rigid_translation_not_negated",
+              "wrapper_forgets_to_park_the_translation",
+              "wrapper_heading_uses_the_wrong_rotation_axis",
+              "wrapper_reads_the_heading_from_the_record",
+              "unit_triple_skips_the_inverse_transform",
+              "two_lengths_use_the_wrong_components"
+            ],
+            "gate_missed_names": [
+              "clearance_branch_sense_inverted",
+              "second_builder_first_rotation_not_negated",
+              "second_builder_clearance_ratio_denominator_swapped",
+              "second_builder_fma_row_reads_the_wrong_block"
+            ],
+            "returncode": 1
+          }
+        ],
+        "mutations_total": 19,
+        "mutations_missed": [],
+        "summary": "4/4 mutations caught | 11/15 mutations caught | MISSED: clearance_branch_sense_inverted, second_builder_first_rotation_not_negated, second_builder_clearance_ratio_denominator_swapped, second_builder_fma_row_reads_the_wrong_block"
       },
       "differential_result": {
         "status": "pass",
@@ -11783,6 +12095,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
@@ -12529,6 +12842,7 @@
       ],
       "notes": [
         "docs/re/motion_row0.md",
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_mutation_audit.md",
         "docs/re/native_pass_prep.md",
         "docs/re/oracle_recomp.md"
@@ -12537,13 +12851,26 @@
         "No captured oracle leg for this entry."
       ],
       "mutation_result_verified": {
-        "status": "fail",
+        "status": "pass",
         "mutation_file": "pass_prep_native_mutations.json",
         "port": "src/native/pass_prep.c",
-        "matched_subs": 6,
+        "matched_subs": 10,
         "total_subs": 10,
-        "summary": "6/10 mutations caught | MISSED: push_load_flipped, xform_dst_is_src, xform_src_is_dst, invert_skipped_copy",
-        "returncode": 1
+        "summary": "10/10 mutations caught",
+        "caught_names": [
+          "frame_offset_off",
+          "pr_saved_at_wrong_offset",
+          "arg0_write_off",
+          "push_load_flipped",
+          "xform_dst_is_src",
+          "xform_src_is_dst",
+          "pop_drop_flipped",
+          "invert_skipped_copy",
+          "r15_not_restored",
+          "pr_not_restored"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
       },
       "differential_result": {
         "status": "pass",
@@ -12596,6 +12923,7 @@
         "docs/re/native_byte_sink.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_progress.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -12939,6 +13267,7 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_terrain_height.md",
         "docs/re/native_terrain_probe.md",
         "docs/re/oracle_recomp.md"
@@ -13007,6 +13336,7 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_frame_call.md",
         "docs/re/native_m1_progress.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_text_cursor.md",
         "docs/re/oracle_recomp.md"
       ],
@@ -14126,6 +14456,7 @@
         "docs/re/exec_census.md",
         "docs/re/exec_census_findings.md",
         "docs/re/matrix_op_dispatch.md",
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_matrix_frame.md",
         "docs/re/native_matrix_pop.md",
         "docs/re/native_node_pass.md",
@@ -14427,6 +14758,7 @@
       ],
       "notes": [
         "docs/re/matrix_op_dispatch.md",
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_matrix_concat.md",
         "docs/re/native_matrix_concat_pair.md",
         "docs/re/native_matrix_concat_save.md",
@@ -15001,6 +15333,7 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -15057,6 +15390,7 @@
         "docs/re/evidence_tools.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_decomp_port.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
@@ -15091,6 +15425,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
@@ -15432,6 +15767,7 @@
       "notes": [
         "docs/re/af734_probe.md",
         "docs/re/coverage_roadmap.md",
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_sin_cos.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md",
@@ -15511,6 +15847,7 @@
       "notes": [
         "docs/re/af734_probe.md",
         "docs/re/coverage_roadmap.md",
+        "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_sin_cos.md",
         "docs/re/oracle_recomp.md",
         "docs/re/sh4_resolve.md",

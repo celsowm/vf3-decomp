@@ -38,6 +38,50 @@ def load_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def choose_gates(row: dict):
+    """Return every usable gate for this row.
+
+    A native body can span several source files (aim_frame is split between
+    aim_math.c and motion_aim.c), so each credited mutation file gets its own
+    gate with its own best-matching source.  A gate is usable only when at
+    least half of its patterns actually occur in that source.
+    """
+    gates = []
+    candidates = []
+    seen = set()
+    for c in row.get("mutation_files") or []:
+        if c["file"] not in seen:
+            seen.add(c["file"])
+            candidates.append(c)
+    for candidate in candidates:
+        path = ROOT / "tests" / candidate["file"]
+        if not path.exists():
+            continue
+        subs = [s[0] for e in load_json(path) for s in e.get("subs", [])
+                if isinstance(s, list) and s]
+        if not subs:
+            continue
+        sources = [ROOT / f for f in row["definition_files"]]
+        sources += sorted((ROOT / "src/native").glob("*.c"))
+        best = None
+        for src in sources:
+            if not src.exists():
+                continue
+            body = src.read_text(encoding="utf-8", errors="replace")
+            n = sum(1 for s in subs if s in body)
+            if n and (best is None or n > best[1]):
+                best = (src.relative_to(ROOT).as_posix(), n)
+        # This is the *native* mutation audit.  A bare <entry>_mutations.json
+        # targets the readable port, even when a few of its lines happen to
+        # occur in a native source; only *_native_mutations.json (or the
+        # legacy native_motion_* name) gates belong here.
+        name_ok = (candidate["file"].endswith("_native_mutations.json") or
+                   candidate["file"].startswith("native_motion_"))
+        if best and best[1] * 2 >= len(subs) and name_ok:
+            gates.append((candidate["file"], best[0], best[1], len(subs)))
+    return gates
+
+
 def choose_gate(row: dict):
     """Return (mutation file, port source, matched subs) or None."""
     candidates = row.get("mutation_files") or []
@@ -105,56 +149,90 @@ def main() -> None:
     failed = 0
     skipped = 0
     for i, row in enumerate(rows, 1):
-        gate = choose_gate(row)
+        gates = choose_gates(row)
         target = row.get("differential_target")
-        if not gate or not target:
+        if not gates or not target:
             skipped += 1
             print(f"[{i}/{len(rows)}] {row['name']}: SKIP (no gate/target)", flush=True)
             continue
-        mfile, port, matched, total = gate
-        # A missing/stale executable makes mutate.py exit 2 without running a
-        # single mutation.  Never record that as a weak test: build it first.
-        exe = ROOT / "build" / (target + ".exe")
-        if not exe.exists():
-            subprocess.run(["ninja", "-C", str(ROOT / "build"), target],
-                           cwd=ROOT, capture_output=True, text=True)
-        if not exe.exists():
-            skipped += 1
-            row["mutation_result_verified"] = {
-                "status": "skipped", "reason": "missing test executable",
-                "target": target, "mutation_file": mfile,
-            }
-            print(f"[{i}/{len(rows)}] {row['name']}: SKIP (missing exe {exe.name})",
-                  flush=True)
-            continue
-        cmd = ["python", str(ROOT / "tools/mutate.py"),
-               "--port", str(ROOT / port),
-               "--exe", str(ROOT / "build" / (target + ".exe")),
-               "--mutations", str(ROOT / "tests" / mfile),
-               "--target", target, "--keep-going"]
-        proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
-                              errors="replace")
-        lines = [ln for ln in proc.stdout.splitlines()
-                 if "mutations caught" in ln or "MISSED:" in ln]
-        if not lines:
-            lines = [ln for ln in proc.stdout.splitlines() if ln.strip()][-1:]
-        summary = " | ".join(lines[-2:]) if lines else ""
-        ok = proc.returncode == 0
-        row["mutation_result_verified"] = {
+        results = []
+        for mfile, port, matched, total in gates:
+            # A missing/stale executable makes mutate.py exit 2 without
+            # running a mutation.  Never record that as a weak test: build it.
+            exe = ROOT / "build" / (target + ".exe")
+            if not exe.exists():
+                subprocess.run(["ninja", "-C", str(ROOT / "build"), target],
+                               cwd=ROOT, capture_output=True, text=True)
+            if not exe.exists():
+                skipped += 1
+                results.append({
+                    "status": "skipped", "reason": "missing test executable",
+                    "target": target, "mutation_file": mfile,
+                })
+                continue
+            cmd = ["python", str(ROOT / "tools/mutate.py"),
+                   "--port", str(ROOT / port),
+                   "--exe", str(ROOT / "build" / (target + ".exe")),
+                   "--mutations", str(ROOT / "tests" / mfile),
+                   "--target", target, "--keep-going"]
+            proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
+                                  errors="replace")
+            lines = [ln for ln in proc.stdout.splitlines()
+                     if "mutations caught" in ln or "MISSED:" in ln]
+            if not lines:
+                lines = [ln for ln in proc.stdout.splitlines() if ln.strip()][-1:]
+            caught_names = []
+            gate_missed = []
+            for ln in proc.stdout.splitlines():
+                if ": CAUGHT ::" in ln:
+                    caught_names.append(ln.split(":", 1)[0].strip())
+                elif ": MISSED ::" in ln:
+                    gate_missed.append(ln.split(":", 1)[0].strip())
+                elif "PATTERN NOT FOUND" in ln and ":" in ln:
+                    gate_missed.append(ln.split(":", 1)[0].strip())
+            results.append({
+                "status": "pass" if proc.returncode == 0 else "fail",
+                "mutation_file": mfile,
+                "port": port,
+                "matched_subs": matched,
+                "total_subs": total,
+                "summary": " | ".join(lines[-2:]) if lines else "",
+                "caught_names": caught_names,
+                "gate_missed_names": gate_missed,
+                "returncode": proc.returncode,
+            })
+            if proc.returncode != 0 and not args.keep_going:
+                break
+        # A split gate can leave a mutation unmatched in one source while
+        # another gate covers it.  Combine the MISSED names: the entry passes
+        # only when no mutation survives in every gate.
+        caught_all = set()
+        for r in results:
+            caught_all.update(r.get("caught_names", []))
+            if r.get("status") == "skipped":
+                caught_all.add(f"skipped:{r.get('mutation_file')}")
+        missed = set()
+        for r in results:
+            missed.update(n for n in r.get("gate_missed_names", []) if n not in caught_all)
+        for n in list(missed):
+            if n in caught_all:
+                missed.discard(n)
+        ok = not missed and bool(results)
+        combined = sum(int(r["total_subs"]) for r in results)
+        row["mutation_result_verified"] = results[0] if len(results) == 1 else {
             "status": "pass" if ok else "fail",
-            "mutation_file": mfile,
-            "port": port,
-            "matched_subs": matched,
-            "total_subs": total,
-            "summary": summary,
-            "returncode": proc.returncode,
+            "gates": results,
+            "mutations_total": combined,
+            "mutations_missed": sorted(missed),
+            "summary": " | ".join(r["summary"] for r in results),
         }
         if ok:
             verified += 1
         else:
             failed += 1
         print(f"[{i}/{len(rows)}] {row['name']}: "
-              f"{'PASS' if ok else 'FAIL'} {summary}", flush=True)
+              f"{'PASS' if ok else 'FAIL'} "
+              f"{row['mutation_result_verified']['summary']}", flush=True)
         if not ok and not args.keep_going:
             break
         # Save after every row so an interrupted batch keeps its evidence.

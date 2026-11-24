@@ -1,8 +1,24 @@
 {
   "targets": 170,
-  "pass": 170,
-  "fail": 0,
+  "pass": 169,
+  "fail": 1,
   "missing_exe": 0,
   "timeout": 0,
-  "failures": {}
+  "failures": {
+    "vf3nativestriplight": {
+      "status": "fail",
+      "exit": 1,
+      "summary": [
+        "== r8=8 chain",
+        "  strip_light: match (0)",
+        "strip_light_native_replay: FAIL",
+        "  slot[7] (addr 0c20001c): native 3f16ae34 guest 3eb16136",
+        "  slot[15] (addr 0c20003c): native 3f16ae34 guest 3eb16136",
+        "  slot[23] (addr 0c20005c): native 3f16ae34 guest 3eb16136"
+      ],
+      "fail_lines": [
+        "strip_light_native_replay: FAIL"
+      ]
+    }
+  }
 }

@@ -71,6 +71,9 @@ MUTATION_GROUPS = {
     "div_helpers": ["div_signed", "div_s32", "div_u32", "mod_u32", "mod_s32"],
     "queue_ops": ["queue_reset", "queue_push", "queue_pop"],
     "native_motion_aim": ["aim_step"],
+    # aim_frame/aim_frame_b are split across aim_math.c and motion_aim.c;
+    # each source gets its own mutation gate.
+    "aim_math_motion": ["aim_frame", "aim_frame_b"],
     "pose_callees_halfword_frame": ["halfword_frame"],
     "pose_callees_matrix_basis": ["matrix_basis"],
     "pose_callees_facing_update": ["facing_update"],
