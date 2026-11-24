@@ -1,0 +1,13 @@
+[
+ { "name": "mode_block_wrong", "subs": [["#define MODE_BLOCK 1u", "#define MODE_BLOCK 2u"]] },
+ { "name": "count_to_r13_dropped", "subs": [["    R(13) = count;", "    R(13) = 0u;"]] },
+ { "name": "block_dest_advance_wrong", "subs": [["        R(3) += R(13);", "        R(3) += 0u;"]] },
+ { "name": "block_total_advance_dropped", "subs": [["        R(2) += R(13);", "        /* dropped */"]] },
+ { "name": "block_callback_skipped", "subs": [["        if (!block || !block(a, R(4), R(5), R(6))) return 0;", "        if (!block) return 0;"]] },
+ { "name": "sink_callback_skipped", "subs": [["        if (!sink || !sink(a, (int32_t)R(4), R(5))) return 0;", "        if (!sink) return 0;"]] },
+ { "name": "early_stop_inverted", "subs": [["        if (R(0) == STOP) break;", "        if (R(0) != STOP) break;"]] },
+ { "name": "per_byte_total_dropped", "subs": [["        R(2) += 1u;", "        /* dropped */"]] },
+ { "name": "loop_bound_strict", "subs": [["(int32_t)R(12) >= (int32_t)R(13)", "(int32_t)R(12) > (int32_t)R(13)"]] },
+ { "name": "byte_sign_extension_dropped", "subs": [["(uint32_t)(int32_t)(int8_t)vf3_aim_u8(a, R(11))", "vf3_aim_u8(a, R(11))"]] },
+ { "name": "epilogue_last_pop_dropped", "subs": [["    R(14) = RD(R(15)); R(15) += 4u;\n    return 1;", "    return 1;"]] }
+]
