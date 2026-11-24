@@ -146,6 +146,7 @@
     "src/native/sin_cos.c",
     "src/native/slot_claim.c",
     "src/native/slot_pass.c",
+    "src/native/slot_scan.c",
     "src/native/sphere.c",
     "src/native/sprite_quad.c",
     "src/native/sprite_rect_a.c",
@@ -3727,31 +3728,77 @@
       "plan_work": "Check slot bounds, free/occupied cases and return value.",
       "native_symbol": "vf3_native_slot_scan",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/slot_scan.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "slot_scan_native_replay.c"
+      ],
+      "differential_target": "vf3nativeslotscan",
+      "mutation_files": [
+        {
+          "file": "slot_scan_native_mutations.json",
+          "matched": 11,
+          "total": 11
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_slot_scan.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_slot_scan in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "slot_scan_native_mutations.json",
+        "port": "src/native/slot_scan.c",
+        "matched_subs": 11,
+        "total_subs": 11,
+        "summary": "11/11 mutations caught",
+        "caught_names": [
+          "count_offset_wrong",
+          "slot_stride_wrong",
+          "active_offset_wrong",
+          "arg_offset_wrong",
+          "active_bit_mask_wrong",
+          "active_test_inverted",
+          "count_decrement_wrong",
+          "setup1_skipped",
+          "tail_skipped",
+          "tail_pr_wrong",
+          "leave_last_pop_dropped"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  calls: 1 1 2 2 1",
+          "== one active",
+          "  calls: 1 1 2 2 1",
+          "== relocated slots",
+          "  calls: 1 1 2 2 1",
+          "PASS: 4/4 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c09da72",
