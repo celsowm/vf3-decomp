@@ -58,6 +58,7 @@
     "src/native/frame_call.c",
     "src/native/frame_counter_step.c",
     "src/native/gate_dispatch.c",
+    "src/native/gd_exec_server_wrapper.c",
     "src/native/gd_service_stub.c",
     "src/native/gd_status_wrapper.c",
     "src/native/glyph_cache.c",
@@ -9653,18 +9654,28 @@
       "plan_work": "Test wrapper arguments, status and RAM effects.",
       "native_symbol": "vf3_native_gd_exec_server_wrapper",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/gd_exec_server_wrapper.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "gd_exec_server_wrapper_native_replay.c"
+      ],
+      "differential_target": "vf3nativegdexec",
+      "mutation_files": [
+        {
+          "file": "gd_exec_server_wrapper_native_mutations.json",
+          "matched": 8,
+          "total": 8
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
@@ -9672,16 +9683,44 @@
         "docs/re/boot_asic_order.md",
         "docs/re/coverage_92_translator_gaps.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_gd_exec_server_wrapper.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/p1_reference_frames.md",
         "docs/re/phase4_findings.md",
         "docs/re/reios_exec_server.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_gd_exec_server_wrapper in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "gd_exec_server_wrapper_native_mutations.json",
+        "port": "src/native/gd_exec_server_wrapper.c",
+        "matched_subs": 8,
+        "total_subs": 8,
+        "summary": "8/8 mutations caught",
+        "caught_names": [
+          "stub_not_dereferenced",
+          "result_wrong",
+          "result_dropped",
+          "pr_pop_dropped",
+          "frame_wrong",
+          "stub_skipped",
+          "pr_push_wrong",
+          "continuation_wrong"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "PASS: 3/3 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c0597ca",

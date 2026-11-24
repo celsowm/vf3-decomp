@@ -1,0 +1,10 @@
+[
+ { "name": "stub_not_dereferenced", "subs": [["    R(3) = RD(G_STUB);", "    R(3) = G_STUB;"]] },
+ { "name": "result_wrong", "subs": [["    R(0) = 1u;", "    R(0) = 2u;"]] },
+ { "name": "result_dropped", "subs": [["    R(0) = 1u;\n    return 1;", "    return 1;"]] },
+ { "name": "pr_pop_dropped", "subs": [["    a->pr = vf3_aim_u32(a, R(15)); R(15) += 4u;", "    R(15) += 4u;"]] },
+ { "name": "frame_wrong", "subs": [["    R(15) = sp - 4u;", "    R(15) = sp - 8u;"]] },
+ { "name": "stub_skipped", "subs": [["    if (!exec || !exec(a)) return 0;", "    if (!exec) return 0;"]] },
+ { "name": "pr_push_wrong", "subs": [["    vf3_aim_set_u32(a, sp - 4u, pr0);", "    vf3_aim_set_u32(a, sp - 4u, 0u);"]] },
+ { "name": "continuation_wrong", "subs": [["#define CONT_STUB 0x0c0434d0u", "#define CONT_STUB 0x0c0434d4u"]] }
+]
