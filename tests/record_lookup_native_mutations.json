@@ -1,0 +1,12 @@
+[
+ { "name": "no_match_answer_wrong", "subs": [["        R(0) = 0xffffffffu;", "        R(0) = 0xfffffffeu;"]] },
+ { "name": "predicate_decision_inverted", "subs": [["    if (R(0) == 0u) {", "    if (R(0) != 0u) {"]] },
+ { "name": "record_size_wrong", "subs": [["#define RECORD_SIZE 48u", "#define RECORD_SIZE 47u"]] },
+ { "name": "getter_arg_r5_wrong", "subs": [["    R(5) = 4u;", "    R(5) = 8u;"]] },
+ { "name": "table_not_dereferenced", "subs": [["    R(5) = RD(G_TABLE);", "    R(5) = G_TABLE;"]] },
+ { "name": "answer_zero_wrong", "subs": [["        R(0) = 0u;\n        R(15) += 8u;", "        R(0) = 1u;\n        R(15) += 8u;"]] },
+ { "name": "negative_signed_inverted", "subs": [["    if ((int32_t)R(4) >= 0) {", "    if ((int32_t)R(4) < 0) {"]] },
+ { "name": "sp_adjust_wrong", "subs": [["    R(15) += 12u;", "    R(15) += 16u;"]] },
+ { "name": "getter_skipped", "subs": [["    if (!getter || !getter(a)) return 0;", "    if (!getter) return 0;"]] },
+ { "name": "frame_table_word_wrong", "subs": [["    WR(R(15) + 4u, R(5));", "    WR(R(15) + 4u, R(4));"]] }
+]
