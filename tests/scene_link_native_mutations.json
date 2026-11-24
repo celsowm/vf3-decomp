@@ -1,0 +1,13 @@
+[
+ { "name": "mode1_offset_wrong", "subs": [["    case 1:  return 0x70;", "    case 1:  return 0x74;"]] },
+ { "name": "off5_slot_wrong", "subs": [["#define OFF5 0x0c0b1aa2u", "#define OFF5 0x0c0b1aa4u"]] },
+ { "name": "field_not_called", "subs": [["        if (!field || !field(a)) return 0;", "        if (!field) return 0;"]] },
+ { "name": "nodepass_not_called", "subs": [["            if (!node_pass || !node_pass(a)) return 0;", "            if (!node_pass) return 0;"]] },
+ { "name": "mode1_store_offset_wrong", "subs": [["        R(3) = RD(R(14) + 48u);", "        R(3) = RD(R(14) + 44u);"]] },
+ { "name": "mode11_link_wrong", "subs": [["            R(14) = RD(R(14) + 44u);\n            R(2) = RD(R(14) + 48u);", "            R(14) = RD(R(14) + 48u);\n            R(2) = RD(R(14) + 48u);"]] },
+ { "name": "mode13_reload_dropped", "subs": [["    } else if (mode == 13u) {\n        set_t(a, 1);\n        R(14) = RD(R(11));", "    } else if (mode == 13u) {\n        set_t(a, 1);"]] },
+ { "name": "close_not_called", "subs": [["    if (!close || !close(a)) return 0;", "    if (!close) return 0;"]] },
+ { "name": "cursor_store_dropped", "subs": [["        WR(R(11), R(3));\n    } else if (mode == 5u", "    } else if (mode == 5u"]] },
+ { "name": "result_node_wrong", "subs": [["    R(0) = R(14);", "    R(0) = R(13);"]] },
+ { "name": "last_pop_dropped", "subs": [["    R(14) = RD(R(15)); R(15) += 4u;\n    return 1;", "    return 1;"]] }
+]
