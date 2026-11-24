@@ -6827,6 +6827,7 @@ add_library(vf3nativeview STATIC
     src/native/gd_exec_server_wrapper.c
     src/native/vtable_trampoline.c
     src/native/task_sched.c
+    src/native/fight_tick_driver.c
     src/native/vec_shift.c
     src/native/color_pack.c
     src/native/atan_turn.c
@@ -7157,6 +7158,9 @@ target_include_directories(vf3nativevtable PRIVATE src/fight src/native)
 add_executable(vf3nativetasksched tests/task_sched_native_replay.c)
 target_link_libraries(vf3nativetasksched PRIVATE vf3core vf3nativeview vf3nativegame)
 target_include_directories(vf3nativetasksched PRIVATE src/fight src/native)
+add_executable(vf3nativetickdriver tests/fight_tick_driver_native_replay.c)
+target_link_libraries(vf3nativetickdriver PRIVATE vf3core vf3nativeview vf3nativegame)
+target_include_directories(vf3nativetickdriver PRIVATE src/fight src/native)
 add_executable(vf3nativevecshift tests/vec_shift_native_replay.c)
 target_link_libraries(vf3nativevecshift PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativevecshift PRIVATE src/fight src/native)
