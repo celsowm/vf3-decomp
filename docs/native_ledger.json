@@ -137,6 +137,7 @@
     "src/native/seven_pass.c",
     "src/native/sin_cos.c",
     "src/native/slot_claim.c",
+    "src/native/slot_pass.c",
     "src/native/sphere.c",
     "src/native/sprite_quad.c",
     "src/native/sprite_rect_a.c",
@@ -1059,6 +1060,7 @@
         "docs/re/native_pass_prep.md",
         "docs/re/native_pose_orchestration.md",
         "docs/re/native_seven_pass.md",
+        "docs/re/native_slot_pass.md",
         "docs/re/oracle_recomp.md",
         "docs/re/pose_orchestration.md",
         "docs/re/reios_exec_server.md"
@@ -3828,6 +3830,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_slot_pass.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -11892,30 +11895,62 @@
       "plan_work": "Verify iteration and callbacks on empty and populated slots.",
       "native_symbol": "vf3_native_slot_pass",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/slot_pass.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "slot_pass_native_replay.c"
+      ],
+      "differential_target": "vf3nativeslotpass",
+      "mutation_files": [
+        {
+          "file": "slot_pass_native_mutations.json",
+          "matched": 11,
+          "total": 11
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_slot_pass.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_slot_pass in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "slot_pass_native_mutations.json",
+        "port": "src/native/slot_pass.c",
+        "matched_subs": 11,
+        "total_subs": 11,
+        "summary": "11/11 mutations caught",
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  callbacks: setup=0 scene=0 record=0 tail=0",
+          "== full pass",
+          "  callbacks: setup=1 scene=1 record=1 tail=1",
+          "== record bit clear",
+          "  callbacks: setup=1 scene=1 record=0 tail=1",
+          "PASS: 5/5 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c0b1a46",
@@ -13845,6 +13880,7 @@
         "docs/re/native_pass_prep.md",
         "docs/re/native_pose_orchestration.md",
         "docs/re/native_seven_pass.md",
+        "docs/re/native_slot_pass.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md",
         "docs/re/pose_orchestration.md"
@@ -14220,6 +14256,7 @@
         "docs/re/native_matrix_invert_scaled.md",
         "docs/re/native_matrix_premul.md",
         "docs/re/native_rotation_xmtrx.md",
+        "docs/re/native_slot_pass.md",
         "docs/re/native_xform_vector.md",
         "docs/re/oracle_recomp.md"
       ],

@@ -1,0 +1,13 @@
+[
+ { "name": "limit_sense_inverted", "subs": [["index >= (int32_t)R(3)", "(int32_t)index < (int32_t)R(3)"]] },
+ { "name": "empty_check_inverted", "subs": [["    if (R(14) == 0u) goto leave;", "    if (R(14) != 0u) goto leave;"]] },
+ { "name": "sentinel_check_inverted", "subs": [["    if (R(0) == EMPTY) goto leave;", "    if (R(0) != EMPTY) goto leave;"]] },
+ { "name": "slot_stride_wrong", "subs": [["    R(14) = (uint32_t)index << 2;", "    R(14) = (uint32_t)index << 3;"]] },
+ { "name": "slot_table_not_dereferenced", "subs": [["    R(0) = RD(G_SLOTS);", "    R(0) = G_SLOTS;"]] },
+ { "name": "record_bit_sense_inverted", "subs": [["(R(0) & 1u) == 0u", "(R(0) & 1u) != 0u"]] },
+ { "name": "scene_arg_wrong", "subs": [["    R(4) = RD(G_SCENE);", "    R(4) = 0u;"]] },
+ { "name": "record_callback_skipped", "subs": [["    if (!record || !record(a)) return 0;", "    if (!record) return 0;"]] },
+ { "name": "tail_skipped", "subs": [["    if (!tail || !tail(a)) return 0;", "    if (!tail) return 0;"]] },
+ { "name": "tail_pr_wrong", "subs": [["    a->pr = pr0;\n    if (!tail", "    a->pr = 0u;\n    if (!tail"]] },
+ { "name": "leave_sp_adjust_wrong", "subs": [["leave:\n    a->pr = RD(R(15)); R(15) += 4u;", "leave:\n    a->pr = RD(R(15)); R(15) += 8u;"]] }
+]
