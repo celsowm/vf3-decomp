@@ -1,5 +1,5 @@
 address,name,native_symbol,mapped,differential,mutation,capture,runtime_call,contract_reviewed,tests,mutation_files,limitations
-0x0c09616a,task_sched,vf3_native_task_sched,0,0,0,0,0,0,,,No native definition for vf3_native_task_sched in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
+0x0c09616a,task_sched,vf3_native_task_sched,1,1,1,0,0,1,task_sched_native_replay.c,task_sched_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c068f92,tri_winding,vf3_native_tri_winding,1,1,1,0,1,1,quad_node_native_replay.c tri_winding_native_replay.c,tri_winding_native_mutations.json,No captured oracle leg for this entry.
 0x0c068fe4,quad_node,vf3_native_quad_node,1,1,1,0,1,1,quad_node_native_replay.c,quad_node_native_mutations.json,Duplicate registry address; dispatcher serves the first row. | No captured oracle leg for this entry.
 0x0c048b00,vertex_light,vf3_native_vertex_light,1,1,1,0,0,1,vertex_light_native_replay.c,vertex_light_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.

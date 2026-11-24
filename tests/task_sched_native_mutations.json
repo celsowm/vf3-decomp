@@ -1,0 +1,12 @@
+[
+ { "name": "count_pool_wrong", "subs": [["    R(12) = RD(G_COUNT);", "    R(12) = G_COUNT;"]] },
+ { "name": "table_pool_wrong", "subs": [["    R(13) = RD(G_TABLE);", "    R(13) = G_TABLE;"]] },
+ { "name": "slots_wrong", "subs": [["    R(3) = SLOTS;", "    R(3) = 5u;"]] },
+ { "name": "count_init_dropped", "subs": [["    WR(R(12), R(3));\n    R(14) = R(13);", "    R(14) = R(13);"]] },
+ { "name": "enabled_test_inverted", "subs": [["        if ((R(0) & 1u) != 0u) {", "        if ((R(0) & 1u) == 0u) {"]] },
+ { "name": "handler_skipped", "subs": [["            if (!handler || !handler(a)) return 0;", "            if (!handler) return 0;"]] },
+ { "name": "stride_offset_wrong", "subs": [["    R(2) = RD(R(14) + 8u);", "    R(2) = RD(R(14) + 12u);"]] },
+ { "name": "count_decrement_dropped", "subs": [["    R(3) -= 1u;", "    /* dropped */"]] },
+ { "name": "t_bit_inverted", "subs": [["    set_t(a, R(1) > R(2));", "    set_t(a, R(1) <= R(2));"]] },
+ { "name": "last_pop_dropped", "subs": [["    R(14) = RD(R(15)); R(15) += 4u;\n    return 1;", "    return 1;"]] }
+]

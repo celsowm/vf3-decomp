@@ -167,6 +167,7 @@
     "src/native/table_getter.c",
     "src/native/table_grow.c",
     "src/native/table_probe.c",
+    "src/native/task_sched.c",
     "src/native/tenpp_fill.c",
     "src/native/terrain_ext.c",
     "src/native/terrain_flat.c",
@@ -217,18 +218,28 @@
       "plan_work": "Reproduce scheduler ordering, state changes and calls; compare complete ticks.",
       "native_symbol": "vf3_native_task_sched",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/task_sched.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "task_sched_native_replay.c"
+      ],
+      "differential_target": "vf3nativetasksched",
+      "mutation_files": [
+        {
+          "file": "task_sched_native_mutations.json",
+          "matched": 10,
+          "total": 10
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
@@ -236,6 +247,7 @@
         "docs/re/boot_asic_order.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_task_sched.md",
         "docs/re/oracle_recomp.md",
         "docs/re/p1_reference_frames.md",
         "docs/re/phase4_findings.md",
@@ -243,10 +255,44 @@
         "docs/re/plan_sdl3_port.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_task_sched in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "task_sched_native_mutations.json",
+        "port": "src/native/task_sched.c",
+        "matched_subs": 10,
+        "total_subs": 10,
+        "summary": "10/10 mutations caught",
+        "caught_names": [
+          "count_pool_wrong",
+          "table_pool_wrong",
+          "slots_wrong",
+          "count_init_dropped",
+          "enabled_test_inverted",
+          "handler_skipped",
+          "stride_offset_wrong",
+          "count_decrement_dropped",
+          "t_bit_inverted",
+          "last_pop_dropped"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  calls=1",
+          "== both enabled",
+          "  calls=2",
+          "== zero stride",
+          "  calls=0",
+          "PASS: 4/4 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c068f92",
