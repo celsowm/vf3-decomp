@@ -1,0 +1,14 @@
+[
+ { "name": "limit_sense_inverted", "subs": [["(int32_t)R(4) >= (int32_t)R(3)", "(int32_t)R(4) < (int32_t)R(3)"]] },
+ { "name": "slot_stride_wrong", "subs": [["    R(14) = R(4) << 2;", "    R(14) = R(4) << 3;"]] },
+ { "name": "null_check_inverted", "subs": [["    if (R(14) == 0u) goto leave;", "    if (R(14) != 0u) goto leave;"]] },
+ { "name": "sentinel_check_inverted", "subs": [["    if (R(0) == 0xffffffffu) goto leave;", "    if (R(0) != 0xffffffffu) goto leave;"]] },
+ { "name": "node_bit_inverted", "subs": [["    if ((R(0) & 1u) != 0u) {", "    if ((R(0) & 1u) == 0u) {"]] },
+ { "name": "mask_sense_inverted", "subs": [["    if ((R(3) & node) != 0u) {", "    if ((R(3) & node) == 0u) {"]] },
+ { "name": "setup1_skipped", "subs": [["    if (!setup1 || !setup1(a)) return 0;", "    if (!setup1) return 0;"]] },
+ { "name": "node_call_skipped", "subs": [["        if (!node_call || !node_call(a)) return 0;", "        if (!node_call) return 0;"]] },
+ { "name": "masked_call_skipped", "subs": [["        if (!masked_call || !masked_call(a)) return 0;", "        if (!masked_call) return 0;"]] },
+ { "name": "tail_skipped", "subs": [["    if (!tail || !tail(a)) return 0;", "    if (!tail) return 0;"]] },
+ { "name": "tail_pr_pop_dropped", "subs": [["    a->pr = RD(R(15)); R(15) += 4u;\n    R(3) = RD(G_TAIL);", "    R(15) += 4u;\n    R(3) = RD(G_TAIL);"]] },
+ { "name": "leave_last_pop_dropped", "subs": [["leave:\n    a->pr = RD(R(15)); R(15) += 4u;\n    R(14) = RD(R(15)); R(15) += 4u;", "leave:\n    a->pr = RD(R(15)); R(15) += 4u;"]] }
+]
