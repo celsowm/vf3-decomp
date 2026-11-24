@@ -96,10 +96,12 @@ test against the retained generated translation and a focused mutation gate:
 boundaries for its dynamic calls; the fixture details and the findings that
 the differentials caught are in the matching `docs/re/native_*.md` notes.
 
-Current ledger: **203 mapped rows** (all differential- and mutation-tested),
-**179/179 native differential executables pass**, 23 unmatched rows left.
+Current ledger: **204 mapped rows** (all differential- and mutation-tested),
+**180/180 native differential executables pass**, 22 unmatched rows left.
 `loader_check_dispatch` (`0x8C034A20`) was added at 4/4 differential cases
-and 9/9 mutations.
+and 9/9 mutations, and `loader_dispatch_5238` (`0x8C035238`) at 1/1 and 9/9.
+The latter's tail arm is a callback boundary only — its target `0x8C034852`
+is a long separate body that the current differential harness cannot stop at.
 `gd_status_wrapper` (`0x8C0432DE`) was added at 5/5 differential cases and
 10/10 mutations; its status -1 error arm remains an explicit limitation
 because the generated body's indirect jump table cannot be reproduced from
