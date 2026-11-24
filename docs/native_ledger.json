@@ -67,6 +67,7 @@
     "src/native/id_bytes_submit.c",
     "src/native/jacky_parts.c",
     "src/native/loader_check_dispatch.c",
+    "src/native/loader_dispatch_5238.c",
     "src/native/matrix.c",
     "src/native/matrix_basis.c",
     "src/native/matrix_concat.c",
@@ -9941,32 +9942,72 @@
       "plan_work": "Trace dispatch, errors, tail transfers and loader state.",
       "native_symbol": "vf3_native_loader_dispatch_5238",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/loader_dispatch_5238.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "loader_dispatch_5238_native_replay.c"
+      ],
+      "differential_target": "vf3nativeloaderdispatch",
+      "mutation_files": [
+        {
+          "file": "loader_dispatch_5238_native_mutations.json",
+          "matched": 9,
+          "total": 9
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_loader_check_dispatch.md",
+        "docs/re/native_loader_dispatch_5238.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/reios_exec_server.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_loader_dispatch_5238 in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "loader_dispatch_5238_native_mutations.json",
+        "port": "src/native/loader_dispatch_5238.c",
+        "matched_subs": 9,
+        "total_subs": 9,
+        "summary": "9/9 mutations caught",
+        "caught_names": [
+          "object_slot_wrong",
+          "object_indirection_dropped",
+          "vtable_offset_wrong",
+          "pr_push_wrong",
+          "virt_skipped",
+          "field40_offset_wrong",
+          "zero_test_inverted",
+          "t_bit_inverted",
+          "pr_pop_dropped"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "== return",
+          "PASS: 1/1 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c035264",

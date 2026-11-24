@@ -1,0 +1,11 @@
+[
+ { "name": "object_slot_wrong", "subs": [["    R(2) = RD(G_OBJECT);", "    R(2) = 0u;"]] },
+ { "name": "object_indirection_dropped", "subs": [["    R(3) = RD(R(2));\n    R(1) = RD(R(3) + 20u);", "    R(3) = R(2);\n    R(1) = RD(R(3) + 20u);"]] },
+ { "name": "vtable_offset_wrong", "subs": [["    R(1) = RD(R(3) + 20u);", "    R(1) = RD(R(3) + 24u);"]] },
+ { "name": "pr_push_wrong", "subs": [["    WR(sp - 4u, pr0);", "    WR(sp - 4u, 0u);"]] },
+ { "name": "virt_skipped", "subs": [["    if (!virt || !virt(a)) return 0;", "    if (!virt) return 0;"]] },
+ { "name": "field40_offset_wrong", "subs": [["    R(1) = RD(R(3) + 40u);", "    R(1) = RD(R(3) + 44u);"]] },
+ { "name": "zero_test_inverted", "subs": [["    if (R(1) == 0u) return 1;", "    if (R(1) != 0u) return 1;"]] },
+ { "name": "t_bit_inverted", "subs": [["    set_t(a, R(1) == 0u);", "    set_t(a, R(1) != 0u);"]] },
+ { "name": "pr_pop_dropped", "subs": [["    a->pr = RD(R(15)); R(15) += 4u;", "    R(15) += 4u;"]] }
+]
