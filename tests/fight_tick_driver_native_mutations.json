@@ -1,0 +1,13 @@
+[
+ { "name": "mode_ptr_wrong", "subs": [["    WR(RD(G_MODE), 0u);", "    WR(G_MODE, 0u);"]] },
+ { "name": "select_skipped", "subs": [["    if (!select || !select(a)) return 0;", "    if (!select) return 0;"]] },
+ { "name": "prepare_skipped", "subs": [["    if (!prepare || !prepare(a)) return 0;", "    if (!prepare) return 0;"]] },
+ { "name": "float_step_skipped", "subs": [["    if (!float_step || !float_step(a)) return 0;", "    if (!float_step) return 0;"]] },
+ { "name": "cell_a_wrong", "subs": [["    a->fr[4] = vf3_aim_fbits(RD(RD(G_CELL_A)));", "    a->fr[4] = vf3_aim_fbits(RD(G_CELL_A));"]] },
+ { "name": "gbr_helper_arg_wrong", "subs": [["    R(4) = RD(obj + 4u);", "    R(4) = RD(obj + 8u);"]] },
+ { "name": "pop_skipped", "subs": [["    if (!pop || !pop(a)) return 0;", "    if (!pop) return 0;"]] },
+ { "name": "submit_skipped", "subs": [["    if (!submit || !submit(a)) return 0;", "    if (!submit) return 0;"]] },
+ { "name": "gbr_flag_set_dropped", "subs": [["    WR(gbr + 68u, 1u);", "    /* flag set dropped */"]] },
+ { "name": "gbr_copy_wrong", "subs": [["    WR(gbr + 44u, RD(gbr + 48u));", "    WR(gbr + 44u, RD(gbr + 52u));"]] },
+ { "name": "flag_clear_dropped", "subs": [["    WR(gbr + 68u, 0u);", "    /* flag clear dropped */"]] }
+]

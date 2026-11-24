@@ -49,6 +49,7 @@
     "src/native/facing_update.c",
     "src/native/fdiv.c",
     "src/native/fight.c",
+    "src/native/fight_tick_driver.c",
     "src/native/fighter_view.c",
     "src/native/float_blend.c",
     "src/native/float_scale.c",
@@ -12096,31 +12097,72 @@
       "plan_work": "Trace top-level fight calls, transition behavior and time-dependent state.",
       "native_symbol": "vf3_native_fight_tick_driver",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/fight_tick_driver.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "fight_tick_driver_native_replay.c"
+      ],
+      "differential_target": "vf3nativetickdriver",
+      "mutation_files": [
+        {
+          "file": "fight_tick_driver_native_mutations.json",
+          "matched": 11,
+          "total": 11
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_fight_tick_driver.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_fight_tick_driver in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "fight_tick_driver_native_mutations.json",
+        "port": "src/native/fight_tick_driver.c",
+        "matched_subs": 11,
+        "total_subs": 11,
+        "summary": "11/11 mutations caught",
+        "caught_names": [
+          "mode_ptr_wrong",
+          "select_skipped",
+          "prepare_skipped",
+          "float_step_skipped",
+          "cell_a_wrong",
+          "gbr_helper_arg_wrong",
+          "pop_skipped",
+          "submit_skipped",
+          "gbr_flag_set_dropped",
+          "gbr_copy_wrong",
+          "flag_clear_dropped"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "PASS: 3/3 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c055e00",
