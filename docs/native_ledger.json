@@ -121,6 +121,7 @@
     "src/native/record_copy.c",
     "src/native/record_flag40.c",
     "src/native/record_kind.c",
+    "src/native/record_lookup.c",
     "src/native/record_match.c",
     "src/native/record_run.c",
     "src/native/record_state_get.c",
@@ -4859,6 +4860,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_record_lookup.md",
         "docs/re/native_record_match.md",
         "docs/re/record_lookup.md",
         "docs/re/record_match.md"
@@ -4898,30 +4900,62 @@
       "plan_work": "Integrate predicate and getter; cover first/last/missing matches and callbacks.",
       "native_symbol": "vf3_native_record_lookup",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/record_lookup.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "record_lookup_native_replay.c"
+      ],
+      "differential_target": "vf3nativerecordlookup",
+      "mutation_files": [
+        {
+          "file": "record_lookup_native_mutations.json",
+          "matched": 10,
+          "total": 10
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_record_lookup.md",
         "docs/re/record_lookup.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_record_lookup in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "record_lookup_native_mutations.json",
+        "port": "src/native/record_lookup.c",
+        "matched_subs": 10,
+        "total_subs": 10,
+        "summary": "10/10 mutations caught",
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  answer = 00000000",
+          "== match, getter negative",
+          "  answer = fffffffb",
+          "== match, getter zero",
+          "  answer = 00000000",
+          "PASS: 4/4 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c044068",
