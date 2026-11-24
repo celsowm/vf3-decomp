@@ -6812,6 +6812,7 @@ add_library(vf3nativeview STATIC
     src/native/node_pass.c
     src/native/scene_link.c
     src/native/frame_call.c
+    src/native/scene_slot.c
     src/native/vec_shift.c
     src/native/color_pack.c
     src/native/atan_turn.c
@@ -7097,6 +7098,9 @@ target_include_directories(vf3nativescenelink PRIVATE src/fight src/native)
 add_executable(vf3nativeframecall tests/frame_call_native_replay.c)
 target_link_libraries(vf3nativeframecall PRIVATE vf3core vf3nativeview vf3nativegame)
 target_include_directories(vf3nativeframecall PRIVATE src/fight src/native)
+add_executable(vf3nativesceneslot tests/scene_slot_native_replay.c)
+target_link_libraries(vf3nativesceneslot PRIVATE vf3core vf3nativeview vf3nativegame)
+target_include_directories(vf3nativesceneslot PRIVATE src/fight src/native)
 add_executable(vf3nativevecshift tests/vec_shift_native_replay.c)
 target_link_libraries(vf3nativevecshift PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativevecshift PRIVATE src/fight src/native)

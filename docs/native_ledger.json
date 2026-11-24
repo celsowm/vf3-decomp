@@ -136,6 +136,7 @@
     "src/native/scaled_vec_add.c",
     "src/native/scene_clear_flag.c",
     "src/native/scene_link.c",
+    "src/native/scene_slot.c",
     "src/native/scene_walk.c",
     "src/native/segment_delta.c",
     "src/native/seven_pass.c",
@@ -1066,6 +1067,7 @@
         "docs/re/native_pass_prep.md",
         "docs/re/native_pose_orchestration.md",
         "docs/re/native_scene_link.md",
+        "docs/re/native_scene_slot.md",
         "docs/re/native_seven_pass.md",
         "docs/re/native_slot_pass.md",
         "docs/re/oracle_recomp.md",
@@ -3989,6 +3991,7 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_progress.md",
         "docs/re/native_scene_link.md",
+        "docs/re/native_scene_slot.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
@@ -8902,33 +8905,64 @@
       "plan_work": "Trace slot selection, invalid/sentinel cases and writes.",
       "native_symbol": "vf3_native_scene_slot",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/scene_slot.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "scene_slot_native_replay.c"
+      ],
+      "differential_target": "vf3nativesceneslot",
+      "mutation_files": [
+        {
+          "file": "scene_slot_native_mutations.json",
+          "matched": 11,
+          "total": 11
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_scene_slot.md",
         "docs/re/ninth_coverage_batch.md",
         "docs/re/oracle_recomp.md",
         "docs/re/sh4_resolve.md",
         "docs/re/taskvm_probe_m49.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_scene_slot in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "scene_slot_native_mutations.json",
+        "port": "src/native/scene_slot.c",
+        "matched_subs": 11,
+        "total_subs": 11,
+        "summary": "11/11 mutations caught",
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "== 8c mirror",
+          "  calls: 1 1 1 1",
+          "== 0c mirror",
+          "  calls: 1 1 1 1",
+          "PASS: 2/2 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c0ca6c6",
