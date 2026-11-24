@@ -88,10 +88,14 @@ def main():
         return 2
 
     original = port.read_bytes()
+    # Match against LF-normalised text so multi-line patterns written with
+    # "\n" work on CRLF sources; write the file back with its own line endings.
+    newline = "\r\n" if b"\r\n" in original else "\n"
+    original_text = original.decode("utf-8").replace("\r\n", "\n")
     results = []
     try:
         for name, subs in mutations:
-            text = original.decode("utf-8")
+            text = original_text
             missing = None
             for old, new in subs:
                 if old not in text:
@@ -102,7 +106,7 @@ def main():
                 print(f"{name}: PATTERN NOT FOUND: {missing!r}")
                 results.append((name, False, "pattern missing"))
                 continue
-            port.write_bytes(text.encode("utf-8"))
+            port.write_bytes(text.replace("\n", newline).encode("utf-8"))
             b = build(build_dir, args.target)
             if b.returncode != 0:
                 print(f"{name}: BUILD FAILED")
