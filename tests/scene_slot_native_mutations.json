@@ -1,0 +1,13 @@
+[
+ { "name": "setup_fn_not_dereferenced", "subs": [["    R(3) = RD(G_SETUP);", "    R(3) = G_SETUP;"]] },
+ { "name": "setup_arg_wrong", "subs": [["    R(4) = 0u;                             /* the jsr delay slot */", "    R(4) = 1u;"]] },
+ { "name": "hook_arg_wrong", "subs": [["    R(4) = RD(f);                          /* the jsr delay slot */", "    R(4) = 0u;"]] },
+ { "name": "continuation_wrong", "subs": [["#define CONT_SETUP 0x0c0a775cu", "#define CONT_SETUP 0x0c0a7762u"]] },
+ { "name": "setup_skipped", "subs": [["    if (!setup || !setup(a)) return 0;", "    if (!setup) return 0;"]] },
+ { "name": "second_skipped", "subs": [["    if (!second || !second(a)) return 0;", "    if (!second) return 0;"]] },
+ { "name": "hook_skipped", "subs": [["    if (!hook || !hook(a)) return 0;", "    if (!hook) return 0;"]] },
+ { "name": "tail_skipped", "subs": [["    if (!tail || !tail(a)) return 0;", "    if (!tail) return 0;"]] },
+ { "name": "tail_fn_not_dereferenced", "subs": [["    R(2) = RD(G_TAIL);", "    R(2) = G_TAIL;"]] },
+ { "name": "sp_adjust_wrong", "subs": [["    R(15) += 4u;\n    R(4) = 1u;", "    R(15) += 8u;\n    R(4) = 1u;"]] },
+ { "name": "pr_pop_dropped", "subs": [["    a->pr = RD(R(15)); R(15) += 4u;\n    if (!tail", "    R(15) += 4u;\n    if (!tail"]] }
+]
