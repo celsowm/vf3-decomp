@@ -55,6 +55,7 @@
     "src/native/float_to_short.c",
     "src/native/format_int.c",
     "src/native/frame_counter_step.c",
+    "src/native/gate_dispatch.c",
     "src/native/gd_service_stub.c",
     "src/native/glyph_cache.c",
     "src/native/halfword_frame.c",
@@ -9899,30 +9900,62 @@
       "plan_work": "Map gates and targets; test every reachable decision and continuation.",
       "native_symbol": "vf3_native_gate_dispatch",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/gate_dispatch.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "gate_dispatch_native_replay.c"
+      ],
+      "differential_target": "vf3nativegatedispatch",
+      "mutation_files": [
+        {
+          "file": "gate_dispatch_native_mutations.json",
+          "matched": 11,
+          "total": 11
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/fight_scheduler_loop.md",
-        "docs/re/native_completion_plan.md"
+        "docs/re/native_completion_plan.md",
+        "docs/re/native_gate_dispatch.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_gate_dispatch in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "gate_dispatch_native_mutations.json",
+        "port": "src/native/gate_dispatch.c",
+        "matched_subs": 11,
+        "total_subs": 11,
+        "summary": "11/11 mutations caught",
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  callbacks: c1=1 c2=1 tail=1, answer=00004444",
+          "== tail transfer",
+          "  callbacks: c1=1 c2=1 tail=1, answer=00002222",
+          "== tail negative",
+          "  callbacks: c1=1 c2=1 tail=1, answer=00003333",
+          "PASS: 7/7 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c092a70",
