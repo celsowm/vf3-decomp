@@ -1,24 +1,8 @@
 {
   "targets": 171,
-  "pass": 170,
-  "fail": 1,
+  "pass": 171,
+  "fail": 0,
   "missing_exe": 0,
   "timeout": 0,
-  "failures": {
-    "vf3nativematrixio": {
-      "status": "fail",
-      "exit": 1,
-      "summary": [
-        "== load via stack top (r4=00000000 expect 0c1b0240)",
-        "  matrix_io: match",
-        "== store to the source addr (r4=0c1a0000 expect 0c1a0000)",
-        "  matrix_io: match",
-        "matrix_io_native_replay: FAIL",
-        "  r4 native 00000000 guest 0c1b0200"
-      ],
-      "fail_lines": [
-        "matrix_io_native_replay: FAIL"
-      ]
-    }
-  }
+  "failures": {}
 }
