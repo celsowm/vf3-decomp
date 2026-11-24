@@ -102,6 +102,7 @@
     "src/native/motion_aim.c",
     "src/native/motion_pose.c",
     "src/native/motion_state_check.c",
+    "src/native/motion_state_exec.c",
     "src/native/motion_vectors.c",
     "src/native/move_cap.c",
     "src/native/negate_copy.c",
@@ -10348,31 +10349,76 @@
       "plan_work": "Inventory state handlers and indirect targets; exercise transitions and side effects.",
       "native_symbol": "vf3_native_motion_state_exec",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/motion_state_exec.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "motion_state_exec_native_replay.c"
+      ],
+      "differential_target": "vf3nativemotionstate",
+      "mutation_files": [
+        {
+          "file": "motion_state_exec_native_mutations.json",
+          "matched": 10,
+          "total": 10
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/boot_gd_ladder.md",
         "docs/re/native_completion_plan.md",
-        "docs/re/native_m1_remaining_queue.md"
+        "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_motion_state_exec.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_motion_state_exec in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "motion_state_exec_native_mutations.json",
+        "port": "src/native/motion_state_exec.c",
+        "matched_subs": 10,
+        "total_subs": 10,
+        "summary": "10/10 mutations caught",
+        "caught_names": [
+          "null_test_inverted",
+          "state_test_inverted",
+          "pointed_test_inverted",
+          "mask_test_inverted",
+          "interval_compare_inverted",
+          "handler_skipped",
+          "commit_offset_wrong",
+          "result_test_inverted",
+          "status_offset_wrong",
+          "last_pop_dropped"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "== null pointed",
+          "== zero handler",
+          "== handler success",
+          "== handler failure",
+          "== interval exceeded",
+          "PASS: 7/7 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c062e8e",
