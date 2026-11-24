@@ -81,6 +81,18 @@ the next attempt needs:
 The readable port remains the best specification; the generated body is the
 authority for the differential.  No `printf_core` ledger row was added.
 
+**Capture-evidence attempt (2026-11-24)**: the corpus
+`goldens_s8b/f_0c03a140.cases` exists for `cos_u16` but a direct native replay
+does not match: the captured guest entry's register effects (r3/r0 and the
+angle register) differ from the native leaf's `r4 = angle` / FR0-result
+contract.  Adding capture_tested evidence for these leaves needs a harness
+that maps the guest entry contract onto the native leaf, not a direct register
+copy.  No unverified test was registered.
+
+Whole-tick M2 benches are also blocked in this workspace: `tools/recomp/run_state.sh`
+needs `refs/dream-recomp` and `golden_tickx_vf3_*.bin`, and `run_native.sh` needs
+`build/vf3(.exe)` plus `fxr_tick_s*.bin` / `oracle_tick_s*.bin` — none are present.
+
 **State rotate attempt (2026-11-24)**: `state_rotate` (`0x8C06DEC6`) was
 drafted from the readable source with `fmaf`/`fesetround` for the fused
 arithmetic and a rotation-helper callback.  The differential shows the
