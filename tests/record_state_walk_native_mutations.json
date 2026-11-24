@@ -1,0 +1,101 @@
+[
+ {
+  "name": "kind_no_callback_wrong",
+  "subs": [
+   [
+    "#define KIND_NO_CALLBACK 2u",
+    "#define KIND_NO_CALLBACK 3u"
+   ]
+  ]
+ },
+ {
+  "name": "state0_result_wrong",
+  "subs": [
+   [
+    "        if (state == 0u) { R(0) = RESULT_NO_NODE; set_t(a, 1); break; }",
+    "        if (state == 0u) { R(0) = 0xffffffdfu; set_t(a, 1); break; }"
+   ]
+  ]
+ },
+ {
+  "name": "state1_result_wrong",
+  "subs": [
+   [
+    "        if (state == 1u) { R(0) = 0u; set_t(a, 1); break; }",
+    "        if (state == 1u) { R(0) = 1u; set_t(a, 1); break; }"
+   ]
+  ]
+ },
+ {
+  "name": "value_offset_wrong",
+  "subs": [
+   [
+    "#define NODE_VALUE 0x4eu",
+    "#define NODE_VALUE 0x4cu"
+   ]
+  ]
+ },
+ {
+  "name": "bad_state_result_wrong",
+  "subs": [
+   [
+    "        R(0) = RESULT_BAD_STATE;\n        set_t(a, 0);",
+    "        R(0) = 0xffffffe6u;\n        set_t(a, 0);"
+   ]
+  ]
+ },
+ {
+  "name": "step_over_result_wrong",
+  "subs": [
+   [
+    "        R(0) = RESULT_STEP_OVER;",
+    "        R(0) = 0xffffffecu;"
+   ]
+  ]
+ },
+ {
+  "name": "cursor_reread_dropped",
+  "subs": [
+   [
+    "            R(1) = RD(G_CURSOR);\n            R(13) = RD(R(1));",
+    "            R(1) = RD(G_CURSOR);"
+   ]
+  ]
+ },
+ {
+  "name": "node_cursor_compare_inverted",
+  "subs": [
+   [
+    "        set_t(a, R(11) == R(3));\n        if (R(11) != R(3)) {",
+    "        set_t(a, R(11) != R(3));\n        if (R(11) == R(3)) {"
+   ]
+  ]
+ },
+ {
+  "name": "node_callback_skipped",
+  "subs": [
+   [
+    "            if (!node_cb || !node_cb(a)) return 0;",
+    "            if (!node_cb) return 0;"
+   ]
+  ]
+ },
+ {
+  "name": "getter_skipped",
+  "subs": [
+   [
+    "        if (!getter || !getter(a)) return 0;",
+    "        if (!getter) return 0;"
+   ]
+  ]
+ },
+ {
+  "name": "last_pop_dropped",
+  "subs": [
+   [
+    "    R(14) = RD(R(15)); R(15) += 4u;\n    return 1;",
+    "    return 1;"
+   ]
+  ]
+ }
+]
