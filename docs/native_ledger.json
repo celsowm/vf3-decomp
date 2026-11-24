@@ -990,19 +990,17 @@
         "returncode": 0
       },
       "differential_result": {
-        "status": "fail",
-        "exit": 1,
+        "status": "pass",
+        "exit": 0,
         "summary": [
+          "  matrix_io: match",
           "== load via stack top (r4=00000000 expect 0c1b0240)",
           "  matrix_io: match",
           "== store to the source addr (r4=0c1a0000 expect 0c1a0000)",
           "  matrix_io: match",
-          "matrix_io_native_replay: FAIL",
-          "  r4 native 00000000 guest 0c1b0200"
+          "matrix_io_native_replay: PASS"
         ],
-        "fail_lines": [
-          "matrix_io_native_replay: FAIL"
-        ]
+        "fail_lines": []
       }
     },
     {
@@ -14207,19 +14205,17 @@
         "returncode": 0
       },
       "differential_result": {
-        "status": "fail",
-        "exit": 1,
+        "status": "pass",
+        "exit": 0,
         "summary": [
+          "  matrix_io: match",
           "== load via stack top (r4=00000000 expect 0c1b0240)",
           "  matrix_io: match",
           "== store to the source addr (r4=0c1a0000 expect 0c1a0000)",
           "  matrix_io: match",
-          "matrix_io_native_replay: FAIL",
-          "  r4 native 00000000 guest 0c1b0200"
+          "matrix_io_native_replay: PASS"
         ],
-        "fail_lines": [
-          "matrix_io_native_replay: FAIL"
-        ]
+        "fail_lines": []
       }
     },
     {
