@@ -6824,6 +6824,7 @@ add_library(vf3nativeview STATIC
     src/native/gd_status_wrapper.c
     src/native/loader_check_dispatch.c
     src/native/loader_dispatch_5238.c
+    src/native/gd_exec_server_wrapper.c
     src/native/vec_shift.c
     src/native/color_pack.c
     src/native/atan_turn.c
@@ -7145,6 +7146,9 @@ target_include_directories(vf3nativeloadercheck PRIVATE src/fight src/native)
 add_executable(vf3nativeloaderdispatch tests/loader_dispatch_5238_native_replay.c)
 target_link_libraries(vf3nativeloaderdispatch PRIVATE vf3core vf3nativeview vf3nativegame)
 target_include_directories(vf3nativeloaderdispatch PRIVATE src/fight src/native)
+add_executable(vf3nativegdexec tests/gd_exec_server_wrapper_native_replay.c)
+target_link_libraries(vf3nativegdexec PRIVATE vf3core vf3nativeview vf3nativegame)
+target_include_directories(vf3nativegdexec PRIVATE src/fight src/native)
 add_executable(vf3nativevecshift tests/vec_shift_native_replay.c)
 target_link_libraries(vf3nativevecshift PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativevecshift PRIVATE src/fight src/native)
