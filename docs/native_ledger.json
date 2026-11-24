@@ -132,6 +132,7 @@
     "src/native/record_match.c",
     "src/native/record_run.c",
     "src/native/record_state_get.c",
+    "src/native/record_state_walk.c",
     "src/native/render_callback_stub.c",
     "src/native/rotation_xmtrx.c",
     "src/native/scale_step.c",
@@ -4708,18 +4709,28 @@
       "plan_work": "Cover empty, single and multiple nodes, cursor progression and callback effects.",
       "native_symbol": "vf3_native_record_state_walk",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/record_state_walk.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "record_state_walk_native_replay.c"
+      ],
+      "differential_target": "vf3nativerecordwalk",
+      "mutation_files": [
+        {
+          "file": "record_state_walk_native_mutations.json",
+          "matched": 11,
+          "total": 11
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
@@ -4727,13 +4738,49 @@
         "docs/re/artifact_gap.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_record_state_walk.md",
         "docs/re/record_state_walk.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_record_state_walk in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "record_state_walk_native_mutations.json",
+        "port": "src/native/record_state_walk.c",
+        "matched_subs": 11,
+        "total_subs": 11,
+        "summary": "11/11 mutations caught",
+        "caught_names": [
+          "kind_no_callback_wrong",
+          "state0_result_wrong",
+          "state1_result_wrong",
+          "value_offset_wrong",
+          "bad_state_result_wrong",
+          "step_over_result_wrong",
+          "cursor_reread_dropped",
+          "node_cursor_compare_inverted",
+          "node_callback_skipped",
+          "getter_skipped",
+          "last_pop_dropped"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  answer=ffffffeb gets=1 node=1",
+          "== node moved",
+          "  answer=00000000 gets=2 node=2",
+          "== kind two",
+          "  answer=00001234 gets=1 node=0",
+          "PASS: 8/8 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c035a20",
@@ -4776,6 +4823,7 @@
       "notes": [
         "docs/re/exec_census.md",
         "docs/re/native_record_state_get.md",
+        "docs/re/native_record_state_walk.md",
         "docs/re/record_state_walk.md",
         "docs/re/reios_exec_server.md"
       ],

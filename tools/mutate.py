@@ -53,8 +53,19 @@ def build(build_dir, target=None):
     return subprocess.run(cmd, capture_output=True, text=True)
 
 
-def run(exe):
-    return subprocess.run([str(exe)], capture_output=True, text=True)
+def run(exe, timeout=60):
+    try:
+        return subprocess.run([str(exe)], capture_output=True, text=True,
+                              timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        # A mutation that never terminates is a failed mutation, not a hang.
+        class TimedOut:
+            returncode = 124
+            stdout = (e.stdout or b"") if isinstance(e.stdout, bytes) else (e.stdout or "")
+            stderr = "test timed out"
+        if isinstance(TimedOut.stdout, bytes):
+            TimedOut.stdout = TimedOut.stdout.decode("utf-8", "replace")
+        return TimedOut()
 
 
 def first_line(text):
@@ -76,6 +87,9 @@ def main():
                          "the port's own test target is usually enough")
     ap.add_argument("--keep-going", action="store_true",
                     help="do not stop at the first missed mutation")
+    ap.add_argument("--timeout", type=int, default=60,
+                    help="seconds allowed per mutated test run; a mutation "
+                         "that makes the port spin fails instead of hanging")
     args = ap.parse_args()
 
     port = Path(args.port).resolve()
@@ -113,7 +127,7 @@ def main():
                 print((b.stdout or "")[-1500:], (b.stderr or "")[-1500:])
                 results.append((name, False, "build failed"))
                 continue
-            r = run(exe)
+            r = run(exe, args.timeout)
             caught = r.returncode != 0
             print(f"{name}: {'CAUGHT' if caught else 'MISSED'} :: "
                   f"{first_line(r.stdout)}{first_line(r.stderr)}".rstrip())
