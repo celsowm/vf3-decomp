@@ -4942,6 +4942,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/native_record_lookup.md",
         "docs/re/record_lookup.md"
       ],
@@ -5203,6 +5204,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/native_node_query.md",
         "docs/re/node_query.md",
         "docs/re/reios_exec_server.md"
@@ -5271,6 +5273,7 @@
         "docs/re/fight_reach.md",
         "docs/re/fight_scheduler_loop.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/native_node_handler.md",
         "docs/re/node_handler.md"
       ],
@@ -9940,7 +9943,8 @@
       "notes": [
         "docs/re/fight_scheduler_loop.md",
         "docs/re/native_completion_plan.md",
-        "docs/re/native_gate_dispatch.md"
+        "docs/re/native_gate_dispatch.md",
+        "docs/re/native_m1_progress.md"
       ],
       "limitations": [
         "No captured oracle leg for this entry.",
@@ -11459,6 +11463,7 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_id_bytes_submit.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
@@ -11930,6 +11935,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/native_node_pass.md",
         "docs/re/native_scene_link.md",
         "docs/re/oracle_recomp.md"
@@ -11996,6 +12002,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/native_slot_pass.md",
         "docs/re/oracle_recomp.md"
       ],
@@ -12063,6 +12070,7 @@
         "docs/re/evidence_tools.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_decomp_port.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/native_scene_link.md",
         "docs/re/oracle_recomp.md"
       ],
@@ -12486,6 +12494,7 @@
       "notes": [
         "docs/re/native_byte_sink.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -12895,6 +12904,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/native_text_cursor.md",
         "docs/re/oracle_recomp.md"
       ],
