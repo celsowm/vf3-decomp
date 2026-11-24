@@ -81,6 +81,16 @@ the next attempt needs:
 The readable port remains the best specification; the generated body is the
 authority for the differential.  No `printf_core` ledger row was added.
 
+**Second attempt (2026-11-24)**: with the pool region seeded and all RAM
+accesses masked to 29 bits, the literal-only format `"abc"` replays cleanly
+(result 3), but the generated body's helper calls target `0x0C04C5A0` and
+`0x0C04C938`, **not** the readable port's `0x8C04B952`, `0x8C05342C`,
+`0x8C04AF04`, … .  The readable port and the generated translation therefore
+describe different helper contracts for this entry; `%s` and other conversion
+arms fault when the generated side calls its own helpers.  A faithful port
+needs those generated helpers reverse-engineered first — a dedicated task,
+not another draft.  No unverified row was added.
+
 ## Mutation-gate fixture gaps
 
 `docs/re/native_mutation_audit.md` lists 11 entries with surviving mutations.
