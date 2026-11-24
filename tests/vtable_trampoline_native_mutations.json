@@ -1,0 +1,11 @@
+[
+ { "name": "object_pool_wrong", "subs": [["    R(3) = RD(G_OBJECT);", "    R(3) = G_OBJECT;"]] },
+ { "name": "object_indirection_dropped", "subs": [["    R(14) = RD(R(3));", "    R(14) = R(3);"]] },
+ { "name": "slot_wrong", "subs": [["#define SLOT 0x44u", "#define SLOT 0x40u"]] },
+ { "name": "null_test_inverted", "subs": [["    if (obj == 0u) {", "    if (obj != 0u) {"]] },
+ { "name": "t_bit_inverted", "subs": [["    set_t(a, obj == 0u);", "    set_t(a, obj != 0u);"]] },
+ { "name": "op_skipped", "subs": [["    if (!op || !op(a)) return 0;", "    if (!op) return 0;"]] },
+ { "name": "r14_pop_dropped", "subs": [["    R(14) = vf3_aim_u32(a, R(15)); R(15) += 4u;\n    a->pr = pr0;", "    R(15) += 4u;\n    a->pr = pr0;"]] },
+ { "name": "r1_wrong", "subs": [["    R(1) = target;", "    R(1) = 0u;"]] },
+ { "name": "pr_tail_wrong", "subs": [["    a->pr = pr0;\n    if (!op", "    a->pr = 0u;\n    if (!op"]] }
+]
