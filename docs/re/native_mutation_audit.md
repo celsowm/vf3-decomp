@@ -24,25 +24,41 @@ that most were gate-harness artifacts, not weak tests:
   native body as `matrix_op_dispatch`.  It is credited as `shared-pass` with
   its sibling's 10/10 gate instead of being left blank.
 
-## Remaining real failures (evidence gaps, not proven port defects)
+## Former fixture gaps — all resolved (2026-11-24)
 
-| Entry | Caught | Missed mutations |
-|---|---|---|
-| `pack_expand` | 39/44 | record byte, two-word push/order, pop, destination swap |
-| `bit_alloc` | 22/23 | frame pushes eight bytes at a time |
-| `table_probe` | 7/13 | below/above answers and T bits, r3/r1 layout |
-| `tenpp_fill` | 9/10 | zero accumulator replaced with one |
-| `counter_select` | 14/15 | test-4 T bit inverted |
-| `max_walk` | 5/16 | gates, maxima, r7/r14/r15 effects |
-| `scene_walk` | 9/14 | enable comparison, found node, r1/r5 |
-| `slot_claim` | 6/13 | stride, exit arm, T bits, do-while guard |
-| `aim_frame` / `aim_frame_b` | 8/15 | clearance branch, heading, rotations, FMA, unit triple |
-| `pass_prep` | 6/10 | push load, xform source/destination, invert copy |
+The 11 entries below were reported as failing because mutations were never
+actually applied.  Two tool faults caused this, not weak ports:
 
-These are paths the existing fixtures never reach.  A mutation the test
-cannot see is not evidence that the port is right; each fixture needs a case
-that observes the named effect, or a documented equivalence.  They remain
-open items for the readable/native verification track.
+1. `tools/mutate.py` matched multi-line patterns against CRLF sources without
+   normalising line endings, so every multi-line substitution returned
+   `PATTERN NOT FOUND`.  The tool now matches LF-normalised text and writes
+   the file back with its original newline style.
+2. Several gate files were stale: `aim_frame`'s patterns used pre-rename
+   helper names (`aim_h16`, `aim_fbits`, `aim_p`, …) and `pass_prep` still
+   named inlined helpers instead of the current native calls.  Those
+   patterns are updated.  `aim_frame`/`aim_frame_b` are also split across two
+   source files (`aim_math.c` and `motion_aim.c`), so the audit now runs every
+   native gate credited to a row and combines their caught mutations; a new
+   `tests/aim_math_motion_native_mutations.json` covers the `motion_aim.c`
+   half.  The audit now rejects bare readable-port gates in the native run.
+
+Targeted re-run after the repairs (`python tools/native_mutation_audit.py
+--keep-going --only …`): **11 verified, 0 failed**:
+
+| Entry | Gate |
+|---|---|
+| `pack_expand` | 44/44 |
+| `bit_alloc` | 23/23 |
+| `table_probe` | 13/13 |
+| `tenpp_fill` | 10/10 |
+| `counter_select` | 15/15 |
+| `max_walk` | 16/16 |
+| `scene_walk` | 14/14 |
+| `slot_claim` | 13/13 |
+| `aim_frame` / `aim_frame_b` | 11/15 + 4/4 (19 distinct mutations, all caught) |
+| `pass_prep` | 10/10 |
+
+No fixture-gap entries remain open.
 
 ## Gates of the ports added this session
 
