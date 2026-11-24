@@ -1,0 +1,13 @@
+[
+ { "name": "frame_delta_slot_wrong", "subs": [["#define G_FRAME 0x0c0c12d8u", "#define G_FRAME 0x0c0c12dcu"]] },
+ { "name": "arg_delta_slot_wrong", "subs": [["#define G_ARG 0x0c0c12dau", "#define G_ARG 0x0c0c12d8u"]] },
+ { "name": "branch_sense_inverted", "subs": [["(R(6) & R(0)) == 0u", "(R(6) & R(0)) != 0u"]] },
+ { "name": "arg_plus8_wrong", "subs": [["        R(6) = (uint32_t)((int32_t)f + arg_delta + 8);", "        R(6) = (uint32_t)((int32_t)f + arg_delta + 12);"]] },
+ { "name": "stack_arg_not_dereferenced", "subs": [["    R(3) = RD(G_STACK_ARG);", "    R(3) = G_STACK_ARG;"]] },
+ { "name": "text_obj_not_dereferenced", "subs": [["    R(4) = RD(G_TEXT_OBJ);", "    R(4) = G_TEXT_OBJ;"]] },
+ { "name": "stack_arg_r5_wrong", "subs": [["    R(5) = RD(f + R(0));", "    R(5) = RD(f);"]] },
+ { "name": "back_delta_wrong", "subs": [["    R(1) = (uint32_t)(int32_t)hs(a, G_BACK);", "    R(1) = 0u;"]] },
+ { "name": "stack_arg_skipped", "subs": [["    if (!stack_arg || !stack_arg(a)) return 0;", "    if (!stack_arg) return 0;"]] },
+ { "name": "cursor_skipped", "subs": [["    if (!cursor || !cursor(a)) return 0;", "    if (!cursor) return 0;"]] },
+ { "name": "last_pop_dropped", "subs": [["    R(14) = RD(R(15)); R(15) += 4u;\n    return 1;", "    return 1;"]] }
+]

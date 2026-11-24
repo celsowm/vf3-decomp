@@ -54,6 +54,7 @@
     "src/native/float_table.c",
     "src/native/float_to_short.c",
     "src/native/format_int.c",
+    "src/native/frame_call.c",
     "src/native/frame_counter_step.c",
     "src/native/gate_dispatch.c",
     "src/native/gd_service_stub.c",
@@ -8663,30 +8664,62 @@
       "plan_work": "Verify frame callback order, continuation and state.",
       "native_symbol": "vf3_native_frame_call",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/frame_call.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "frame_call_native_replay.c"
+      ],
+      "differential_target": "vf3nativeframecall",
+      "mutation_files": [
+        {
+          "file": "frame_call_native_mutations.json",
+          "matched": 11,
+          "total": 11
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_frame_call.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_frame_call in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "frame_call_native_mutations.json",
+        "port": "src/native/frame_call.c",
+        "matched_subs": 11,
+        "total_subs": 11,
+        "summary": "11/11 mutations caught",
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  stack=1 cursor=1",
+          "==  shifted arg",
+          "  stack=1 cursor=1",
+          "== deep frame",
+          "  stack=1 cursor=1",
+          "PASS: 3/3 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c074702",
@@ -8851,6 +8884,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_frame_call.md",
         "docs/re/native_m1_progress.md",
         "docs/re/oracle_recomp.md"
       ],
@@ -12904,6 +12938,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_frame_call.md",
         "docs/re/native_m1_progress.md",
         "docs/re/native_text_cursor.md",
         "docs/re/oracle_recomp.md"
