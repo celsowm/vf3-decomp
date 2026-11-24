@@ -134,6 +134,7 @@
     "src/native/scale_step.c",
     "src/native/scaled_vec_add.c",
     "src/native/scene_clear_flag.c",
+    "src/native/scene_link.c",
     "src/native/scene_walk.c",
     "src/native/segment_delta.c",
     "src/native/seven_pass.c",
@@ -1063,6 +1064,7 @@
         "docs/re/native_node_pass.md",
         "docs/re/native_pass_prep.md",
         "docs/re/native_pose_orchestration.md",
+        "docs/re/native_scene_link.md",
         "docs/re/native_seven_pass.md",
         "docs/re/native_slot_pass.md",
         "docs/re/oracle_recomp.md",
@@ -3985,6 +3987,7 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_progress.md",
+        "docs/re/native_scene_link.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
@@ -11928,6 +11931,7 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_node_pass.md",
+        "docs/re/native_scene_link.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -12030,18 +12034,28 @@
       "plan_work": "Test link/unlink or traversal semantics established by disassembly.",
       "native_symbol": "vf3_native_scene_link",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/scene_link.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "scene_link_native_replay.c"
+      ],
+      "differential_target": "vf3nativescenelink",
+      "mutation_files": [
+        {
+          "file": "scene_link_native_mutations.json",
+          "matched": 11,
+          "total": 11
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
@@ -12049,13 +12063,35 @@
         "docs/re/evidence_tools.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_decomp_port.md",
+        "docs/re/native_scene_link.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_scene_link in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "scene_link_native_mutations.json",
+        "port": "src/native/scene_link.c",
+        "matched_subs": 11,
+        "total_subs": 11,
+        "summary": "11/11 mutations caught",
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  node=0c200100 cursor=0c200400",
+          "== default",
+          "  node=0c200140 cursor=0c200400",
+          "== node pass",
+          "  node=0c200140 cursor=0c200400",
+          "PASS: 9/9 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c0769c6",
@@ -13655,6 +13691,7 @@
         "docs/re/native_matrix_io.md",
         "docs/re/native_matrix_load_wxyz.md",
         "docs/re/native_matrix_op_dispatch.md",
+        "docs/re/native_scene_link.md",
         "docs/re/node_handler.md",
         "docs/re/node_rotate.md",
         "docs/re/oracle_recomp.md",
@@ -13982,6 +14019,7 @@
         "docs/re/native_node_pass.md",
         "docs/re/native_pass_prep.md",
         "docs/re/native_pose_orchestration.md",
+        "docs/re/native_scene_link.md",
         "docs/re/native_seven_pass.md",
         "docs/re/native_slot_pass.md",
         "docs/re/oracle_recomp.md",
