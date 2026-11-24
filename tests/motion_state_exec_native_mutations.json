@@ -1,0 +1,12 @@
+[
+ { "name": "null_test_inverted", "subs": [["    if (R(14) == 0u) { R(0) = 0xfffffff6u; goto done; }", "    if (R(14) != 0u) { R(0) = 0xfffffff6u; goto done; }"]] },
+ { "name": "state_test_inverted", "subs": [["    if (R(2) == 0u) { R(0) = 0xfffffff6u; goto done; }", "    if (R(2) != 0u) { R(0) = 0xfffffff6u; goto done; }"]] },
+ { "name": "pointed_test_inverted", "subs": [["    if (R(3) != 0u) { R(0) = 0u; goto done; }", "    if (R(3) == 0u) { R(0) = 0u; goto done; }"]] },
+ { "name": "mask_test_inverted", "subs": [["    if ((R(3) & R(6)) != 0u) { R(0) = 0xfffffff2u; goto done; }", "    if ((R(3) & R(6)) == 0u) { R(0) = 0xfffffff2u; goto done; }"]] },
+ { "name": "interval_compare_inverted", "subs": [["    set_t(a, (int32_t)R(10) >= (int32_t)R(4));", "    set_t(a, (int32_t)R(10) < (int32_t)R(4));"]] },
+ { "name": "handler_skipped", "subs": [["    if (!handler || !handler(a)) return 0;", "    if (!handler) return 0;"]] },
+ { "name": "commit_offset_wrong", "subs": [["    WR(pointed_object + 40u, R(14));", "    WR(pointed_object + 36u, R(14));"]] },
+ { "name": "result_test_inverted", "subs": [["    if (R(4) == 0u) {", "    if (R(4) != 0u) {"]] },
+ { "name": "status_offset_wrong", "subs": [["    W16(R(14) + 0x4cu, R(11));\n    R(0) = R(12);", "    W16(R(14) + 0x48u, R(11));\n    R(0) = R(12);"]] },
+ { "name": "last_pop_dropped", "subs": [["    R(14) = RD(R(15)); R(15) += 4u;\n    return 1;", "    return 1;"]] }
+]
