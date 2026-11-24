@@ -59,6 +59,7 @@
     "src/native/frame_counter_step.c",
     "src/native/gate_dispatch.c",
     "src/native/gd_service_stub.c",
+    "src/native/gd_status_wrapper.c",
     "src/native/glyph_cache.c",
     "src/native/halfword_frame.c",
     "src/native/handler_list.c",
@@ -9544,6 +9545,7 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_gd_service_stub.md",
+        "docs/re/native_gd_status_wrapper.md",
         "docs/re/native_m1_progress.md",
         "docs/re/reios_exec_server.md"
       ],
@@ -10229,31 +10231,76 @@
       "plan_work": "Test status branches and caller-visible results.",
       "native_symbol": "vf3_native_gd_status_wrapper",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/gd_status_wrapper.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "gd_status_wrapper_native_replay.c"
+      ],
+      "differential_target": "vf3nativegdstatus",
+      "mutation_files": [
+        {
+          "file": "gd_status_wrapper_native_mutations.json",
+          "matched": 10,
+          "total": 10
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_gd_status_wrapper.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/reios_exec_server.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_gd_status_wrapper in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "gd_status_wrapper_native_mutations.json",
+        "port": "src/native/gd_status_wrapper.c",
+        "matched_subs": 10,
+        "total_subs": 10,
+        "summary": "10/10 mutations caught",
+        "caught_names": [
+          "bios_not_dereferenced",
+          "status0_result_wrong",
+          "status1_result_wrong",
+          "status2_result_wrong",
+          "status3_result_wrong",
+          "status4_result_wrong",
+          "size_read_wrong",
+          "result_write_dropped",
+          "sp_restore_wrong",
+          "bios_skipped"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "== idle",
+          "== busy",
+          "== complete",
+          "== stream",
+          "== status4",
+          "PASS: 5/5 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c09302a",
