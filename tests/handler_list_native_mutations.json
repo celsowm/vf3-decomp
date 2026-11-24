@@ -1,0 +1,12 @@
+[
+ { "name": "clamp_bound_wrong", "subs": [["#define HANDLER_MAX 17u", "#define HANDLER_MAX 16u"]] },
+ { "name": "clamp_sense_inverted", "subs": [["    if (index > HANDLER_MAX) index = HANDLER_MAX;", "    if (index < HANDLER_MAX) index = HANDLER_MAX;"]] },
+ { "name": "table_not_dereferenced", "subs": [["    R(0) = RD(G_TABLE);", "    R(0) = G_TABLE;"]] },
+ { "name": "subtable_indirection_dropped", "subs": [["    R(12) = RD(R(12) + R(0));", "    /* dropped */"]] },
+ { "name": "index_stride_wrong", "subs": [["    R(12) = index << 2;", "    R(12) = index << 3;"]] },
+ { "name": "count_stride_wrong", "subs": [["        R(0) = R(13) << 2;", "        R(0) = R(13) << 3;"]] },
+ { "name": "callback_skipped", "subs": [["        if (!handler || !handler(a)) return 0;", "        if (!handler) return 0;"]] },
+ { "name": "frame_arg_wrong", "subs": [["        R(4) = RD(f);                      /* the jsr delay slot */", "        R(4) = 0u;"]] },
+ { "name": "count_seed_wrong", "subs": [["    R(6) = 0u;                             /* the branch's delay slot */", "    R(6) = 1u;"]] },
+ { "name": "last_pop_dropped", "subs": [["    R(14) = RD(R(15)); R(15) += 4u;\n    return 1;", "    return 1;"]] }
+]
