@@ -1,0 +1,12 @@
+[
+ { "name": "callee_not_dereferenced", "subs": [["    R(3) = RD(G_CALLEE);", "    R(3) = G_CALLEE;"]] },
+ { "name": "frame_offset_wrong", "subs": [["    R(15) = sp - 16u;", "    R(15) = sp - 12u;"]] },
+ { "name": "fifth_word_wrong", "subs": [["    WR(R(15), cc);", "    WR(R(15), 0u);"]] },
+ { "name": "r7_source_wrong", "subs": [["    R(7) = RD(sp - 12u);", "    R(7) = RD(sp - 16u);"]] },
+ { "name": "r6_source_wrong", "subs": [["    R(6) = RD(sp - 16u);", "    R(6) = RD(sp - 12u);"]] },
+ { "name": "callee_skipped", "subs": [["    if (!callee || !callee(a)) return 0;", "    if (!callee) return 0;"]] },
+ { "name": "r4_wrong", "subs": [["    R(4) = 1u;", "    R(4) = 2u;"]] },
+ { "name": "r5_wrong", "subs": [["    R(5) = 0u;", "    R(5) = 1u;"]] },
+ { "name": "sp_restore_wrong", "subs": [["    R(15) += 16u;", "    R(15) += 12u;"]] },
+ { "name": "pr_pop_dropped", "subs": [["    a->pr = RD(R(15)); R(15) += 4u;", "    R(15) += 4u;"]] }
+]
