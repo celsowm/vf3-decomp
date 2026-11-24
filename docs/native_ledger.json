@@ -25,6 +25,7 @@
     "src/native/byte_decode.c",
     "src/native/byte_sink.c",
     "src/native/cache_wb_stub.c",
+    "src/native/call_stack_arg.c",
     "src/native/capsule_chain.c",
     "src/native/chain_frames.c",
     "src/native/clamp_cell.c",
@@ -3603,6 +3604,7 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_call_stack_arg.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_progress.md",
         "docs/re/native_m1_remaining_queue.md",
@@ -9246,22 +9248,33 @@
       "plan_work": "Trace stack arguments, saved registers and continuation; exercise target and stack variants.",
       "native_symbol": "vf3_native_call_stack_arg",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/call_stack_arg.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "call_stack_arg_native_replay.c"
+      ],
+      "differential_target": "vf3nativecallstackarg",
+      "mutation_files": [
+        {
+          "file": "call_stack_arg_native_mutations.json",
+          "matched": 10,
+          "total": 10
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_call_stack_arg.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_frame_call.md",
         "docs/re/native_m1_progress.md",
@@ -9269,10 +9282,39 @@
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_call_stack_arg in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "call_stack_arg_native_mutations.json",
+        "port": "src/native/call_stack_arg.c",
+        "matched_subs": 10,
+        "total_subs": 10,
+        "summary": "10/10 mutations caught",
+        "caught_names": [
+          "callee_not_dereferenced",
+          "frame_offset_wrong",
+          "fifth_word_wrong",
+          "r7_source_wrong",
+          "r6_source_wrong",
+          "callee_skipped",
+          "r4_wrong",
+          "r5_wrong",
+          "sp_restore_wrong",
+          "pr_pop_dropped"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "PASS: 1/1 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c0a7750",

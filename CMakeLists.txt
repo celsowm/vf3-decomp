@@ -6818,6 +6818,7 @@ add_library(vf3nativeview STATIC
     src/native/queue_flush.c
     src/native/record_state_walk.c
     src/native/slot_scan.c
+    src/native/call_stack_arg.c
     src/native/vec_shift.c
     src/native/color_pack.c
     src/native/atan_turn.c
@@ -7121,6 +7122,9 @@ target_include_directories(vf3nativerecordwalk PRIVATE src/fight src/native)
 add_executable(vf3nativeslotscan tests/slot_scan_native_replay.c)
 target_link_libraries(vf3nativeslotscan PRIVATE vf3core vf3nativeview vf3nativegame)
 target_include_directories(vf3nativeslotscan PRIVATE src/fight src/native)
+add_executable(vf3nativecallstackarg tests/call_stack_arg_native_replay.c)
+target_link_libraries(vf3nativecallstackarg PRIVATE vf3core vf3nativeview vf3nativegame)
+target_include_directories(vf3nativecallstackarg PRIVATE src/fight src/native)
 add_executable(vf3nativevecshift tests/vec_shift_native_replay.c)
 target_link_libraries(vf3nativevecshift PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativevecshift PRIVATE src/fight src/native)
