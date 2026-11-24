@@ -6809,6 +6809,7 @@ add_library(vf3nativeview STATIC
     src/native/slot_pass.c
     src/native/id_bytes_submit.c
     src/native/text_cursor.c
+    src/native/node_pass.c
     src/native/vec_shift.c
     src/native/color_pack.c
     src/native/atan_turn.c
@@ -7085,6 +7086,9 @@ target_include_directories(vf3nativeidbytes PRIVATE src/fight src/native)
 add_executable(vf3nativetextcursor tests/text_cursor_native_replay.c)
 target_link_libraries(vf3nativetextcursor PRIVATE vf3core vf3nativeview vf3nativegame)
 target_include_directories(vf3nativetextcursor PRIVATE src/fight src/native)
+add_executable(vf3nativenodepass tests/node_pass_native_replay.c)
+target_link_libraries(vf3nativenodepass PRIVATE vf3core vf3nativeview vf3nativegame)
+target_include_directories(vf3nativenodepass PRIVATE src/fight src/native)
 add_executable(vf3nativevecshift tests/vec_shift_native_replay.c)
 target_link_libraries(vf3nativevecshift PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativevecshift PRIVATE src/fight src/native)

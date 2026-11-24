@@ -99,6 +99,7 @@
     "src/native/negate_copy.c",
     "src/native/negate_run.c",
     "src/native/node_handler.c",
+    "src/native/node_pass.c",
     "src/native/node_query.c",
     "src/native/node_rotate.c",
     "src/native/pack_expand.c",
@@ -1059,6 +1060,7 @@
         "docs/re/motion_row0.md",
         "docs/re/native_matrix_frame.md",
         "docs/re/native_matrix_push.md",
+        "docs/re/native_node_pass.md",
         "docs/re/native_pass_prep.md",
         "docs/re/native_pose_orchestration.md",
         "docs/re/native_seven_pass.md",
@@ -3267,6 +3269,7 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_node_pass.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -11897,30 +11900,62 @@
       "plan_work": "Map the traversal and handlers; cover multiple nodes and early exit.",
       "native_symbol": "vf3_native_node_pass",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/node_pass.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "node_pass_native_replay.c"
+      ],
+      "differential_target": "vf3nativenodepass",
+      "mutation_files": [
+        {
+          "file": "node_pass_native_mutations.json",
+          "matched": 11,
+          "total": 11
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_node_pass.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_node_pass in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "node_pass_native_mutations.json",
+        "port": "src/native/node_pass.c",
+        "matched_subs": 11,
+        "total_subs": 11,
+        "summary": "11/11 mutations caught",
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  calls: 1 1 1 1 0 1",
+          "== kinded",
+          "  calls: 1 1 1 0 1 1",
+          "== plain",
+          "  calls: 1 1 1 0 1 1",
+          "PASS: 5/5 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c0a756c",
@@ -13944,6 +13979,7 @@
         "docs/re/matrix_op_dispatch.md",
         "docs/re/native_matrix_frame.md",
         "docs/re/native_matrix_pop.md",
+        "docs/re/native_node_pass.md",
         "docs/re/native_pass_prep.md",
         "docs/re/native_pose_orchestration.md",
         "docs/re/native_seven_pass.md",
@@ -14322,6 +14358,7 @@
         "docs/re/native_matrix_invert_rigid.md",
         "docs/re/native_matrix_invert_scaled.md",
         "docs/re/native_matrix_premul.md",
+        "docs/re/native_node_pass.md",
         "docs/re/native_rotation_xmtrx.md",
         "docs/re/native_slot_pass.md",
         "docs/re/native_xform_vector.md",

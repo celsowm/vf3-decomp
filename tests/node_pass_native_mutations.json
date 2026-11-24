@@ -1,0 +1,13 @@
+[
+ { "name": "closed_test_inverted", "subs": [["    set_t(a, (R(14) & 1u) == 0u);", "    set_t(a, (R(14) & 1u) != 0u);"]] },
+ { "name": "zero_record_test_inverted", "subs": [["    if (R(14) != 0u) {", "    if (R(14) == 0u) {"]] },
+ { "name": "scale_compare_inverted", "subs": [["fl(a->fr[3]) > fl(a->fr[2])", "fl(a->fr[3]) < fl(a->fr[2])"]] },
+ { "name": "scale_source_wrong", "subs": [["        a->fr[2] = FBITS(RD(f));", "        a->fr[2] = FBITS(RD(f + 4u));"]] },
+ { "name": "kind_bits_wrong", "subs": [["#define KIND_BITS 0x0f000000u", "#define KIND_BITS 0x00000001u"]] },
+ { "name": "kind_test_inverted", "subs": [["            set_t(a, (RD(G_KIND_MASK) & rec) == 0u);", "            set_t(a, (RD(G_KIND_MASK) & rec) != 0u);"]] },
+ { "name": "scaled_callback_skipped", "subs": [["            if (!scaled || !scaled(a)) return 0;", "            if (!scaled) return 0;"]] },
+ { "name": "kinded_callback_skipped", "subs": [["                if (!kinded || !kinded(a)) return 0;", "                if (!kinded) return 0;"]] },
+ { "name": "frame_scale_offset_wrong", "subs": [["    vf3_aim_set_u32(a, f, UBITS(a->fr[4]));", "    vf3_aim_set_u32(a, f + 4u, UBITS(a->fr[4]));"]] },
+ { "name": "tail_skipped", "subs": [["    if (!tail || !tail(a)) return 0;", "    if (!tail) return 0;"]] },
+ { "name": "tail_pr_wrong", "subs": [["    a->pr = pr0;\n    if (!tail", "    a->pr = 0u;\n    if (!tail"]] }
+]
