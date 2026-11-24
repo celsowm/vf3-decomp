@@ -1,0 +1,12 @@
+[
+ { "name": "bios_not_dereferenced", "subs": [["    R(3) = RD(G_BIOS);", "    R(3) = G_BIOS;"]] },
+ { "name": "status0_result_wrong", "subs": [["    if (status == 0u) R(4) = 0u;", "    if (status == 0u) R(4) = 1u;"]] },
+ { "name": "status1_result_wrong", "subs": [["    else if (status == 1u) { R(4) = R(6); WR(R(14), R(5)); }", "    else if (status == 1u) { R(4) = 5u; WR(R(14), R(5)); }"]] },
+ { "name": "status2_result_wrong", "subs": [["    else if (status == 2u) { R(4) = 1u; WR(R(14), R(5)); }", "    else if (status == 2u) { R(4) = 2u; WR(R(14), R(5)); }"]] },
+ { "name": "status3_result_wrong", "subs": [["    else if (status == 3u) R(4) = 7u;", "    else if (status == 3u) R(4) = 8u;"]] },
+ { "name": "status4_result_wrong", "subs": [["    else if (status == 4u) R(4) = R(6);", "    else if (status == 4u) R(4) = 6u;"]] },
+ { "name": "size_read_wrong", "subs": [["    R(5) = RD(f + 8u);", "    R(5) = RD(f + 4u);"]] },
+ { "name": "result_write_dropped", "subs": [[" WR(R(14), R(5)); }", " }"]] },
+ { "name": "sp_restore_wrong", "subs": [["    R(15) = sp;\n    R(0) = R(4);", "    R(15) = f;\n    R(0) = R(4);"]] },
+ { "name": "bios_skipped", "subs": [["    if (!bios || !bios(a)) return 0;", "    if (!bios) return 0;"]] }
+]
