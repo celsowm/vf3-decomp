@@ -1,0 +1,12 @@
+[
+ { "name": "pr_push_wrong", "subs": [["    WR(sp - 4u, pr0);", "    WR(sp - 4u, 0u);"]] },
+ { "name": "tail_not_dereferenced", "subs": [["    R(3) = RD(G_TAIL);", "    R(3) = G_TAIL;"]] },
+ { "name": "fr4_not_zeroed", "subs": [["    a->fr[4] = 0.0f;                        /* the jsr delay slot */", "    a->fr[4] = 1.0f;"]] },
+ { "name": "fr5_not_zeroed", "subs": [["    a->fr[5] = 0.0f;", "    a->fr[5] = 1.0f;"]] },
+ { "name": "prime_skipped", "subs": [["    if (!prime || !prime(a)) return 0;", "    if (!prime) return 0;"]] },
+ { "name": "second_skipped", "subs": [["    if (!second || !second(a)) return 0;", "    if (!second) return 0;"]] },
+ { "name": "tail_skipped", "subs": [["    if (!tail || !tail(a)) return 0;", "    if (!tail) return 0;"]] },
+ { "name": "arg_pop_wrong", "subs": [["    R(4) = RD(R(15)); R(15) += 4u;\n    a->pr = RD(R(15));", "    R(15) += 4u;\n    a->pr = RD(R(15));"]] },
+ { "name": "pr_pop_wrong", "subs": [["    a->pr = RD(R(15)); R(15) += 4u;\n    if (!tail", "    R(15) += 4u;\n    if (!tail"]] },
+ { "name": "frame_offset_wrong", "subs": [["f = sp - 8u;", "f = sp - 12u;"]] }
+]
