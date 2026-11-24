@@ -176,6 +176,7 @@
     "src/native/text_cursor.c",
     "src/native/timecode_digits.c",
     "src/native/trampoline_3ecb0.c",
+    "src/native/trampoline_a7662.c",
     "src/native/tri_winding.c",
     "src/native/uncached_call.c",
     "src/native/unit_triple.c",
@@ -4129,18 +4130,28 @@
       "plan_work": "Establish its distinct target and continuation rules; test callback order and state.",
       "native_symbol": "vf3_native_trampoline_a7662",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/trampoline_a7662.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "trampoline_a7662_native_replay.c"
+      ],
+      "differential_target": "vf3nativetrampa7662",
+      "mutation_files": [
+        {
+          "file": "trampoline_a7662_native_mutations.json",
+          "matched": 12,
+          "total": 12
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
@@ -4150,14 +4161,51 @@
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_scene_link.md",
         "docs/re/native_scene_slot.md",
+        "docs/re/native_trampoline_a7662.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_trampoline_a7662 in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "trampoline_a7662_native_mutations.json",
+        "port": "src/native/trampoline_a7662.c",
+        "matched_subs": 12,
+        "total_subs": 12,
+        "summary": "12/12 mutations caught",
+        "caught_names": [
+          "limit_sense_inverted",
+          "slot_stride_wrong",
+          "null_check_inverted",
+          "sentinel_check_inverted",
+          "node_bit_inverted",
+          "mask_sense_inverted",
+          "setup1_skipped",
+          "node_call_skipped",
+          "masked_call_skipped",
+          "tail_skipped",
+          "tail_pr_pop_dropped",
+          "leave_last_pop_dropped"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  calls: 1 1 1 0 0 1",
+          "== kind + masked",
+          "  calls: 1 1 0 1 1 1",
+          "== kind no mask",
+          "  calls: 1 1 0 1 0 1",
+          "PASS: 6/6 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c03b820",
