@@ -3865,6 +3865,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_queue_flush.md",
         "docs/re/native_slot_pass.md",
@@ -4600,6 +4601,7 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_handler_list.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -8970,6 +8972,7 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_frame_call.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_timecode_digits.md",
         "docs/re/oracle_recomp.md"
@@ -9210,6 +9213,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/native_scene_slot.md",
         "docs/re/ninth_coverage_batch.md",
         "docs/re/oracle_recomp.md",
@@ -10125,6 +10129,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_m1_progress.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_timecode_digits.md"
       ],

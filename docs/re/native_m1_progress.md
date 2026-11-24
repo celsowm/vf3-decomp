@@ -96,9 +96,17 @@ test against the retained generated translation and a focused mutation gate:
 boundaries for its dynamic calls; the fixture details and the findings that
 the differentials caught are in the matching `docs/re/native_*.md` notes.
 
-Current ledger: **191 mapped rows** (all differential- and mutation-tested),
-**167/167 native differential executables pass**, 33 unique unmatched
+Current ledger: **196 mapped rows** (all differential- and mutation-tested),
+**172/172 native differential executables pass**, 28 unique unmatched
 addresses left.  The Group A blockers (`printf_core` `0x8C04A6C8`,
-`0x8C03EFF0`, `0x8C0558A0`) and the 12 real fixture gaps from the mutation
-audit remain open; M2-M6 (integration, reachability and whole-game scope)
-have not started.
+`0x8C03EFF0`, `0x8C0558A0`) remain open.  All 11 former mutation fixture gaps
+are resolved (`docs/re/native_mutation_audit.md`) after the CRLF fix in
+`tools/mutate.py` and the split-gate support in `tools/native_mutation_audit.py`.
+
+Further ports after that summary: `frame_call` (`0x8C0C1208`, 3/3 + 11/11),
+`scene_slot` (`0x8C0A7750`, 2/2 + 11/11), `handler_list` (`0x8C0B1B2E`,
+5/5 + 10/10), `timecode_digits` (`0x8C0A04DC`, 6/6 + 11/11) and
+`queue_flush` (`0x8C03FFD0`, 3/3 + 12/12).
+
+M2 has an initial reachability inventory (`docs/re/native_m2_reachability_inventory.md`),
+but integration, call-site wiring and whole-game validation have not started.
