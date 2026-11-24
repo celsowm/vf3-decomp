@@ -96,8 +96,11 @@ test against the retained generated translation and a focused mutation gate:
 boundaries for its dynamic calls; the fixture details and the findings that
 the differentials caught are in the matching `docs/re/native_*.md` notes.
 
-Current ledger: **208 mapped rows** (all differential- and mutation-tested),
-**184/184 native differential executables pass**, 18 unmatched rows left.
+Current ledger: **209 mapped rows** (all differential- and mutation-tested),
+**185/185 native differential executables pass**, 17 unmatched rows left.
+`motion_state_exec` (`0x8C0357BC`) was added at 7/7 differential cases and
+10/10 mutations; two branch senses in its readable source were corrected
+against the generated translation.
 `task_sched` (`0x8C09616A`) was added at 4/4 differential cases and 10/10
 mutations, and `fight_tick_driver` (`0x8C055BE0`) at 3/3 and 11/11 — the
 scheduler and the per-object submit driver are now native.
