@@ -96,10 +96,11 @@ test against the retained generated translation and a focused mutation gate:
 boundaries for its dynamic calls; the fixture details and the findings that
 the differentials caught are in the matching `docs/re/native_*.md` notes.
 
-Current ledger: **207 mapped rows** (all differential- and mutation-tested),
-**183/183 native differential executables pass**, 19 unmatched rows left.
+Current ledger: **208 mapped rows** (all differential- and mutation-tested),
+**184/184 native differential executables pass**, 18 unmatched rows left.
 `task_sched` (`0x8C09616A`) was added at 4/4 differential cases and 10/10
-mutations — the scheduler's handler callbacks are now native.
+mutations, and `fight_tick_driver` (`0x8C055BE0`) at 3/3 and 11/11 — the
+scheduler and the per-object submit driver are now native.
 `gd_exec_server_wrapper` (`0x8C0434C8`) was added at 3/3 differential cases
 and 8/8 mutations, and `vtable_trampoline` (`0x8C035CBA`) at 3/3 and 9/9 —
 the latter replaces the earlier unverified readable port with a differential
