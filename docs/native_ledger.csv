@@ -168,7 +168,7 @@ address,name,native_symbol,mapped,differential,mutation,capture,runtime_call,con
 0x0c055e00,poly_header_sq,vf3_native_poly_header_sq,1,1,1,0,0,1,poly_header_sq_native_replay.c,poly_header_sq_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c047ea0,vertex_lit,vf3_native_vertex_lit,1,1,1,0,1,1,vertex_lit_native_replay.c,vertex_lit_native_mutations.json,No captured oracle leg for this entry.
 0x0c048ec0,vertex_classify,vf3_native_vertex_classify,1,1,1,0,0,1,vertex_classify_native_replay.c,vertex_classify_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
-0x0c0a045c,id_bytes_submit,vf3_native_id_bytes_submit,0,0,0,0,0,0,,,No native definition for vf3_native_id_bytes_submit in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
+0x0c0a045c,id_bytes_submit,vf3_native_id_bytes_submit,1,1,1,0,0,1,id_bytes_submit_native_replay.c,id_bytes_submit_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c09e6b2,aim_frame_b,vf3_native_aim_frame_b,1,1,1,0,1,1,native_motion_aimframe_replay.c,native_motion_aimframe_mutations.json,No captured oracle leg for this entry.
 0x0c09e060,aim_frame,vf3_native_aim_frame,1,1,1,0,1,1,native_motion_aimframe_replay.c,native_motion_aimframe_mutations.json,No captured oracle leg for this entry.
 0x0c0488e0,poly_clip_walk,vf3_native_poly_clip_walk,0,0,0,0,0,0,,,No native definition for vf3_native_poly_clip_walk in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.

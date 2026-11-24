@@ -60,6 +60,7 @@
     "src/native/glyph_cache.c",
     "src/native/halfword_frame.c",
     "src/native/hitbox_overlap.c",
+    "src/native/id_bytes_submit.c",
     "src/native/jacky_parts.c",
     "src/native/matrix.c",
     "src/native/matrix_basis.c",
@@ -11422,31 +11423,63 @@
       "plan_work": "Check byte layout, ordering and sink calls.",
       "native_symbol": "vf3_native_id_bytes_submit",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/id_bytes_submit.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "id_bytes_submit_native_replay.c"
+      ],
+      "differential_target": "vf3nativeidbytes",
+      "mutation_files": [
+        {
+          "file": "id_bytes_submit_native_mutations.json",
+          "matched": 12,
+          "total": 12
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_id_bytes_submit.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_id_bytes_submit in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "id_bytes_submit_native_mutations.json",
+        "port": "src/native/id_bytes_submit.c",
+        "matched_subs": 12,
+        "total_subs": 12,
+        "summary": "12/12 mutations caught",
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  request=00000b9c bytes=aa bb cc 00",
+          "== negative value",
+          "  request=fffffe1c bytes=01 02 03 00",
+          "== zero word",
+          "  request=0000061c bytes=ff 00 7f 00",
+          "PASS: 3/3 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c09e6b2",

@@ -6807,6 +6807,7 @@ add_library(vf3nativeview STATIC
     src/native/byte_sink.c
     src/native/gate_dispatch.c
     src/native/slot_pass.c
+    src/native/id_bytes_submit.c
     src/native/vec_shift.c
     src/native/color_pack.c
     src/native/atan_turn.c
@@ -7077,6 +7078,9 @@ target_include_directories(vf3nativegatedispatch PRIVATE src/fight src/native)
 add_executable(vf3nativeslotpass tests/slot_pass_native_replay.c)
 target_link_libraries(vf3nativeslotpass PRIVATE vf3core vf3nativeview vf3nativegame)
 target_include_directories(vf3nativeslotpass PRIVATE src/fight src/native)
+add_executable(vf3nativeidbytes tests/id_bytes_submit_native_replay.c)
+target_link_libraries(vf3nativeidbytes PRIVATE vf3core vf3nativeview vf3nativegame)
+target_include_directories(vf3nativeidbytes PRIVATE src/fight src/native)
 add_executable(vf3nativevecshift tests/vec_shift_native_replay.c)
 target_link_libraries(vf3nativevecshift PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativevecshift PRIVATE src/fight src/native)
