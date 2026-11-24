@@ -1,0 +1,14 @@
+[
+ { "name": "first_word_sign_inverted", "subs": [["    set_t(a, (int32_t)R(3) >= 0);\n    if ((int32_t)R(3) < 0) goto leave;", "    set_t(a, (int32_t)R(3) < 0);\n    if ((int32_t)R(3) >= 0) goto leave;"]] },
+ { "name": "staged_check_inverted", "subs": [["    if (R(1) == 0u) goto leave;", "    if (R(1) != 0u) goto leave;"]] },
+ { "name": "ctrl_value_wrong", "subs": [["#define CTRL_VALUE 12u", "#define CTRL_VALUE 13u"]] },
+ { "name": "ctrl0_not_dereferenced", "subs": [["    WR(RD(G_CTRL0), CTRL_VALUE);", "    WR(G_CTRL0, CTRL_VALUE);"]] },
+ { "name": "step2_arg_wrong", "subs": [["    R(4) = RD(G_STEP2_ARG);", "    R(4) = 0u;"]] },
+ { "name": "step3_arg_wrong", "subs": [["    R(4) = RD(G_STEP3_ARG);", "    R(4) = 0u;"]] },
+ { "name": "job_index_stride_wrong", "subs": [["    R(2) <<= 2;", "    R(2) <<= 3;"]] },
+ { "name": "job_second_write_offset", "subs": [["    R(3) += 4u;", "    R(3) += 8u;"]] },
+ { "name": "submit_dst_not_dereferenced", "subs": [["    R(1) = RD(G_SUBMIT_DST);", "    R(1) = G_SUBMIT_DST;"]] },
+ { "name": "submit_skipped", "subs": [["    if (!submit || !submit(a)) return 0;", "    if (!submit) return 0;"]] },
+ { "name": "tail_skipped", "subs": [["    if (!tail || !tail(a)) return 0;", "    if (!tail) return 0;"]] },
+ { "name": "tail_pr_wrong", "subs": [["    a->pr = pr0;\n    if (!tail", "    a->pr = 0u;\n    if (!tail"]] }
+]
