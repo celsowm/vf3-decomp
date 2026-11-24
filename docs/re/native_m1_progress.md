@@ -96,10 +96,12 @@ test against the retained generated translation and a focused mutation gate:
 boundaries for its dynamic calls; the fixture details and the findings that
 the differentials caught are in the matching `docs/re/native_*.md` notes.
 
-Current ledger: **205 mapped rows** (all differential- and mutation-tested),
-**181/181 native differential executables pass**, 21 unmatched rows left.
+Current ledger: **206 mapped rows** (all differential- and mutation-tested),
+**182/182 native differential executables pass**, 20 unmatched rows left.
 `gd_exec_server_wrapper` (`0x8C0434C8`) was added at 3/3 differential cases
-and 8/8 mutations.
+and 8/8 mutations, and `vtable_trampoline` (`0x8C035CBA`) at 3/3 and 9/9 —
+the latter replaces the earlier unverified readable port with a differential
+proof of its pool indirection and r14 restore.
 `loader_check_dispatch` (`0x8C034A20`) was added at 4/4 differential cases
 and 9/9 mutations, and `loader_dispatch_5238` (`0x8C035238`) at 1/1 and 9/9.
 The latter's tail arm is a callback boundary only — its target `0x8C034852`
