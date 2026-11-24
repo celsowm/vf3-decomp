@@ -74,3 +74,31 @@ the tick driver are still unported too.  The 170 re-audited matches
 have mutation results labelled `reported_only` until the audit finishes, and
 124 mapped rows have no runtime call site.  No scenario-level native
 integration claim is made here.
+
+## Continuation (2026-11-23, later batch)
+
+Ten more unmatched entries were ported natively, each with a differential
+test against the retained generated translation and a focused mutation gate:
+
+| entry | address | cases | mutations |
+| --- | --- | --- | --- |
+| `record_lookup` | `0x8C037788` | 4/4 | 10/10 |
+| `byte_sink` | `0x8C04B952` | 6/6 | 11/11 |
+| `gate_dispatch` | `0x8C08B5DA` | 7/7 | 11/11 |
+| `slot_pass` | `0x8C0A756C` | 5/5 | 11/11 |
+| `id_bytes_submit` | `0x8C0A045C` | 3/3 | 12/12 |
+| `text_cursor` | `0x8C0C1754` | 9/9 | 12/12 |
+| `node_pass` | `0x8C0A76EC` | 5/5 | 11/11 |
+| `scene_link` | `0x8C0B1A46` | 9/9 | 11/11 |
+
+(plus `node_query` `0x8C053CA4` 5/5 / 9/9 and `node_handler` `0x8C0AB870`
+4/4 / 9/9 from the preceding batch).  Each port uses explicit callback
+boundaries for its dynamic calls; the fixture details and the findings that
+the differentials caught are in the matching `docs/re/native_*.md` notes.
+
+Current ledger: **191 mapped rows** (all differential- and mutation-tested),
+**167/167 native differential executables pass**, 33 unique unmatched
+addresses left.  The Group A blockers (`printf_core` `0x8C04A6C8`,
+`0x8C03EFF0`, `0x8C0558A0`) and the 12 real fixture gaps from the mutation
+audit remain open; M2-M6 (integration, reachability and whole-game scope)
+have not started.
