@@ -96,8 +96,14 @@ test against the retained generated translation and a focused mutation gate:
 boundaries for its dynamic calls; the fixture details and the findings that
 the differentials caught are in the matching `docs/re/native_*.md` notes.
 
-Current ledger: **201 mapped rows** (all differential- and mutation-tested),
-**177/177 native differential executables pass**, 25 unmatched rows left.
+Current ledger: **202 mapped rows** (all differential- and mutation-tested),
+**178/178 native differential executables pass**, 24 unmatched rows left.
+`gd_status_wrapper` (`0x8C0432DE`) was added at 5/5 differential cases and
+10/10 mutations; its status -1 error arm remains an explicit limitation
+because the generated body's indirect jump table cannot be reproduced from
+the image.  A `printf_core` draft was attempted but not registered — see
+`docs/re/native_m1_remaining_queue.md` for the pool-seeding/mirror
+requirements its differential needs.
 Added `slot_scan` (`0x8C0CC4DC`, 4/4 + 11/11) and all three Group A callers:
 `call_stack_arg` (`0x8C043064`, 1/1 + 10/10), `trampoline_3ecb0`
 (`0x8C03ECB0`, 1/1 + 10/10) and `trampoline_a7662` (`0x8C0A7662`, 6/6 +
