@@ -183,7 +183,7 @@ address,name,native_symbol,mapped,differential,mutation,capture,runtime_call,con
 0x0c069624,atan_table,vf3_native_atan_table,1,1,1,0,1,1,atan_table_native_replay.c,atan_table_native_mutations.json,No captured oracle leg for this entry.
 0x0c03dd00,matrix_concat_pair,vf3_native_matrix_concat_pair,1,1,1,0,0,1,matrix_concat_pair_native_replay.c,matrix_concat_pair_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c09dbc0,pass_prep,vf3_native_pass_prep,1,1,1,0,1,1,pass_prep_native_replay.c,pass_prep_native_mutations.json,No captured oracle leg for this entry.
-0x0c04b952,byte_sink,vf3_native_byte_sink,0,0,0,0,0,0,,,No native definition for vf3_native_byte_sink in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
+0x0c04b952,byte_sink,vf3_native_byte_sink,1,1,1,0,0,1,byte_sink_native_replay.c,byte_sink_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c09382a,sphere_segment,vf3_native_sphere_segment,1,1,1,0,0,1,sphere_segment_native_replay.c,sphere_segment_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c0692a6,terrain_plane_hit,vf3_native_terrain_plane_hit,1,1,1,0,1,1,terrain_plane_hit_native_replay.c,terrain_plane_hit_native_mutations.json,No captured oracle leg for this entry.
 0x0c068fe4,terrain_quad_test,vf3_native_terrain_quad_test,1,1,1,0,0,1,terrain_quad_test_native_replay.c,terrain_quad_test_native_mutations.json,Duplicate registry address; dispatcher serves the first row. | No captured oracle leg for this entry. | No runtime call site; integration unverified.

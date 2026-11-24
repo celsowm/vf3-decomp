@@ -23,6 +23,7 @@
     "src/native/bone_transforms.c",
     "src/native/byte_color.c",
     "src/native/byte_decode.c",
+    "src/native/byte_sink.c",
     "src/native/cache_wb_stub.c",
     "src/native/capsule_chain.c",
     "src/native/chain_frames.c",
@@ -2151,6 +2152,7 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_byte_sink.md",
         "docs/re/native_mem_move.md",
         "docs/re/native_mutation_audit.md",
         "docs/re/oracle_recomp.md"
@@ -12282,30 +12284,62 @@
       "plan_work": "Verify byte order, cursor advancement, bounds and sink callbacks.",
       "native_symbol": "vf3_native_byte_sink",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/byte_sink.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "byte_sink_native_replay.c"
+      ],
+      "differential_target": "vf3nativebytesink",
+      "mutation_files": [
+        {
+          "file": "byte_sink_native_mutations.json",
+          "matched": 11,
+          "total": 11
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_byte_sink.md",
         "docs/re/native_completion_plan.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_byte_sink in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "byte_sink_native_mutations.json",
+        "port": "src/native/byte_sink.c",
+        "matched_subs": 11,
+        "total_subs": 11,
+        "summary": "11/11 mutations caught",
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  total=19 dest=203424256 bytes written: 0 0 0",
+          "== per byte early stop",
+          "  total=18 dest=203424256 bytes written: 0 0 0",
+          "== non-block non-positive",
+          "  total=17 dest=203424256 bytes written: 0 0 0",
+          "PASS: 6/6 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c09382a",
