@@ -6822,6 +6822,7 @@ add_library(vf3nativeview STATIC
     src/native/trampoline_3ecb0.c
     src/native/trampoline_a7662.c
     src/native/gd_status_wrapper.c
+    src/native/loader_check_dispatch.c
     src/native/vec_shift.c
     src/native/color_pack.c
     src/native/atan_turn.c
@@ -7137,6 +7138,9 @@ target_include_directories(vf3nativetrampa7662 PRIVATE src/fight src/native)
 add_executable(vf3nativegdstatus tests/gd_status_wrapper_native_replay.c)
 target_link_libraries(vf3nativegdstatus PRIVATE vf3core vf3nativeview vf3nativegame)
 target_include_directories(vf3nativegdstatus PRIVATE src/fight src/native)
+add_executable(vf3nativeloadercheck tests/loader_check_dispatch_native_replay.c)
+target_link_libraries(vf3nativeloadercheck PRIVATE vf3core vf3nativeview vf3nativegame)
+target_include_directories(vf3nativeloadercheck PRIVATE src/fight src/native)
 add_executable(vf3nativevecshift tests/vec_shift_native_replay.c)
 target_link_libraries(vf3nativevecshift PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativevecshift PRIVATE src/fight src/native)

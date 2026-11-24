@@ -1,0 +1,11 @@
+[
+ { "name": "counter_slot_wrong", "subs": [["    R(3) = RD(G_COUNTER);", "    R(3) = RD(G_OBJECT);"]] },
+ { "name": "object_slot_wrong", "subs": [["    R(3) = RD(G_OBJECT);", "    R(3) = RD(G_COUNTER);"]] },
+ { "name": "increment_dropped", "subs": [["    R(2) += 1u;", "    /* dropped */"]] },
+ { "name": "counter_store_dropped", "subs": [["    WR(R(3), R(2));", "    /* dropped */"]] },
+ { "name": "field_offset_wrong", "subs": [["    R(0) = RD(R(0) + 36u);", "    R(0) = RD(R(0) + 32u);"]] },
+ { "name": "compare_inverted", "subs": [["    if (R(0) == 1u) return 1;", "    if (R(0) != 1u) return 1;"]] },
+ { "name": "t_bit_inverted", "subs": [["    set_t(a, R(0) == 1u);", "    set_t(a, R(0) != 1u);"]] },
+ { "name": "dispatch_skipped", "subs": [["    if (!dispatch || !dispatch(a)) return 0;", "    if (!dispatch) return 0;"]] },
+ { "name": "counter_load_wrong", "subs": [["    R(2) = RD(R(3));", "    R(2) = 0u;"]] }
+]
