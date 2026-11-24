@@ -56,6 +56,31 @@ batch.
 - Group E's GD stubs are done; the wrappers need the drive-state model carried
   by the corpus (external state, not a guest constant).
 
+## printf_core assessment (2026-11-24)
+
+A native port of `printf_core` (`0x8C04A6C8`) was drafted from
+`src/fight/printf_core.c` with all seven helpers as explicit callbacks, but
+the differential against the retained generated translation is not yet
+faithful and the draft was removed rather than registered unverified.  What
+the next attempt needs:
+
+- the generated body takes its frame offsets from literal-pool halfwords at
+  `0x0C04A7CE/D0/D2/D4` (`-216`, `0xF8`, `0xC8`, `0x9C`) and more pool words
+  through `0x0C04AF02`; the fixture must seed that pool region from the image
+  (`extract/exe/1ST_READ.unsc.bin`) or the generated side takes an early error
+  path with a zero stream mode;
+- the class table at `0x8C0D2420` is a 29-bit mirror of `0x0C0D2420`; native
+  RAM accesses must mask addresses to 29 bits or they fault;
+- the generated exit leaves r1=216 and r2/r3 from its helper bookkeeping;
+  the simple readable-derived epilogue does not reproduce those leftovers;
+- helper doubles must reproduce the guest helper contracts exactly (output
+  writes through the state record at +4/+8, strlen, int/float formatting and
+  the widen step).  The "string" conversion still faulted in the generated
+  side with the current doubles.
+
+The readable port remains the best specification; the generated body is the
+authority for the differential.  No `printf_core` ledger row was added.
+
 ## Mutation-gate fixture gaps
 
 `docs/re/native_mutation_audit.md` lists 11 entries with surviving mutations.
