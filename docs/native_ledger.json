@@ -198,6 +198,7 @@
     "src/native/vertex_writer.c",
     "src/native/vmu_cmd_name.c",
     "src/native/voice_sample.c",
+    "src/native/vtable_trampoline.c",
     "src/native/word_copy.c",
     "src/native/world_reset.c",
     "src/native/xf_store.c",
@@ -9863,18 +9864,28 @@
       "plan_work": "First resolve the reported disagreement with the translation; do not treat its current readable implementation as trusted evidence. Capture or reconstruct all dispatch paths.",
       "native_symbol": "vf3_native_vtable_trampoline",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/vtable_trampoline.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "vtable_trampoline_native_replay.c"
+      ],
+      "differential_target": "vf3nativevtable",
+      "mutation_files": [
+        {
+          "file": "vtable_trampoline_native_mutations.json",
+          "matched": 9,
+          "total": 9
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
@@ -9885,6 +9896,7 @@
         "docs/re/native_m1_progress.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_strip_light.md",
+        "docs/re/native_vtable_trampoline.md",
         "docs/re/plan_native_slice.md",
         "docs/re/playable_roadmap.md",
         "docs/re/reios_exec_server.md",
@@ -9892,10 +9904,41 @@
       ],
       "limitations": [
         "Untrusted: the readable port does not match the retained translation (wrong r14 restore and literal-pool/global address), marked unexercised in the ledger; no native port may be credited before that is resolved.",
-        "No native definition for vf3_native_vtable_trampoline in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "vtable_trampoline_native_mutations.json",
+        "port": "src/native/vtable_trampoline.c",
+        "matched_subs": 9,
+        "total_subs": 9,
+        "summary": "9/9 mutations caught",
+        "caught_names": [
+          "object_pool_wrong",
+          "object_indirection_dropped",
+          "slot_wrong",
+          "null_test_inverted",
+          "t_bit_inverted",
+          "op_skipped",
+          "r14_pop_dropped",
+          "r1_wrong",
+          "pr_tail_wrong"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "== op call",
+          "== null object",
+          "==  relocated op",
+          "PASS: 3/3 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c034a20",
