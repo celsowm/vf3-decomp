@@ -1,23 +1,23 @@
 {
-  "targets": 170,
-  "pass": 169,
+  "targets": 171,
+  "pass": 170,
   "fail": 1,
   "missing_exe": 0,
   "timeout": 0,
   "failures": {
-    "vf3nativestriplight": {
+    "vf3nativematrixio": {
       "status": "fail",
       "exit": 1,
       "summary": [
-        "== r8=8 chain",
-        "  strip_light: match (0)",
-        "strip_light_native_replay: FAIL",
-        "  slot[7] (addr 0c20001c): native 3f16ae34 guest 3eb16136",
-        "  slot[15] (addr 0c20003c): native 3f16ae34 guest 3eb16136",
-        "  slot[23] (addr 0c20005c): native 3f16ae34 guest 3eb16136"
+        "== load via stack top (r4=00000000 expect 0c1b0240)",
+        "  matrix_io: match",
+        "== store to the source addr (r4=0c1a0000 expect 0c1a0000)",
+        "  matrix_io: match",
+        "matrix_io_native_replay: FAIL",
+        "  r4 native 00000000 guest 0c1b0200"
       ],
       "fail_lines": [
-        "strip_light_native_replay: FAIL"
+        "matrix_io_native_replay: FAIL"
       ]
     }
   }

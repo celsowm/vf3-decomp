@@ -1,0 +1,13 @@
+[
+ { "name": "fraction_mask_wrong", "subs": [["    R(14) = 63u;", "    R(14) = 62u;"]] },
+ { "name": "centis_multiply_wrong", "subs": [["    a->macl = R(2) * R(14);", "    a->macl = R(2) + R(14);"]] },
+ { "name": "centis_shift_wrong", "subs": [["    R(14) = (uint32_t)((int32_t)R(14) >> 6);", "    R(14) = (uint32_t)((int32_t)R(14) >> 5);"]] },
+ { "name": "first_div_args_swapped", "subs": [["    R(1) = R(14);\n    R(0) = R(5);", "    R(1) = R(5);\n    R(0) = R(14);"]] },
+ { "name": "seconds_divisor_wrong", "subs": [["    R(1) = R(4);\n    R(0) = R(7);", "    R(1) = R(4);\n    R(0) = R(5);"]] },
+ { "name": "minutes_divisor_wrong", "subs": [["    R(1) = R(6);\n    R(0) = R(5);", "    R(1) = R(6);\n    R(0) = R(7);"]] },
+ { "name": "frame_fn_not_dereferenced", "subs": [["    R(3) = RD(G_FRAME_FN);", "    R(3) = G_FRAME_FN;"]] },
+ { "name": "format_not_dereferenced", "subs": [["    R(2) = RD(G_FORMAT);", "    R(2) = G_FORMAT;"]] },
+ { "name": "stack_first_two_swapped", "subs": [["    f -= 4u; WR(f, R(14));\n    R(3) = R(0);\n    f -= 4u; WR(f, R(12));", "    f -= 4u; WR(f, R(12));\n    R(3) = R(0);\n    f -= 4u; WR(f, R(14));"]] },
+ { "name": "t_bit_forced_set", "subs": [["    a->sr = (a->sr & ~1u) | ((R(1) >> 31) != 0);  /* the shld's T bit */", "    a->sr = (a->sr & ~1u) | 1u;  /* the shld's T bit */"]] },
+ { "name": "macl_restore_dropped", "subs": [["    a->macl = macl0;\n    R(15) = sp0;", "    R(15) = sp0;"]] }
+]

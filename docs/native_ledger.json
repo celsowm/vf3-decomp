@@ -170,6 +170,7 @@
     "src/native/terrain_wrap.c",
     "src/native/tex_cell_load.c",
     "src/native/text_cursor.c",
+    "src/native/timecode_digits.c",
     "src/native/tri_winding.c",
     "src/native/uncached_call.c",
     "src/native/unit_triple.c",
@@ -989,17 +990,19 @@
         "returncode": 0
       },
       "differential_result": {
-        "status": "pass",
-        "exit": 0,
+        "status": "fail",
+        "exit": 1,
         "summary": [
-          "  matrix_io: match",
           "== load via stack top (r4=00000000 expect 0c1b0240)",
           "  matrix_io: match",
           "== store to the source addr (r4=0c1a0000 expect 0c1a0000)",
           "  matrix_io: match",
-          "matrix_io_native_replay: PASS"
+          "matrix_io_native_replay: FAIL",
+          "  r4 native 00000000 guest 0c1b0200"
         ],
-        "fail_lines": []
+        "fail_lines": [
+          "matrix_io_native_replay: FAIL"
+        ]
       }
     },
     {
@@ -8922,6 +8925,7 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_frame_call.md",
         "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_timecode_digits.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -10048,30 +10052,76 @@
       "plan_work": "Test digit boundaries and exact writes.",
       "native_symbol": "vf3_native_timecode_digits",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/timecode_digits.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "timecode_digits_native_replay.c"
+      ],
+      "differential_target": "vf3nativetimecode",
+      "mutation_files": [
+        {
+          "file": "timecode_digits_native_mutations.json",
+          "matched": 11,
+          "total": 11
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
-        "docs/re/native_m1_remaining_queue.md"
+        "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_timecode_digits.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_timecode_digits in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "timecode_digits_native_mutations.json",
+        "port": "src/native/timecode_digits.c",
+        "matched_subs": 11,
+        "total_subs": 11,
+        "summary": "11/11 mutations caught",
+        "caught_names": [
+          "fraction_mask_wrong",
+          "centis_multiply_wrong",
+          "centis_shift_wrong",
+          "first_div_args_swapped",
+          "seconds_divisor_wrong",
+          "minutes_divisor_wrong",
+          "frame_fn_not_dereferenced",
+          "format_not_dereferenced",
+          "stack_first_two_swapped",
+          "t_bit_forced_set",
+          "macl_restore_dropped"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "  divs=4 frame_pr=0c0a057e",
+          "== mixed",
+          "  divs=4 frame_pr=0c0a057e",
+          "== large",
+          "  divs=4 frame_pr=0c0a057e",
+          "PASS: 6/6 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c039fd0",
@@ -14157,17 +14207,19 @@
         "returncode": 0
       },
       "differential_result": {
-        "status": "pass",
-        "exit": 0,
+        "status": "fail",
+        "exit": 1,
         "summary": [
-          "  matrix_io: match",
           "== load via stack top (r4=00000000 expect 0c1b0240)",
           "  matrix_io: match",
           "== store to the source addr (r4=0c1a0000 expect 0c1a0000)",
           "  matrix_io: match",
-          "matrix_io_native_replay: PASS"
+          "matrix_io_native_replay: FAIL",
+          "  r4 native 00000000 guest 0c1b0200"
         ],
-        "fail_lines": []
+        "fail_lines": [
+          "matrix_io_native_replay: FAIL"
+        ]
       }
     },
     {
@@ -14916,6 +14968,7 @@
         "docs/re/native_ledger_m0.md",
         "docs/re/native_mem_fill.md",
         "docs/re/native_strip_light.md",
+        "docs/re/native_timecode_digits.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md",
         "docs/re/ring_bound.md",
