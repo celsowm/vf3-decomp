@@ -175,6 +175,7 @@
     "src/native/tex_cell_load.c",
     "src/native/text_cursor.c",
     "src/native/timecode_digits.c",
+    "src/native/trampoline_3ecb0.c",
     "src/native/tri_winding.c",
     "src/native/uncached_call.c",
     "src/native/unit_triple.c",
@@ -2244,6 +2245,7 @@
         "docs/re/native_axis_extract.md",
         "docs/re/native_m1_progress.md",
         "docs/re/native_mutation_audit.md",
+        "docs/re/native_trampoline_3ecb0.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -4050,18 +4052,28 @@
       "plan_work": "Identify target selection and complete call/return state; test multiple targets and failure handling.",
       "native_symbol": "vf3_native_trampoline_3ecb0",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/trampoline_3ecb0.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "trampoline_3ecb0_native_replay.c"
+      ],
+      "differential_target": "vf3nativetramp3ecb0",
+      "mutation_files": [
+        {
+          "file": "trampoline_3ecb0_native_mutations.json",
+          "matched": 10,
+          "total": 10
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
@@ -4070,14 +4082,44 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_progress.md",
         "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_trampoline_3ecb0.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_trampoline_3ecb0 in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
-      ]
+      ],
+      "mutation_result_verified": {
+        "status": "pass",
+        "mutation_file": "trampoline_3ecb0_native_mutations.json",
+        "port": "src/native/trampoline_3ecb0.c",
+        "matched_subs": 10,
+        "total_subs": 10,
+        "summary": "10/10 mutations caught",
+        "caught_names": [
+          "pr_push_wrong",
+          "tail_not_dereferenced",
+          "fr4_not_zeroed",
+          "fr5_not_zeroed",
+          "prime_skipped",
+          "second_skipped",
+          "tail_skipped",
+          "arg_pop_wrong",
+          "pr_pop_wrong",
+          "frame_offset_wrong"
+        ],
+        "gate_missed_names": [],
+        "returncode": 0
+      },
+      "differential_result": {
+        "status": "pass",
+        "exit": 0,
+        "summary": [
+          "PASS: 1/1 cases"
+        ],
+        "fail_lines": []
+      }
     },
     {
       "address": "0x0c0a7662",
