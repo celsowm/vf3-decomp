@@ -1,0 +1,146 @@
+[
+ {
+  "name": "probe_compare_inverted",
+  "subs": [
+   [
+    "set_t(a, sq > 64.0f);",
+    "set_t(a, sq < 64.0f);"
+   ]
+  ]
+ },
+ {
+  "name": "probe_threshold_moved",
+  "subs": [
+   [
+    "set_t(a, sq > 64.0f);",
+    "set_t(a, sq > 80.0f);"
+   ]
+  ]
+ },
+ {
+  "name": "probe_codes_swapped",
+  "subs": [
+   [
+    "? 0x4000u : 0x4004u;",
+    "? 0x4004u : 0x4000u;"
+   ]
+  ]
+ },
+ {
+  "name": "narrow_scale_is_wide",
+  "subs": [
+   [
+    "7, vf3_aim_fbits(0x3E000000u));",
+    "7, vf3_aim_fbits(0x3D924924u));"
+   ]
+  ]
+ },
+ {
+  "name": "narrow_count_off_by_one",
+  "subs": [
+   [
+    "0x0C0EA1DAu, 7,",
+    "0x0C0EA1DAu, 6,"
+   ]
+  ]
+ },
+ {
+  "name": "wide_count_off_by_one",
+  "subs": [
+   [
+    "0x0C0EA1B0u, 13,",
+    "0x0C0EA1B0u, 12,"
+   ]
+  ]
+ },
+ {
+  "name": "sign_of_fr14_kept",
+  "subs": [
+   [
+    "F(14) = vf3_aim_fbits(vf3_aim_ubits(rd(a, f + 12u)) ^ 0x80000000u);",
+    "F(14) = vf3_aim_fbits(vf3_aim_ubits(rd(a, f + 12u)));"
+   ]
+  ]
+ },
+ {
+  "name": "fr14_added_not_subtracted",
+  "subs": [
+   [
+    "F(14) = fop(a, F(14), rd(a, f + 12u), '-');",
+    "F(14) = fop(a, F(14), rd(a, f + 12u), '+');"
+   ]
+  ]
+ },
+ {
+  "name": "fr13_subtracted_not_added",
+  "subs": [
+   [
+    "F(13) = fop(a, F(13), rd(a, f + 8u), '+');",
+    "F(13) = fop(a, F(13), rd(a, f + 8u), '-');"
+   ]
+  ]
+ },
+ {
+  "name": "cursor_not_advanced",
+  "subs": [
+   [
+    "vf3_aim_set_u32(a, f, cursor + 1u);",
+    "vf3_aim_set_u32(a, f, cursor);"
+   ]
+  ]
+ },
+ {
+  "name": "list_offset_off",
+  "subs": [
+   [
+    "R(14) + 0x138Cu",
+    "R(14) + 0x138Au"
+   ]
+  ]
+ },
+ {
+  "name": "code_index_scaled_wrong",
+  "subs": [
+   [
+    "vf3_aim_set_u32(a, R(9) + idx * 4u, word);",
+    "vf3_aim_set_u32(a, R(9) + idx * 8u, word);"
+   ]
+  ]
+ },
+ {
+  "name": "callee_target_r11_dropped",
+  "subs": [
+   [
+    "    R(11) = 0x0C06911Cu;",
+    "    R(11) = R(11);"
+   ]
+  ]
+ },
+ {
+  "name": "callee_r12_index_dropped",
+  "subs": [
+   [
+    "        R(12) = idx;",
+    "        R(12) = 0u;"
+   ]
+  ]
+ },
+ {
+  "name": "pr_not_restored",
+  "subs": [
+   [
+    "    a->pr = pr0;\n    set_t(a, 1);",
+    "    set_t(a, 1);"
+   ]
+  ]
+ },
+ {
+  "name": "sr_t_not_set_on_exit",
+  "subs": [
+   [
+    "    a->pr = pr0;\n    set_t(a, 1);",
+    "    a->pr = pr0;"
+   ]
+  ]
+ }
+]

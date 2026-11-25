@@ -141,6 +141,7 @@
     "src/native/record_state_get.c",
     "src/native/record_state_walk.c",
     "src/native/render_callback_stub.c",
+    "src/native/ring_probe.c",
     "src/native/rotation_xmtrx.c",
     "src/native/scale_step.c",
     "src/native/scaled_vec_add.c",
@@ -9538,27 +9539,37 @@
       "plan_work": "Check wraparound, full/empty or sentinel conditions inferred from the body.",
       "native_symbol": "vf3_native_ring_probe",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/ring_probe.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "ring_probe_native_replay.c"
+      ],
+      "differential_target": "vf3nativeringprobe",
+      "mutation_files": [
+        {
+          "file": "ring_probe_native_mutations.json",
+          "matched": 16,
+          "total": 16
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
-        "docs/re/native_m1_remaining_queue.md"
+        "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_ring_probe.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_ring_probe in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
       ]
@@ -13871,13 +13882,14 @@
         "differential_tested": true,
         "mutation_tested": true,
         "capture_tested": false,
-        "runtime_call_site": false,
+        "runtime_call_site": true,
         "contract_reviewed": true
       },
       "tests": [
+        "ring_probe_native_replay.c",
         "terrain_probe_native_replay.c"
       ],
-      "differential_target": "vf3nativeterrainprobe",
+      "differential_target": "vf3nativeringprobe",
       "mutation_files": [
         {
           "file": "terrain_probe_flip_native_mutations.json",
@@ -13887,15 +13899,20 @@
       ],
       "mutation_result_reported": null,
       "oracle_tests": [],
-      "runtime_call_sites": [],
+      "runtime_call_sites": [
+        {
+          "file": "src/native/ring_probe.c",
+          "calls": 1
+        }
+      ],
       "notes": [
+        "docs/re/native_ring_probe.md",
         "docs/re/native_terrain_probe.md",
         "docs/re/oracle_recomp.md",
         "docs/re/phase4_findings.md"
       ],
       "limitations": [
-        "No captured oracle leg for this entry.",
-        "No runtime call site; integration unverified."
+        "No captured oracle leg for this entry."
       ],
       "mutation_result_verified": {
         "status": "pass",
@@ -13940,6 +13957,7 @@
         "contract_reviewed": true
       },
       "tests": [
+        "ring_probe_native_replay.c",
         "terrain_probe_native_replay.c"
       ],
       "differential_target": "vf3nativeterrainprobe",
@@ -13955,6 +13973,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_m2_reachability_inventory.md",
+        "docs/re/native_ring_probe.md",
         "docs/re/native_terrain_height.md",
         "docs/re/native_terrain_probe.md",
         "docs/re/oracle_recomp.md"
