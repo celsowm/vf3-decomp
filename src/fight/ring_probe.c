@@ -34,7 +34,7 @@ int vf3_ring_probe_entry(vf3_matrix_state *s, const vf3_ram_map *ram)
     const uint32_t saved_fr[4] = { F(15), F(14), F(13), F(12) };
     for (int i = 0; i < 7; ++i) w32(ram, sp0 - 4u * (uint32_t)(i + 1), saved[i]);
     for (int i = 0; i < 4; ++i) w32(ram, sp0 - 32 - 4u * (uint32_t)i, saved_fr[i]);
-    w32(ram, sp0 - 48, (pr0 & 0x0FFFFFFFu) | 0x8C000000u);
+    w32(ram, sp0 - 48, pr0);                          /* the generated body stores pr raw */
 
     R(14) = R(4);
     R(0) = 0x0438;
@@ -182,6 +182,7 @@ finish:
     R(10) = saved[4]; R(9) = saved[5]; R(8) = saved[6];
     R(15) = sp0;
     R(VF3_REG_PR) = pr0;
+    SET_T(1);                                 /* the exit leaves T set on every path */
     s->pc = pr0;
     return 1;
 }

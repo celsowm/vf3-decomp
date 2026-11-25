@@ -6730,6 +6730,7 @@ add_library(vf3nativeview STATIC
     src/native/seven_pass.c
     src/native/pose_orchestration.c
     src/native/pose_turns.c
+    src/native/ring_probe.c
     src/native/point_wrap.c
     src/native/pose_post.c
     src/native/capsule_chain.c
@@ -6943,6 +6944,9 @@ target_include_directories(vf3nativeposeorch PRIVATE src/fight src/native)
 add_executable(vf3nativeposeturns tests/pose_turns_native_replay.c)
 target_link_libraries(vf3nativeposeturns PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativeposeturns PRIVATE src/fight src/native)
+add_executable(vf3nativeringprobe tests/ring_probe_native_replay.c)
+target_link_libraries(vf3nativeringprobe PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3nativeringprobe PRIVATE src/fight src/native)
 add_executable(vf3nativepointwrap tests/point_wrap_native_replay.c)
 target_link_libraries(vf3nativepointwrap PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativepointwrap PRIVATE src/fight src/native)
