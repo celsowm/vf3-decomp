@@ -142,6 +142,7 @@
     "src/native/record_state_walk.c",
     "src/native/render_callback_stub.c",
     "src/native/ring_probe.c",
+    "src/native/rot_pair.c",
     "src/native/rotation_xmtrx.c",
     "src/native/scale_step.c",
     "src/native/scaled_vec_add.c",
@@ -163,6 +164,7 @@
     "src/native/state_checker.c",
     "src/native/state_flag.c",
     "src/native/state_ladder.c",
+    "src/native/state_rotate.c",
     "src/native/status_flags.c",
     "src/native/strip_light.c",
     "src/native/strip_vertex_lit.c",
@@ -932,6 +934,7 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/ghidra_body_export.md",
         "docs/re/native_poly_header_sq.md",
         "docs/re/native_quad_strip.md",
         "docs/re/oracle_recomp.md"
@@ -3400,6 +3403,7 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/ghidra_body_export.md",
         "docs/re/mt_fields.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
@@ -7217,18 +7221,28 @@
       "plan_work": "Compare angle, vector normalization, zero-length and FP state under both recorded FPSCR modes.",
       "native_symbol": "vf3_native_state_rotate",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/state_rotate.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
-        "capture_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
+        "capture_tested": true,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "state_rotate_native_replay.c"
+      ],
+      "differential_target": "vf3nativestaterotate",
+      "mutation_files": [
+        {
+          "file": "state_rotate_native_mutations.json",
+          "matched": 11,
+          "total": 11
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [
         {
@@ -7245,10 +7259,10 @@
         "docs/re/coverage_100_gap_translation.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_state_rotate.md",
         "docs/re/state_rotate.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_state_rotate in vf3nativeview/vf3nativegame.",
         "No runtime call site; integration unverified."
       ]
     },
@@ -10768,6 +10782,7 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/ghidra_body_export.md",
         "docs/re/native_atan_turn.md"
       ],
       "limitations": [
@@ -12078,6 +12093,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/exec_census.md",
+        "docs/re/ghidra_body_export.md",
         "docs/re/matrix_clip_dispatch.md",
         "docs/re/native_clip_edge.md",
         "docs/re/native_clip_near_triangle.md",
@@ -12263,6 +12279,7 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/ghidra_body_export.md",
         "docs/re/native_poly_header_sq.md",
         "docs/re/oracle_recomp.md"
       ],
@@ -12337,6 +12354,7 @@
         }
       ],
       "notes": [
+        "docs/re/ghidra_body_export.md",
         "docs/re/native_strip_vertex_lit.md",
         "docs/re/native_vertex_light.md",
         "docs/re/native_vertex_lit.md",
@@ -12792,6 +12810,7 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/ghidra_body_export.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
@@ -16449,9 +16468,10 @@
         "contract_reviewed": true
       },
       "tests": [
+        "rot_pair_native_replay.c",
         "sin_cos_native_replay.c"
       ],
-      "differential_target": "vf3nativesincos",
+      "differential_target": "vf3nativerotpair",
       "mutation_files": [
         {
           "file": "sin_cos_native_mutations.json",
@@ -16468,6 +16488,10 @@
       "oracle_tests": [],
       "runtime_call_sites": [
         {
+          "file": "src/native/rot_pair.c",
+          "calls": 1
+        },
+        {
           "file": "src/native/sprite_quad.c",
           "calls": 1
         }
@@ -16477,6 +16501,7 @@
         "docs/re/coverage_roadmap.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_m2_reachability_inventory.md",
+        "docs/re/native_rot_pair.md",
         "docs/re/native_sin_cos.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md",
@@ -16530,9 +16555,10 @@
         "contract_reviewed": true
       },
       "tests": [
+        "rot_pair_native_replay.c",
         "sin_cos_native_replay.c"
       ],
-      "differential_target": "vf3nativesincos",
+      "differential_target": "vf3nativerotpair",
       "mutation_files": [
         {
           "file": "sin_cos_native_mutations.json",
@@ -16549,6 +16575,10 @@
       "oracle_tests": [],
       "runtime_call_sites": [
         {
+          "file": "src/native/rot_pair.c",
+          "calls": 1
+        },
+        {
           "file": "src/native/sprite_quad.c",
           "calls": 1
         }
@@ -16557,6 +16587,7 @@
         "docs/re/af734_probe.md",
         "docs/re/coverage_roadmap.md",
         "docs/re/native_m2_reachability_inventory.md",
+        "docs/re/native_rot_pair.md",
         "docs/re/native_sin_cos.md",
         "docs/re/oracle_recomp.md",
         "docs/re/sh4_resolve.md",

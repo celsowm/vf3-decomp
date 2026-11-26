@@ -1,0 +1,119 @@
+[
+ {
+  "name": "x_prime_uses_b_not_sin",
+  "subs": [
+   [
+    "F(7) = fmac(a, F(0), F(15), F(7));",
+    "F(7) = fmac(a, F(0), F(6), F(7));"
+   ]
+  ]
+ },
+ {
+  "name": "x_prime_sign_flipped",
+  "subs": [
+   [
+    "F(7) = fmac(a, F(0), F(15), F(7));",
+    "F(7) = fmac(a, F(0), -F(15), F(7));"
+   ]
+  ]
+ },
+ {
+  "name": "y_prime_plus_not_minus",
+  "subs": [
+   [
+    "F(4) = fop(a, F(4), F(15), '-');",
+    "F(4) = fop(a, F(4), F(15), '+');"
+   ]
+  ]
+ },
+ {
+  "name": "cos_from_sin_lookup",
+  "subs": [
+   [
+    "F(7) = F(0);",
+    "F(7) = F(15);"
+   ]
+  ]
+ },
+ {
+  "name": "sin_stored_as_cos",
+  "subs": [
+   [
+    "F(4) = F(0);",
+    "F(4) = F(15);"
+   ]
+  ]
+ },
+ {
+  "name": "a_store_to_b_address",
+  "subs": [
+   [
+    "wrf(a, R(3), F(5));",
+    "wrf(a, R(2) + 4u, F(5));"
+   ]
+  ]
+ },
+ {
+  "name": "b_store_to_a_address",
+  "subs": [
+   [
+    "wrf(a, R(3), F(4));",
+    "wrf(a, R(2), F(4));"
+   ]
+  ]
+ },
+ {
+  "name": "angle_not_sign_extended",
+  "subs": [
+   [
+    "R(4) = (uint32_t)(int32_t)(int16_t)R(4);",
+    "R(4) = R(4) & 0xFFFFu;"
+   ]
+  ]
+ },
+ {
+  "name": "angle_frame_word_dropped",
+  "subs": [
+   [
+    "vf3_aim_set_u32(a, R(15) + 12u, R(4));",
+    ""
+   ]
+  ]
+ },
+ {
+  "name": "r16_not_restored",
+  "subs": [
+   [
+    "R(16) = vf3_aim_u32(a, R(15));",
+    "R(16) = 0;"
+   ]
+  ]
+ },
+ {
+  "name": "fr15_not_restored",
+  "subs": [
+   [
+    "F(15) = rdf(a, R(15));",
+    "F(15) = F(15);"
+   ]
+  ]
+ },
+ {
+  "name": "fr15_not_saved",
+  "subs": [
+   [
+    "vf3_aim_set_u32(a, R(15), vf3_aim_ubits(F(15)));",
+    ""
+   ]
+  ]
+ },
+ {
+  "name": "fused_mac_split",
+  "subs": [
+   [
+    "F(7) = fmac(a, F(0), F(15), F(7));",
+    "F(7) = fop(a, fop(a, F(0), F(15), '*'), F(7), '+');"
+   ]
+  ]
+ }
+]
