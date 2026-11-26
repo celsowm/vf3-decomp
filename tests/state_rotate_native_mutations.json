@@ -1,0 +1,101 @@
+[
+ {
+  "name": "tail_store_fr15_sign",
+  "subs": [
+   [
+    "F(15) = fop(a, F(15), F(3), '+');",
+    "F(15) = fop(a, F(15), F(3), '-');"
+   ]
+  ]
+ },
+ {
+  "name": "angle_not_sign_extended",
+  "subs": [
+   [
+    "R(0) = sext16(u16(a, R(14) + 30u));",
+    "R(0) = u16(a, R(14) + 30u);"
+   ]
+  ]
+ },
+ {
+  "name": "t_compare_reversed",
+  "subs": [
+   [
+    "const int t = F(7) > F(3);",
+    "const int t = F(3) > F(7);"
+   ]
+  ]
+ },
+ {
+  "name": "half_constant_is_minus_one",
+  "subs": [
+   [
+    "R(0) = 0x0C06DFE4u;",
+    "R(0) = 0x0C06DFDCu;"
+   ]
+  ]
+ },
+ {
+  "name": "angle_offset_wrong_field",
+  "subs": [
+   [
+    "R(0) = sext16(u16(a, R(14) + 30u));",
+    "R(0) = sext16(u16(a, R(14) + 28u));"
+   ]
+  ]
+ },
+ {
+  "name": "second_block_offset_0x78",
+  "subs": [
+   [
+    "R(0) = 0x78u;",
+    "R(0) = 0x7Cu;"
+   ]
+  ]
+ },
+ {
+  "name": "r16_saved_wrong",
+  "subs": [
+   [
+    "w32(a, R(15), R(16));",
+    "w32(a, R(15), R(14));"
+   ]
+  ]
+ },
+ {
+  "name": "fused_mac_becomes_split",
+  "subs": [
+   [
+    "F(7) = fmac(a, F(0), F(1), F(7));",
+    "F(7) = fop(a, fop(a, F(0), F(1), '*'), F(7), '+');"
+   ]
+  ]
+ },
+ {
+  "name": "tail_frame_shift_epilogue",
+  "subs": [
+   [
+    "R(15) += 8u;                                     /* sp-16 */",
+    "R(15) += 12u;                                    /* sp-16 */"
+   ]
+  ]
+ },
+ {
+  "name": "nontaken_store_order_swapped",
+  "subs": [
+   [
+    "        R(0) += 4u; st(a, 5, R(14) + R(0));\n        R(0) += 4u; st(a, 8, R(14) + R(0));",
+    "        R(0) += 4u; st(a, 8, R(14) + R(0));\n        R(0) += 4u; st(a, 5, R(14) + R(0));"
+   ]
+  ]
+ },
+ {
+  "name": "sr_t_not_written",
+  "subs": [
+   [
+    "a->sr = (a->sr & ~1u) | (t ? 1u : 0u);",
+    "a->sr = a->sr;"
+   ]
+  ]
+ }
+]
