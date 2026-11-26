@@ -20,6 +20,7 @@ tools/katana_raw/
 # Build output
 build/
 build_tmu/
+build_sdl/
 
 # The reference emulator's own log (gigabytes for a clean boot)
 /flycast.log
