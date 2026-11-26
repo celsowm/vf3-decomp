@@ -1634,7 +1634,8 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_text_cursor.md",
-        "docs/re/oracle_recomp.md"
+        "docs/re/oracle_recomp.md",
+        "docs/re/plan_readable_and_sdl.md"
       ],
       "limitations": [
         "No native definition for vf3_native_glyph_quad in vf3nativeview/vf3nativegame.",
@@ -4076,7 +4077,8 @@
         "docs/re/native_pose_blend.md",
         "docs/re/native_pose_blend_full.md",
         "docs/re/native_strip_light.md",
-        "docs/re/oracle_recomp.md"
+        "docs/re/oracle_recomp.md",
+        "docs/re/plan_readable_and_sdl.md"
       ],
       "limitations": [
         "No captured oracle leg for this entry.",
@@ -12156,7 +12158,8 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
-        "docs/re/plan_native_slice.md"
+        "docs/re/plan_native_slice.md",
+        "docs/re/plan_readable_and_sdl.md"
       ],
       "limitations": [
         "No native definition for vf3_native_submit_object in vf3nativeview/vf3nativegame.",
@@ -12814,7 +12817,8 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
-        "docs/re/plan_native_slice.md"
+        "docs/re/plan_native_slice.md",
+        "docs/re/plan_readable_and_sdl.md"
       ],
       "limitations": [
         "No native definition for vf3_native_poly_clip_walk in vf3nativeview/vf3nativegame.",
@@ -16119,7 +16123,8 @@
         "docs/re/native_decomp_port.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
-        "docs/re/plan_native_slice.md"
+        "docs/re/plan_native_slice.md",
+        "docs/re/plan_readable_and_sdl.md"
       ],
       "limitations": [
         "No native definition for vf3_native_display_list in vf3nativeview/vf3nativegame.",
@@ -16154,7 +16159,8 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
-        "docs/re/plan_native_slice.md"
+        "docs/re/plan_native_slice.md",
+        "docs/re/plan_readable_and_sdl.md"
       ],
       "limitations": [
         "No native definition for vf3_native_tri_strip in vf3nativeview/vf3nativegame.",
