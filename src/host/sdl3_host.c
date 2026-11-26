@@ -375,11 +375,49 @@ static void publish_pad(unsigned frame)
     vf3_frame_events_set_pad(pad);
 }
 
+/* VF3_FRAME_FP=<file>: at every frame boundary, append the CRC32 of each
+ * 4 KiB block of the 16 MiB RAM (4096 words per frame, little endian).  The
+ * lockstep tool (tools/lockstep_diff.py) compares this stream with the same
+ * fingerprint taken from the reference emulator and names the first frame and
+ * the blocks where the two RAMs part. */
+#define FP_BLOCK 4096u
+#define FP_BLOCKS (VF3_NATIVE_RAM_LEN / FP_BLOCK)
+
+static uint32_t fp_crc_table[256];
+static FILE *g_fp_file;
+
+static void fp_init(const char *path)
+{
+    for (uint32_t n = 0; n < 256; ++n) {
+        uint32_t c = n;
+        for (int k = 0; k < 8; ++k) c = (c & 1u) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+        fp_crc_table[n] = c;
+    }
+    g_fp_file = fopen(path, "wb");
+    if (!g_fp_file) fprintf(stderr, "vf3sdl: cannot write %s\n", path);
+}
+
+static void fp_frame(unsigned frame)
+{
+    if (!g_fp_file || !g_ram) return;
+    uint32_t crcs[FP_BLOCKS];
+    for (uint32_t b = 0; b < FP_BLOCKS; ++b) {
+        uint32_t c = 0xFFFFFFFFu;
+        const uint8_t *p = g_ram + (size_t)b * FP_BLOCK;
+        for (uint32_t i = 0; i < FP_BLOCK; ++i) c = fp_crc_table[(c ^ p[i]) & 0xFFu] ^ (c >> 8);
+        crcs[b] = ~c;
+    }
+    (void)frame;
+    fwrite(crcs, sizeof crcs[0], FP_BLOCKS, g_fp_file);
+    fflush(g_fp_file);
+}
+
 static void frame_boundary(void)
 {
     const unsigned vblanks = g_vblanks;
     /* the sound chip's own frame: one field of 44.1 kHz stereo */
     audio_field();
+    fp_frame(vblanks);
             /* The blocks the TA received this frame, decoded with our own
              * TA decoder and drawn with our own rasteriser.
              *
@@ -584,6 +622,7 @@ int main(int argc, char **argv)
     }
     g_ram = ram;
     g_gbr = gbr;
+    if (getenv("VF3_FRAME_FP")) fp_init(getenv("VF3_FRAME_FP"));
 
     /* The GD-ROM model: the loader polls it through the BIOS, so a tick that
      * touches the drive needs one attached.  The native bundle supplies the

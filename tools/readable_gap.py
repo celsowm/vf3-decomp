@@ -135,7 +135,11 @@ def main() -> int:
     rows.sort(key=lambda r: r[0])
 
     print(f"generated PCs: {len(per_pc)}   readable ports: {len(readable)}")
-    print(f"call targets: {len(targets)}")
+    tset = set(targets)
+    n_read = sum(1 for t in tset if t in readable)
+    n_gen = sum(1 for t in tset if t not in readable and t in per_pc)
+    print(f"call targets: {len(tset)} = {n_read} readable + {n_gen} generated-only"
+          f" + {len(tset) - n_read - n_gen} in no generated module")
     gap = [r for r in rows if r[0] in set(targets)]
     print(f"call-target PCs still generated: {len(gap)}\n")
     print(f"{'entry':>10}  {'module':<42}  label#")

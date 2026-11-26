@@ -4,7 +4,7 @@ Baseline: `extract/analysis/funcs_1ST_READ.unsc.bin.csv` (2398 functions, 434656
 
 | bucket | functions | % | body bytes | % |
 |---|---|---|---|---|
-| ported (src/) | 2398 (+474 off-baseline leaves) | 100.0% | 440020 | 101.2% |
+| ported (src/) | 2398 (+597 off-baseline leaves) | 100.0% | 448136 | 103.1% |
 | SDK-attributed (masked byte match) | 0 | 0.0% | 0 | 0.0% |
 | SDK-attributed (reloc-aware, L2 verified) | 0 | 0.0% | 0 | 0.0% |
 | SDK-attributed (Katana 0.40 adjacent, GDFS/mpdrv/pdmain) | 0 | 0.0% | 0 | 0.0% |
@@ -13,10 +13,12 @@ Baseline: `extract/analysis/funcs_1ST_READ.unsc.bin.csv` (2398 functions, 434656
 | SDK-attributed (union corpus: release-8 SH-4 ELFs/libs) | 0 | 0.0% | 0 | 0.0% |
 | SDK-fragment (union corpus partial) | 0 | 0.0% | 0 | 0.0% |
 | trace-executed (execution-ID, NOT ported/matched) | 0 | 0.0% | 0 | 0.0% |
-| **rigorous accounted (ported+SDK)** | 2398 | 100.0% | 440020 | 101.2% |
-| **total incl. trace** | 2398 | 100.0% | 440020 | 101.2% |
+| **rigorous accounted (ported+SDK)** | 2398 | 100.0% | 448136 | 103.1% |
+| **total incl. trace** | 2398 | 100.0% | 448136 | 103.1% |
 
-Verified C address union: **437810 bytes** (100.7% of the frozen body denominator). Legacy port sums contain 2210 overlapping bytes.
+Ported address union over baseline bodies (ledger 'ported*'): **434656 bytes** (100.0% of the frozen body denominator). Off-baseline rows add 10450 bytes on top (445106 in all). Legacy port sums contain 3030 overlapping bytes.
+
+Readable (hand-written C) ports are a different claim: see `tools/readable_gap.py` (registry src/fight/readable.c) - the ledger above counts generated adapters as ported too.
 
 SDK attribution by library (fn count):
 
