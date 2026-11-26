@@ -1,5 +1,8 @@
 # Plan: the SDL3 native port (2026-10-26)
 
+> Superseded for the next steps by [`plan_readable_and_sdl.md`](plan_readable_and_sdl.md)
+> (2026-11-26), which sets the 1:1 exit criteria for the port and the readable track.
+
 Decision taken 2026-10-26, after the oracle recovery:
 
 * **Rendering**: we write our own PVR2 model (TA decoder + rasterizer).  The

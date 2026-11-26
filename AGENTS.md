@@ -109,11 +109,14 @@ Byte-matching is NOT the goal; readable C mirror of behavior is.
 - POL: header + section table + float-vertex blocks (tools/pol_scan.py)
 
 ## Current frontier
-- Coverage: **100%** - the union of the ported body ranges now covers every
-  baseline body (436,928 B against the 434,656 B denominator; the excess is
-  the 151 off-baseline leaves the ledger also credits).  All 2,398 baseline
-  entries have a ledger row; `tools/final_status.py` prints the union and
-  `tools/decomp_stats.py` the same figure plus the SDK-attributed regions.
+- Coverage (re-measured 2026-11-25, `tools/decomp_stats.py`): every one of the
+  2,398 baseline bodies carries a ledger row with a `ported*` status, so the
+  union over baseline bodies is 434,656 B = 100.0%.  That is **translation
+  coverage**: most of those rows are generated adapters, not readable C.  The
+  readable count is the separate number: 224 entries in src/fight/readable.c,
+  208 of the 698 call targets (`tools/readable_gap.py`).  Off-baseline rows add
+  10,450 B on top (estimated for the 123 readable ports; tools/readable_reach.py, 98.7% exact on the baseline).  The earlier 436,928 B and 440,020 B
+  figures are superseded; 440,020 double-counts overlaps.
   The last 6.4% (237 entries / 29,964 B) came from the ROM itself: the
   image was missing from the workspace, the disc has it, and the repo's own
   translator walked the CFG of every still-unported body from the identity
@@ -473,10 +476,9 @@ Byte-matching is NOT the goal; readable C mirror of behavior is.
   (`funcs_1ST_READ.unsc.bin.csv`), the census and the coverage snapshots.
   Unpacked, the offline suite goes from **37 pass / 62 fail** to **74 pass /
   26 fail**, and the coverage tools run again
-  (`tools/decomp_stats.py`: the verified C address union is **405,744 B
-  (93.35%)**, so the 94% bar at 408,576 B is still 2,832 B away; its
-  "rigorous" figure of 409,082 B adds the SDK-attributed regions, which are
-  not ports).  What the bundle does **not** carry: `extract/exe` (the ROM
+  (`tools/decomp_stats.py`, 2026-11-25 rerun: see the Coverage bullet above
+  for the figures; the 405,744 B / 93.35% figure this line used to quote is
+  superseded).  What the bundle does **not** carry: `extract/exe` (the ROM
   images), `extract/gamedata` (the ISO files), `extract/ghidra_proj`,
   `tools/emu` (the patched oracle), `refs/dream-recomp`, the disc tracks
   (`rom/vf3.gdi` is still only the 175-byte descriptor), the Ghidra and SDK

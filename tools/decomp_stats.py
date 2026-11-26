@@ -108,7 +108,6 @@ def trace_executed():
 
 def claimed_set():
     """entry -> (source, label) for attributed/ported functions."""
-    claim = {}
     lm = AN / "libmask_matches.csv"
     if lm.exists():
         regions = []
@@ -200,6 +199,13 @@ def main() -> int:
     # from being counted twice. Keep legacy summed metrics for comparisons.
     ranges=body_ranges(funcs)
     spans = [span for fn in funcs if fn['entry'] in ported for span in ranges[fn['entry']]]
+    base_merged = []
+    for start, end in sorted(spans):
+        if base_merged and start <= base_merged[-1][1]:
+            base_merged[-1][1] = max(base_merged[-1][1], end)
+        else:
+            base_merged.append([start, end])
+    baseline_union_b = sum(end-start for start,end in base_merged)
     spans += [(r["entry"], r["entry"] + r["size"]) for r in extra_rows]
     merged = []
     for start, end in sorted(spans):
@@ -295,9 +301,14 @@ def main() -> int:
         f"| **rigorous accounted (ported+SDK)** | {att_n} | {pct(att_n/tot_f)} | {att_b} | {pct(att_b/tot_b)} |",
         f"| **total incl. trace** | {grand_n} | {pct(grand_n/tot_f)} | {grand_b} | {pct(grand_b/tot_b)} |",
         "",
-        f"Verified C address union: **{ported_unique_b} bytes** "
-        f"({pct(ported_unique_b/tot_b)} of the frozen body denominator). "
+        f"Ported address union over baseline bodies (ledger 'ported*'): **{baseline_union_b} bytes** "
+        f"({pct(baseline_union_b/tot_b)} of the frozen body denominator). "
+        f"Off-baseline rows add {ported_unique_b-baseline_union_b} bytes on top ({ported_unique_b} in all). "
         f"Legacy port sums contain {ported_b-ported_unique_b} overlapping bytes.",
+        "",
+        "Readable (hand-written C) ports are a different claim: see "
+        "`tools/readable_gap.py` (registry src/fight/readable.c) - the ledger "
+        "above counts generated adapters as ported too.",
         "",
         "SDK attribution by library (fn count):",
     ]
@@ -312,6 +323,7 @@ def main() -> int:
         "funcs_total": tot_f, "bytes_total": tot_b,
         "ported_fns": ported_n, "ported_bytes": ported_b,
         "ported_unique_bytes": ported_unique_b,
+        "baseline_union_bytes": baseline_union_b,
         "ported_spans": merged,
         "lib_fns": lib_n, "lib_bytes": lib_b,
         "reloc_fns": reloc_n, "reloc_bytes": reloc_b,
@@ -323,10 +335,15 @@ def main() -> int:
         "trace_fns": trace_n, "trace_bytes": trace_b,
         "grand_fns": grand_n, "grand_bytes": grand_b,
     }, indent=1))
-    print(f"coverage: rigorous {att_n}/{tot_f} fns ({pct(att_n/tot_f)}), "
-          f"{att_b}/{tot_b} bytes ({pct(att_b/tot_b)}); "
-          f"incl-trace {grand_n}/{tot_f} ({pct(grand_n/tot_f)}), "
-          f"{grand_b}/{tot_b} ({pct(grand_b/tot_b)})")
+    # Headline = the deduplicated address union of ported bodies over the
+    # baseline body bytes. The legacy summed figures (att_b / grand_b) count
+    # nested bodies twice and are kept only in coverage.json for comparison.
+    print(f"coverage: ported union over baseline {baseline_union_b}/{tot_b} bytes "
+          f"({pct(baseline_union_b/tot_b)}), +{ported_unique_b-baseline_union_b} off-baseline; "
+          f"{len(ported)}/{tot_f} baseline fns "
+          f"(ledger status 'ported*'; includes generated adapters)")
+    print(f"legacy summed (overlaps, do not quote): {ported_b} bytes "
+          f"({pct(ported_b/tot_b)}); SDK-attributed fns: {att_n - ported_n}")
     return 0
 
 

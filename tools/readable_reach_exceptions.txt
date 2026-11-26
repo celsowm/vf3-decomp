@@ -1,0 +1,33 @@
+# baseline entries whose frozen body the walk rule does not reproduce (stub tables running into
+# literal pools, jump-table bodies, shared blocks the Ghidra export gave to one owner).
+# body() returns the frozen body for these.
+0x0c024af2
+0x0c03e790
+0x0c03e79e
+0x0c047690
+0x0c04776a
+0x0c047914
+0x0c0479a0
+0x0c047a5a
+0x0c0483f4
+0x0c048480
+0x0c04853a
+0x0c0486de
+0x0c04870e
+0x0c049142
+0x0c049a78
+0x0c0558f8
+0x0c056340
+0x0c056352
+0x0c058780
+0x0c058784
+0x0c058788
+0x0c05878c
+0x0c058790
+0x0c058794
+0x0c058d88
+0x0c0673a8
+0x0c0734fe
+0x0c0782ea
+0x0c0993e8
+0x0c0abeb8
