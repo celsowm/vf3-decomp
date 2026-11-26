@@ -1,18 +1,17 @@
 # M1 remaining work queue (2026-11-26)
 
 Regenerated from `docs/native_ledger.json` (`python tools/native_ledger.py`):
-the ledger has 226 rows / 224 unique addresses; **211 are mapped** (native
-definition + differential + mutation gate + contract review) and **15 are still
-unmapped** (14 unique addresses plus the `cos_u16`/`sin_u16` pair, which are
-mapped).  Every one of the 15 has a hand-written readable port in
+the ledger has 226 rows / 224 unique addresses; **212 are mapped** (native
+definition + differential + mutation gate + contract review) and **14 are still
+unmapped** (13 unique addresses plus the `cos_u16`/`sin_u16` pair, which are
+mapped).  Every one of the 14 has a hand-written readable port in
 `src/fight/readable.c`, so the readable source is the specification and the
 retained generated body (run through `vf3_matrix_family`) is the differential
-authority - the same two references the `rot_pair` / `state_rotate` native
-ports used (both landed 2026-11-26).
+authority - the same two references the `rot_pair` / `state_rotate` /
+`state_resolve` native ports used (all landed 2026-11-26).
 
 | Entry | Address | Group | Readable spec | Work |
 |---|---|---|---|---|
-| `state_resolve` | `0x0c08e68c` | C | `src/fight/state_resolve.c` | Resolve the two fighters' records into the output struct.  The native port can call the now-native `vf3_native_rot_pair` for its 0x8C09553C correction.  Readable is oracle-proven (192/192, 256/256). |
 | `bone_pose` | `0x0c091438` | C | `src/fight/bone_pose.c` | Connect transforms and blending; verify matrix stack, register and memory effects. |
 | `joint_chain` | `0x0c091c20` | C | `src/fight/joint_chain.c` | Cover hierarchy depth, parent transforms and termination (smallest of the group). |
 | `anim_channels` | `0x0c09d670` | C | `src/fight/anim_channels.c` | Map channel formats, counts, interpolation and output; cover bounds and empty channels. |
@@ -35,9 +34,10 @@ ports used (both landed 2026-11-26).
   `tests/rot_pair_native_replay.c` and `tests/state_rotate_native_replay.c` do.
   The mutation list is built with `tools/mutation_list.py` from a spec whose
   `old` text must occur exactly once in the native source.
-- `state_resolve` is the best next target: it is oracle-proven on the readable
-  side and its correction helper (`0x8C09553C`) is now a native leaf
-  (`vf3_native_rot_pair`), so the native port composes two proved pieces.
+- `state_resolve` landed 2026-11-26 (oracle-proven readable + the native
+  `rot_pair` correction; 20 differential cases, 13/13 mutations).  The next
+  targets are the remaining Group C transforms (`bone_pose`, `joint_chain`,
+  `anim_channels`, `fighter_refresh`) and the Group D render walkers.
 - Group D's `byte_sink`, `id_bytes_submit`, `text_cursor`, `frame_call`,
   `timecode_digits` and the vertex/strip leaves are done; the four big render
   walkers (`display_list`, `poly_clip_walk`, `submit_object`, `tri_strip`) and

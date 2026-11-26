@@ -1,0 +1,119 @@
+[
+ {
+  "name": "load_vector_no_negate_third",
+  "subs": [
+   [
+    "F(13) = vf3_aim_fbits(vf3_aim_ubits(F(13)) ^ SIGN);",
+    "F(13) = vf3_aim_fbits(vf3_aim_ubits(F(13)) ^ 0u);"
+   ]
+  ]
+ },
+ {
+  "name": "second_record_default_is_16",
+  "subs": [
+   [
+    "R(13) = u32(a, R(5) + 20u);",
+    "R(13) = u32(a, R(5) + 16u);"
+   ]
+  ]
+ },
+ {
+  "name": "out_word52_becomes_56",
+  "subs": [
+   [
+    "w32(a, R(14) + 52u, R(12));",
+    "w32(a, R(14) + 56u, R(12));"
+   ]
+  ]
+ },
+ {
+  "name": "correction_04_not_negated",
+  "subs": [
+   [
+    "F(3) = vf3_aim_fbits(vf3_aim_ubits(F(3)) ^ SIGN);",
+    "F(3) = vf3_aim_fbits(vf3_aim_ubits(F(3)) ^ 0u);"
+   ]
+  ]
+ },
+ {
+  "name": "helper_arg_not_negated",
+  "subs": [
+   [
+    "R(4) = 0u - R(4);",
+    "R(4) = R(4);"
+   ]
+  ]
+ },
+ {
+  "name": "counts_not_differed",
+  "subs": [
+   [
+    "R(7) ^= R(11);",
+    "R(7) ^= 0u;"
+   ]
+  ]
+ },
+ {
+  "name": "both_word_and_zero",
+  "subs": [
+   [
+    "R(9) &= R(12);",
+    "R(9) &= 0u;"
+   ]
+  ]
+ },
+ {
+  "name": "first_low_mask_is_high",
+  "subs": [
+   [
+    "u32(a, POOL_MASK_LO),",
+    "u32(a, POOL_MASK_HI),"
+   ]
+  ]
+ },
+ {
+  "name": "flag0_mask_zero",
+  "subs": [
+   [
+    "R(6) &= R(3);",
+    "R(6) &= 0u;"
+   ]
+  ]
+ },
+ {
+  "name": "fr12_starts_one",
+  "subs": [
+   [
+    "F(12) = 0.0f;",
+    "F(12) = 1.0f;"
+   ]
+  ]
+ },
+ {
+  "name": "bit2_reg_zero",
+  "subs": [
+   [
+    "R(bit2_reg) = 4u;",
+    "R(bit2_reg) = 0u;"
+   ]
+  ]
+ },
+ {
+  "name": "record_eq_branch_inverted",
+  "subs": [
+   [
+    "SET_T(R(4) == R(13));",
+    "SET_T(R(4) != R(13));"
+   ]
+  ]
+ },
+ {
+  "name": "second_vector_reads_first_record",
+  "subs": [
+   [
+    "load_vector(a, R(13), off);",
+    "load_vector(a, R(4), off);"
+   ]
+  ]
+ }
+]

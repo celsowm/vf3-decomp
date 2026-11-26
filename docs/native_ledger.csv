@@ -95,7 +95,7 @@ address,name,native_symbol,mapped,differential,mutation,capture,runtime_call,con
 0x0c06bea4,state_advance,vf3_native_state_advance,1,1,1,0,0,1,state_advance_native_replay.c,state_advance_mutations.json state_advance_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c078044,record_kind,vf3_native_record_kind,1,1,1,1,0,1,record_kind_native_replay.c,record_kind_mutations.json record_kind_native_mutations.json,No runtime call site; integration unverified.
 0x0c08b89c,state_ladder,vf3_native_state_ladder,1,1,1,0,0,1,state_ladder_native_replay.c,state_ladder_mutations.json state_ladder_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
-0x0c08e68c,state_resolve,vf3_native_state_resolve,0,0,0,0,0,0,,,No native definition for vf3_native_state_resolve in vf3nativeview/vf3nativegame. | No runtime call site; integration unverified.
+0x0c08e68c,state_resolve,vf3_native_state_resolve,1,1,1,1,0,1,state_resolve_native_replay.c,state_resolve_native_mutations.json,No runtime call site; integration unverified.
 0x0c06dec6,state_rotate,vf3_native_state_rotate,1,1,1,1,0,1,state_rotate_native_replay.c,state_rotate_native_mutations.json,No runtime call site; integration unverified.
 0x0c038570,queue_reset,vf3_native_queue_reset,1,1,1,1,0,1,queue_ops_native_replay.c,queue_ops_native_mutations.json,No runtime call site; integration unverified.
 0x0c038590,queue_push,vf3_native_queue_push,1,1,1,1,0,1,queue_ops_native_replay.c,queue_ops_native_mutations.json,No runtime call site; integration unverified.
