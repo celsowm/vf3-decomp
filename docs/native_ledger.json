@@ -164,6 +164,7 @@
     "src/native/state_checker.c",
     "src/native/state_flag.c",
     "src/native/state_ladder.c",
+    "src/native/state_resolve.c",
     "src/native/state_rotate.c",
     "src/native/status_flags.c",
     "src/native/strip_light.c",
@@ -252,7 +253,6 @@
         "docs/re/boot_asic_order.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_progress.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_task_sched.md",
         "docs/re/oracle_recomp.md",
         "docs/re/p1_reference_frames.md",
@@ -1900,7 +1900,6 @@
       "notes": [
         "docs/re/native_extent_list.md",
         "docs/re/native_format_int.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_pass_prep.md",
         "docs/re/native_quad_node.md",
         "docs/re/native_record_run.md",
@@ -3822,7 +3821,6 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_progress.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_slot_scan.md",
         "docs/re/oracle_recomp.md"
       ],
@@ -3981,7 +3979,6 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_progress.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_queue_flush.md",
         "docs/re/native_slot_pass.md",
         "docs/re/oracle_recomp.md"
@@ -4144,7 +4141,6 @@
         "docs/re/evidence_tools.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_progress.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_trampoline_3ecb0.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
@@ -4220,7 +4216,6 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_progress.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_scene_link.md",
         "docs/re/native_scene_slot.md",
         "docs/re/native_trampoline_a7662.md",
@@ -4597,7 +4592,6 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_strlen.md",
         "docs/re/oracle_recomp.md"
       ],
@@ -4940,7 +4934,6 @@
       "notes": [
         "docs/re/artifact_gap.md",
         "docs/re/native_completion_plan.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_record_state_walk.md",
         "docs/re/record_state_walk.md"
       ],
@@ -7181,18 +7174,28 @@
       "plan_work": "Cover both fighters, record combinations and output structure.",
       "native_symbol": "vf3_native_state_resolve",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/state_resolve.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
-        "capture_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
+        "capture_tested": true,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "state_resolve_native_replay.c"
+      ],
+      "differential_target": "vf3nativestateresolve",
+      "mutation_files": [
+        {
+          "file": "state_resolve_native_mutations.json",
+          "matched": 13,
+          "total": 13
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [
         {
@@ -7211,7 +7214,6 @@
         "docs/re/state_resolve.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_state_resolve in vf3nativeview/vf3nativegame.",
         "No runtime call site; integration unverified."
       ]
     },
@@ -8229,7 +8231,6 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_fdiv.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_mutation_audit.md",
         "docs/re/native_tenpp_fill.md",
         "docs/re/slot_claim.md",
@@ -9441,7 +9442,6 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_frame_call.md",
         "docs/re/native_m1_progress.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -9582,7 +9582,6 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_ring_probe.md"
       ],
       "limitations": [
@@ -9763,7 +9762,6 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_gd_exec_server_wrapper.md",
         "docs/re/native_m1_progress.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/p1_reference_frames.md",
         "docs/re/phase4_findings.md",
         "docs/re/reios_exec_server.md"
@@ -9971,7 +9969,6 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_ledger_m0.md",
         "docs/re/native_m1_progress.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_strip_light.md",
         "docs/re/native_vtable_trampoline.md",
         "docs/re/plan_native_slice.md",
@@ -10053,8 +10050,7 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_loader_check_dispatch.md",
-        "docs/re/native_m1_progress.md",
-        "docs/re/native_m1_remaining_queue.md"
+        "docs/re/native_m1_progress.md"
       ],
       "limitations": [
         "No captured oracle leg for this entry.",
@@ -10132,7 +10128,6 @@
         "docs/re/native_loader_check_dispatch.md",
         "docs/re/native_loader_dispatch_5238.md",
         "docs/re/native_m1_progress.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/reios_exec_server.md"
       ],
       "limitations": [
@@ -10406,7 +10401,6 @@
         "docs/re/boot_gd_ladder.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_progress.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_motion_state_exec.md"
       ],
       "limitations": [
@@ -10554,7 +10548,6 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_gd_status_wrapper.md",
         "docs/re/native_m1_progress.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/reios_exec_server.md"
       ],
       "limitations": [
@@ -12204,7 +12197,6 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_fight_tick_driver.md",
         "docs/re/native_m1_progress.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -16592,6 +16584,7 @@
       "notes": [
         "docs/re/af734_probe.md",
         "docs/re/coverage_roadmap.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_rot_pair.md",
         "docs/re/native_sin_cos.md",
