@@ -1,20 +1,20 @@
 # M1 remaining work queue (2026-11-26)
 
 Regenerated from `docs/native_ledger.json` (`python tools/native_ledger.py`):
-the ledger has 226 rows / 224 unique addresses; **213 are mapped** (native
-definition + differential + mutation gate + contract review) and **13 are still
-unmapped** (12 unique addresses plus the `cos_u16`/`sin_u16` pair, which are
-mapped).  Every one of the 13 has a hand-written readable port in
+the ledger has 226 rows / 224 unique addresses; **214 are mapped** (native
+definition + differential + mutation gate + contract review) and **12 are still
+unmapped** (11 unique addresses plus the `cos_u16`/`sin_u16` pair, which are
+mapped).  Every one of the 12 has a hand-written readable port in
 `src/fight/readable.c`, so the readable source is the specification and the
 retained generated body (run through `vf3_matrix_family`) is the differential
 authority - the same two references the `rot_pair` / `state_rotate` /
-`state_resolve` / `steer_flags` native ports used (all landed 2026-11-26/27).
+`state_resolve` / `steer_flags` / `anim_channels` native ports used (all landed
+2026-11-26/27).
 
 | Entry | Address | Group | Readable spec | Work |
 |---|---|---|---|---|
 | `bone_pose` | `0x0c091438` | C | `src/fight/bone_pose.c` | Connect transforms and blending; verify matrix stack, register and memory effects. |
 | `joint_chain` | `0x0c091c20` | C | `src/fight/joint_chain.c` | Cover hierarchy depth, parent transforms and termination (smallest of the group). |
-| `anim_channels` | `0x0c09d670` | C | `src/fight/anim_channels.c` | Map channel formats, counts, interpolation and output; cover bounds and empty channels. |
 | `fighter_refresh` | `0x0c0b1550` | C | `src/fight/fighter_refresh.c` | Verify ordered updates and interactions with fighter state. |
 | `wall_flags` | `0x0c0cab30` | C | `src/fight/wall_flags.c` | Cover boundary/inside/outside cases and transitions. |
 | `record_select` | `0x0c08b5ac` | B | `src/fight/record_select.c` | Body belongs to its caller in the generated carrier; the readable port is the spec - decide the differential fixture explicitly. |

@@ -13,6 +13,7 @@
     "src/native/aim_midpoints.c",
     "src/native/aim_step.c",
     "src/native/akira_parts.c",
+    "src/native/anim_channels.c",
     "src/native/atan_table.c",
     "src/native/atan_turn.c",
     "src/native/axis_angle_matrix.c",
@@ -3389,31 +3390,41 @@
       "plan_work": "Map channel formats, counts, interpolation and output; cover bounds and empty channels.",
       "native_symbol": "vf3_native_anim_channels",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/anim_channels.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "anim_channels_native_replay.c"
+      ],
+      "differential_target": "vf3nativeanimchannels",
+      "mutation_files": [
+        {
+          "file": "anim_channels_native_mutations.json",
+          "matched": 10,
+          "total": 10
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/ghidra_body_export.md",
         "docs/re/mt_fields.md",
+        "docs/re/native_anim_channels.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
         "docs/re/pose_post.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_anim_channels in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
       ]
@@ -3618,6 +3629,7 @@
         }
       ],
       "notes": [
+        "docs/re/native_steer_flags.md",
         "docs/re/native_terrain_flat.md",
         "docs/re/native_terrain_height.md",
         "docs/re/native_terrain_wrap.md",
@@ -4644,7 +4656,7 @@
         "differential_tested": true,
         "mutation_tested": true,
         "capture_tested": false,
-        "runtime_call_site": false,
+        "runtime_call_site": true,
         "contract_reviewed": true
       },
       "tests": [
@@ -4665,16 +4677,21 @@
         "status": "reported_only"
       },
       "oracle_tests": [],
-      "runtime_call_sites": [],
+      "runtime_call_sites": [
+        {
+          "file": "src/native/anim_channels.c",
+          "calls": 1
+        }
+      ],
       "notes": [
         "docs/re/ANALYSIS_STATE.md",
         "docs/re/mt_vm.md",
+        "docs/re/native_anim_channels.md",
         "docs/re/native_negate_run.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No captured oracle leg for this entry.",
-        "No runtime call site; integration unverified."
+        "No captured oracle leg for this entry."
       ],
       "mutation_result_verified": {
         "status": "pass",
@@ -11739,6 +11756,7 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_steer_flags.md",
         "docs/re/plan_native_slice.md"
       ],
       "limitations": [
@@ -13436,6 +13454,7 @@
       ],
       "notes": [
         "docs/re/native_atan_table.md",
+        "docs/re/native_steer_flags.md",
         "docs/re/oracle_recomp.md",
         "docs/re/polygon_hit.md"
       ],
@@ -13951,6 +13970,7 @@
       ],
       "notes": [
         "docs/re/native_ring_probe.md",
+        "docs/re/native_steer_flags.md",
         "docs/re/native_terrain_probe.md",
         "docs/re/oracle_recomp.md",
         "docs/re/phase4_findings.md"
@@ -14018,6 +14038,7 @@
       "notes": [
         "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_ring_probe.md",
+        "docs/re/native_steer_flags.md",
         "docs/re/native_terrain_height.md",
         "docs/re/native_terrain_probe.md",
         "docs/re/oracle_recomp.md"
