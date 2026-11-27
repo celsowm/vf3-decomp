@@ -146,18 +146,6 @@ static void setup(unsigned char *g, const struct scenario *sc)
     (void)V_OFF_6340; (void)V_OFF_6660; (void)V_BIT_8192; (void)V_MASK_HI; (void)V_MASK_LO;
 }
 
-/* Does the second record's correction run?  Mirrors the body's own gate
- * (correction_wanted): the count must carry 8192, and either the two counts
- * differ in that bit or their shared word must not carry the high mask. */
-static int second_correction(const struct scenario *c)
-{
-    const uint32_t r7 = c->a_count ^ c->b_count;
-    const uint32_t r8 = V_BIT_8192 & r7;
-    if ((c->b_count & V_BIT_8192) == 0u) return 0;
-    if (r8 != 0u) return 1;
-    return (r7 & V_MASK_HI) == 0u;
-}
-
 static int run(const struct scenario *c)
 {
     unsigned char *g = malloc(SIZE), *n = malloc(SIZE);
@@ -217,13 +205,7 @@ static int run(const struct scenario *c)
             bad++;
         }
     }
-    /* SR.T at exit is state_resolve's own only when the last thing it did was a
-     * compare; when the second record's correction ran, the exit T is the
-     * correction helper's leftover (the sin/cos leaves set SR.T from an internal
-     * compare over a leftover register - the leaves' contract, not this body's,
-     * exactly as the rot_pair test does not compare SR).  Compare it only when
-     * the second correction did not run. */
-    if (!second_correction(c) && (a.sr & 1u) != (s.v[17] & 1u)) {
+    if ((a.sr & 1u) != (s.v[17] & 1u)) {
         if (bad < 8) fprintf(stderr, "  %s: SR.T native %u guest %u\n", c->name, a.sr & 1u, s.v[17] & 1u);
         bad++;
     }

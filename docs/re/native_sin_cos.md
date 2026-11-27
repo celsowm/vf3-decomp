@@ -35,7 +35,10 @@ into the first half turn (`a' = 0x10000 - a` when `a > 0x8000`).  It
   * every other register and FR untouched against its entry value;
   * an **independent fixture model** that recomputes the result from the
     defining formula with the same toward-zero + fused-mac rounding.
-  The fixture seeds SR with T **clear**; the leaves do not touch it.
+  The fixture seeds SR with T **clear** and does not compare SR; the sine
+   leaves SR.T from `tst r6,r3` (the generated 0x0C03A736: r6 = the quadrant,
+   r3 = the pool pointer the caller left), which a caller that observes T after
+   the helper needs - see `native_state_resolve.md`.
 * **Mutation gate** — `tests/sin_cos_native_mutations.json`, **13/13
   caught** (`python tools/mutate.py --port src/native/sin_cos.c --exe
   build/vf3nativesincos.exe --mutations
