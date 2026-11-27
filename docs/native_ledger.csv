@@ -118,7 +118,7 @@ address,name,native_symbol,mapped,differential,mutation,capture,runtime_call,con
 0x0c09d452,midpoint_angles,vf3_native_midpoint_angles,1,1,1,1,0,1,midpoint_angles_native_replay.c,midpoint_angles_native_mutations.json,No runtime call site; integration unverified.
 0x0c09eaf2,pose_orchestration,vf3_native_pose_orchestration,1,1,1,1,0,1,pose_chain_native_replay.c pose_orchestration_native_replay.c,pose_orchestration_native_mutations.json,No runtime call site; integration unverified.
 0x0c055b28,clamp_cell,vf3_native_clamp_cell,1,1,1,0,0,1,clamp_cell_native_replay.c,clamp_cell_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
-0x0c08b5ac,record_select,vf3_native_record_select,0,0,0,0,0,0,,,No native definition for vf3_native_record_select in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
+0x0c08b5ac,record_select,vf3_native_record_select,1,1,1,0,0,1,record_select_native_replay.c,record_select_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c0c1208,frame_call,vf3_native_frame_call,1,1,1,0,0,1,frame_call_native_replay.c,frame_call_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c074702,vec_offset,vf3_native_vec_offset,1,1,1,0,0,1,vec_offset_native_replay.c,vec_offset_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c074854,vec_offset3,vf3_native_vec_offset3,1,1,1,0,0,1,vec_offset_native_replay.c,vec_offset_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.

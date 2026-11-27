@@ -1,0 +1,74 @@
+[
+ {
+  "name": "checker_return_1",
+  "subs": [
+   [
+    "if (a->sr & 1u) { R(0) = 1u; R(4) = r4; goto after_checker; }",
+    "if (a->sr & 1u) { R(0) = 0u; R(4) = r4; goto after_checker; }"
+   ]
+  ]
+ },
+ {
+  "name": "stack_pr_word",
+  "subs": [
+   [
+    "w32(a, sp0 - 8, pr0);",
+    "w32(a, sp0 - 8, 0u);"
+   ]
+  ]
+ },
+ {
+  "name": "stack_r14_word",
+  "subs": [
+   [
+    "w32(a, sp0 - 4, saved_r14);",
+    "w32(a, sp0 - 4, 0u);"
+   ]
+  ]
+ },
+ {
+  "name": "r5_gt_branch",
+  "subs": [
+   [
+    "SET_T(r5 > r3);",
+    "SET_T(r5 < r3);"
+   ]
+  ]
+ },
+ {
+  "name": "r1_and_r4",
+  "subs": [
+   [
+    "SET_T((r1 & r4) == 0u);",
+    "SET_T((r1 | r4) == 0u);"
+   ]
+  ]
+ },
+ {
+  "name": "set_t_on_r0",
+  "subs": [
+   [
+    "SET_T(R(0) == 0u);",
+    "SET_T(R(0) != 0u);"
+   ]
+  ]
+ },
+ {
+  "name": "epilogue_restore_r14",
+  "subs": [
+   [
+    "epilogue:\n    a->pr = pr0;\n    R(14) = saved_r14;\n    R(15) = sp0;\n    return 1;",
+    "epilogue:\n    a->pr = pr0;\n    R(14) = 0u;\n    R(15) = sp0;\n    return 1;"
+   ]
+  ]
+ },
+ {
+  "name": "r4_leftover_zero",
+  "subs": [
+   [
+    "R(0) = 0u; R(4) = r4;                               /* checker -> 0 */",
+    "R(0) = 0u; R(4) = 0u;                               /* checker -> 0 */"
+   ]
+  ]
+ }
+]

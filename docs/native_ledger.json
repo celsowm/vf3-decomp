@@ -140,6 +140,7 @@
     "src/native/record_lookup.c",
     "src/native/record_match.c",
     "src/native/record_run.c",
+    "src/native/record_select.c",
     "src/native/record_state_get.c",
     "src/native/record_state_walk.c",
     "src/native/render_callback_stub.c",
@@ -9226,18 +9227,28 @@
       "plan_work": "Establish selection and sentinel behavior; test every observed branch.",
       "native_symbol": "vf3_native_record_select",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/record_select.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "record_select_native_replay.c"
+      ],
+      "differential_target": "vf3nativerecordselect",
+      "mutation_files": [
+        {
+          "file": "record_select_native_mutations.json",
+          "matched": 8,
+          "total": 8
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
@@ -9245,11 +9256,11 @@
         "docs/re/fight_reach.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_record_select.md",
         "docs/re/oracle_recomp.md",
         "docs/re/target_campaign.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_record_select in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
       ]
