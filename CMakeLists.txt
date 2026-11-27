@@ -6734,6 +6734,7 @@ add_library(vf3nativeview STATIC
     src/native/rot_pair.c
     src/native/state_rotate.c
     src/native/state_resolve.c
+    src/native/wall_band.c
     src/native/point_wrap.c
     src/native/pose_post.c
     src/native/capsule_chain.c
@@ -6959,6 +6960,9 @@ target_include_directories(vf3nativestaterotate PRIVATE src/fight src/native)
 add_executable(vf3nativestateresolve tests/state_resolve_native_replay.c)
 target_link_libraries(vf3nativestateresolve PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativestateresolve PRIVATE src/fight src/native)
+add_executable(vf3nativewallband tests/wall_band_native_replay.c)
+target_link_libraries(vf3nativewallband PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3nativewallband PRIVATE src/fight src/native)
 add_executable(vf3nativepointwrap tests/point_wrap_native_replay.c)
 target_link_libraries(vf3nativepointwrap PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativepointwrap PRIVATE src/fight src/native)
