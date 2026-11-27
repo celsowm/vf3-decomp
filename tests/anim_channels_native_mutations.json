@@ -1,0 +1,92 @@
+[
+ {
+  "name": "channel_count_62",
+  "subs": [
+   [
+    "CHANNELS = 63",
+    "CHANNELS = 62"
+   ]
+  ]
+ },
+ {
+  "name": "type1_stream_advance",
+  "subs": [
+   [
+    "F(4) = vf3_aim_fbits(u32(a, R(14)));\n            R(14) += 4;",
+    "F(4) = vf3_aim_fbits(u32(a, R(14)));\n            R(14) += 8;"
+   ]
+  ]
+ },
+ {
+  "name": "type0_value_nonzero",
+  "subs": [
+   [
+    "R(5) = 1;\n            F(4) = 0.0f;",
+    "R(5) = 1;\n            F(4) = 1.0f;"
+   ]
+  ]
+ },
+ {
+  "name": "linear_interval_wrong",
+  "subs": [
+   [
+    "R(11) = R(7) - prev;                        /* key interval */",
+    "R(11) = R(7) + prev;                        /* key interval */"
+   ]
+  ]
+ },
+ {
+  "name": "linear_value_from_next",
+  "subs": [
+   [
+    "F(4) = vf3_aim_fbits(u32(a, R(7)));\n                    R(7) += 4;",
+    "F(4) = vf3_aim_fbits(u32(a, R(7) + 4));\n                    R(7) += 4;"
+   ]
+  ]
+ },
+ {
+  "name": "cubic_tangent_in_offset",
+  "subs": [
+   [
+    "F(8) = vf3_aim_fbits(u32(a, R(7) + 4));  /* tangent in */",
+    "F(8) = vf3_aim_fbits(u32(a, R(7)));  /* tangent in */"
+   ]
+  ]
+ },
+ {
+  "name": "stream_preincrement",
+  "subs": [
+   [
+    "stream += 1;\n            w32(a, frame + 16, stream);",
+    "w32(a, frame + 16, stream);"
+   ]
+  ]
+ },
+ {
+  "name": "output_cursor_advance",
+  "subs": [
+   [
+    "out += 4;\n        w32(a, frame + 4, out);",
+    "out += 8;\n        w32(a, frame + 4, out);"
+   ]
+  ]
+ },
+ {
+  "name": "keycount_advance",
+  "subs": [
+   [
+    "R(12) += n;\n                R(7) = R(13) + 1;",
+    "R(12) += 1;\n                R(7) = R(13) + 1;"
+   ]
+  ]
+ },
+ {
+  "name": "finish_cursor_store",
+  "subs": [
+   [
+    "w32(a, R(2), R(3));\n    R(15) = sp0;",
+    "w32(a, R(2), R(2));\n    R(15) = sp0;"
+   ]
+  ]
+ }
+]

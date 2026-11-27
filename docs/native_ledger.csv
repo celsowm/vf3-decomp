@@ -41,7 +41,7 @@ address,name,native_symbol,mapped,differential,mutation,capture,runtime_call,con
 0x0c03b5c0,matrix_invert_scaled,vf3_native_matrix_invert_scaled,1,1,1,0,1,1,matrix_invert_scaled_native_replay.c,matrix_invert_scaled_native_mutations.json,No captured oracle leg for this entry.
 0x0c03e980,world_reset,vf3_native_world_reset,1,1,1,0,0,1,world_reset_native_replay.c,world_reset_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c03e8c0,bone_transforms,vf3_native_bone_transforms,1,1,1,0,0,1,bone_transforms_native_replay.c,bone_transforms_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
-0x0c09d670,anim_channels,vf3_native_anim_channels,0,0,0,0,0,0,,,No native definition for vf3_native_anim_channels in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
+0x0c09d670,anim_channels,vf3_native_anim_channels,1,1,1,0,0,1,anim_channels_native_replay.c,anim_channels_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c068d54,terrain_wrap,vf3_native_terrain_wrap,1,1,1,0,1,1,terrain_wrap_native_replay.c,terrain_wrap_native_mutations.json,No captured oracle leg for this entry.
 0x0c068de4,terrain_flat,vf3_native_terrain_flat,1,1,1,0,1,1,terrain_flat_native_replay.c,terrain_flat_native_mutations.json,No captured oracle leg for this entry.
 0x0c068e0e,terrain_height,vf3_native_terrain_height,1,1,1,0,1,1,terrain_height_native_replay.c,terrain_height_native_mutations.json,No captured oracle leg for this entry.
@@ -59,7 +59,7 @@ address,name,native_symbol,mapped,differential,mutation,capture,runtime_call,con
 0x0c03c8b0,rotation_xmtrx,vf3_native_rotation_xmtrx,1,1,1,0,1,1,rotation_xmtrx_native_replay.c,rotation_xmtrx_native_mutations.json,No captured oracle leg for this entry.
 0x0c04b9be,record_flag40,vf3_native_record_flag40,1,1,1,0,0,1,record_flag40_native_replay.c,record_flag40_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c05342c,strlen,vf3_native_strlen,1,1,1,0,0,1,strlen_native_replay.c,strlen_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
-0x0c09d408,negate_run,vf3_native_negate_run,1,1,1,0,0,1,negate_run_native_replay.c,negate_run_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
+0x0c09d408,negate_run,vf3_native_negate_run,1,1,1,0,1,1,negate_run_native_replay.c,negate_run_native_mutations.json,No captured oracle leg for this entry.
 0x0c09d590,float_to_short,vf3_native_float_to_short,1,1,1,0,0,1,float_to_short_native_replay.c,float_to_short_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c0b1b2e,handler_list,vf3_native_handler_list,1,1,1,0,0,1,handler_list_native_replay.c,handler_list_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c0c1296,record_run,vf3_native_record_run,1,1,1,0,0,1,record_run_native_replay.c,record_run_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
