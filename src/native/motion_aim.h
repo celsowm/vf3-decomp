@@ -17,7 +17,7 @@
  *
  * See docs/re/motion_aim.md. */
 
-typedef struct {
+typedef struct vf3_native_aim {
     float *ram;              /* flat matrix RAM, 4-byte words, little-endian */
     uint32_t ram_base;       /* the guest address of ram[0] */
     uint32_t f;              /* the builder's frame address (sp0 - 340) */
@@ -32,6 +32,10 @@ typedef struct {
     uint32_t gbr;            /* the GBR register (guest r59 / VBR sibling) */
     uint32_t bank[8];        /* the banked r0..r7 (the bank switch) */
     uint32_t macl;           /* saved MACL value for integer multiply helpers */
+    /* guest->native call dispatcher: the render walkers call functions through
+     * tables (GBR[+12], the writer table); the native port routes each target
+     * through this hook, which maps the guest address to a native function. */
+    int (*call)(struct vf3_native_aim *a, uint32_t target, uint32_t ret);
 } vf3_native_aim;
 
 /* Run 0x8C09E060.  `record_a` is r4 (the kind record), `block_b` r5 (the
