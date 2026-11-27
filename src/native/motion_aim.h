@@ -20,6 +20,7 @@
 typedef struct vf3_native_aim {
     float *ram;              /* flat matrix RAM, 4-byte words, little-endian */
     uint32_t ram_base;       /* the guest address of ram[0] */
+    uint32_t ram_bytes;      /* the size of the ram buffer (0 = unbounded) */
     uint32_t f;              /* the builder's frame address (sp0 - 340) */
     float xm[16];            /* XMTRX, column-major */
     float stk[16][16];       /* the matrix stack */
@@ -36,6 +37,9 @@ typedef struct vf3_native_aim {
      * tables (GBR[+12], the writer table); the native port routes each target
      * through this hook, which maps the guest address to a native function. */
     int (*call)(struct vf3_native_aim *a, uint32_t target, uint32_t ret);
+    /* device-write sink for out-of-window stores (the store queue 0xE0000000) */
+    void (*device_write)(void *ctx, uint32_t addr, unsigned size, uint32_t value);
+    void *device_ctx;
 } vf3_native_aim;
 
 /* Run 0x8C09E060.  `record_a` is r4 (the kind record), `block_b` r5 (the

@@ -386,6 +386,10 @@ void vf3_aim_set_u8(vf3_native_aim *a, uint32_t addr, uint8_t v)
 
 void vf3_aim_set_u32(vf3_native_aim *a, uint32_t addr, uint32_t v)
 {
+    if (a->ram_bytes && (uint32_t)(addr - a->ram_base) >= a->ram_bytes) {
+        if (a->device_write) a->device_write(a->device_ctx, addr, 4, v);
+        return;
+    }
     uint8_t *p = (uint8_t *)vf3_aim_p(a, addr);
     p[0] = (uint8_t)v;
     p[1] = (uint8_t)(v >> 8);
