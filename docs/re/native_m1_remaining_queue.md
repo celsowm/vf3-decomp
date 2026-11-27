@@ -28,19 +28,28 @@ is the differential authority - the same two references the `rot_pair` /
   single transcription:
   - `bone_pose` (0x8C091438), `joint_chain` (0x8C091C20): the guest keeps XMTRX
     and the 0x40-byte matrix stack in the RAM cell 0x8C19D2E4; the native
-    `vf3_native_aim` keeps them in-struct (`a->xm` / `a->stk`).  A native port
-    either has to drive the RAM cell (and the matrix helpers with it) or the
-    differential must exclude the stack region - a model decision, plus XF /
-    FRCHG and the non-native 0x8C03C610.
+    `vf3_native_aim` keeps them in-struct (`a->xm` / `a->stk`).  The model
+    extension is started (XF bank + FRCHG swap, `9114ab6`).  The remaining
+    blocker for `joint_chain` is the part-drawing trampoline 0x8C0A7662, which
+    dispatches to **fixed non-native callbacks** (CALL1=0x8C03C4F0 push,
+    CALL2=0x8C03C1C0 matrix store+load, CALL3=0x8C03ECB0 / CALL4=0x8C03E8C0 /
+    CALL5=0x8C0558A0 the drawing functions, TAIL=0x8C03C4A0 pop) - a stub port
+    diverges because the guest runs the real ones.  `bone_pose` also needs the
+    non-native 0x8C03B820 / 0x8C06938C and 0x8C03C610.
   - `display_list` (0x8C048260), `tri_strip` (0x8C0568A0), `poly_clip_walk`
     (0x8C0488E0), `submit_object` (0x8C055646): the render walkers dispatch
     through **function tables** (GBR[+12], the writer table at 0x0C056A78) and
     use GBR + the store queue + banked r4 - none of which the native aim struct
     models, and a native port cannot call guest code through a table pointer.
   - `printf_core` (0x8C04A6C8): blocked on the generated printf helper
-    leaves that must be ported first.  (`record_select` 0x8C08B5AC,
-    `record_sweep` 0x8C0927E6 and `fighter_refresh` 0x8C0B1550 [early-out]
-    landed 2026-11-27.)
+    leaves.  FLUSH (0x8C04B9AC) is now native (`src/native/flush.c`, 3/3 +
+    6/6).  FLOAT_FMT (0x8C04B178) is **huge** (741+ translated blocks for a
+    0x200 span) and WIDEN (0x8C05339C) is **not in the captured generated
+    modules** (a capture gap - only the readable has it).  A literal/integer
+    port still needs the full 367-line state machine; the float path needs
+    FLOAT_FMT + WIDEN.
+    (`record_select` 0x8C08B5AC, `record_sweep` 0x8C0927E6 and
+    `fighter_refresh` 0x8C0B1550 [early-out] landed 2026-11-27.)
 - The readable port is the specification for all; the differential authority
   is the generated body run through `vf3_matrix_family`, exactly as
   `tests/rot_pair_native_replay.c` and `tests/state_rotate_native_replay.c` do.
