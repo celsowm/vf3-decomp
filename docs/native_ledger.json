@@ -198,6 +198,7 @@
     "src/native/timecode_digits.c",
     "src/native/trampoline_3ecb0.c",
     "src/native/trampoline_a7662.c",
+    "src/native/tri_strip.c",
     "src/native/tri_winding.c",
     "src/native/uncached_call.c",
     "src/native/unit_triple.c",
@@ -16321,30 +16322,40 @@
       "plan_work": "Cover strip length, winding changes, degenerate vertices and output commands.",
       "native_symbol": "vf3_native_tri_strip",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/tri_strip.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "tri_strip_native_replay.c"
+      ],
+      "differential_target": "vf3nativetristrip",
+      "mutation_files": [
+        {
+          "file": "tri_strip_native_mutations.json",
+          "matched": 7,
+          "total": 7
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_tri_strip.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md",
         "docs/re/plan_readable_and_sdl.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_tri_strip in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
       ]

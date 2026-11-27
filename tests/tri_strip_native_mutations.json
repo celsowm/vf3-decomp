@@ -1,0 +1,65 @@
+[
+ {
+  "name": "strip_count",
+  "subs": [
+   [
+    "uint32_t r11 = (uint32_t)(int32_t)s16(a, r14); r14 += 2;",
+    "uint32_t r11 = (uint32_t)(int32_t)s16(a, r14); r14 += 4;"
+   ]
+  ]
+ },
+ {
+  "name": "block_base",
+  "subs": [
+   [
+    "r14=R(4)+4u;",
+    "r14=R(4)+8u;"
+   ]
+  ]
+ },
+ {
+  "name": "area_test",
+  "subs": [
+   [
+    "if (!(screen_area(a) > 0.0f)) break;",
+    "if (screen_area(a) > 0.0f) break;"
+   ]
+  ]
+ },
+ {
+  "name": "r8_sync",
+  "subs": [
+   [
+    "R(8) = r8; R(9) = r9;",
+    "R(9) = r9;"
+   ]
+  ]
+ },
+ {
+  "name": "final_cursor",
+  "subs": [
+   [
+    "w32(a, sink, r12);",
+    "w32(a, sink, r12 + 32u);"
+   ]
+  ]
+ },
+ {
+  "name": "count_minus1",
+  "subs": [
+   [
+    "r7 = (uint32_t)count - 1u;",
+    "r7 = (uint32_t)count;"
+   ]
+  ]
+ },
+ {
+  "name": "r14_advance",
+  "subs": [
+   [
+    "r14 += VERTEX_STRIDE_IN_STREAM;\n            r4 = (r4<<1)|(z1>r10);",
+    "r14 += 4;\n            r4 = (r4<<1)|(z1>r10);"
+   ]
+  ]
+ }
+]
