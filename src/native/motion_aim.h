@@ -40,6 +40,8 @@ typedef struct vf3_native_aim {
     /* device-write sink for out-of-window stores (the store queue 0xE0000000) */
     void (*device_write)(void *ctx, uint32_t addr, unsigned size, uint32_t value);
     void *device_ctx;
+    /* device-read sink for out-of-window reads (the QACR 0xFF000038/3C) */
+    uint32_t (*device_read)(void *ctx, uint32_t addr, unsigned size);
 } vf3_native_aim;
 
 /* Run 0x8C09E060.  `record_a` is r4 (the kind record), `block_b` r5 (the

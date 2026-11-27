@@ -399,6 +399,10 @@ void vf3_aim_set_u32(vf3_native_aim *a, uint32_t addr, uint32_t v)
 
 uint32_t vf3_aim_u32(vf3_native_aim *a, uint32_t addr)
 {
+    if (a->ram_bytes && (uint32_t)(addr - a->ram_base) >= a->ram_bytes) {
+        if (a->device_read) return a->device_read(a->device_ctx, addr, 4);
+        return 0;
+    }
     uint32_t v;
     memcpy(&v, vf3_aim_p(a, addr), 4);
     return v;
