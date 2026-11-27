@@ -30,6 +30,7 @@ typedef struct {
     uint32_t pr, sr, fpscr;
     uint32_t fpul;           /* the FPUL register (guest r53) */
     uint32_t gbr;            /* the GBR register (guest r59 / VBR sibling) */
+    uint32_t bank[8];        /* the banked r0..r7 (the bank switch) */
     uint32_t macl;           /* saved MACL value for integer multiply helpers */
 } vf3_native_aim;
 
