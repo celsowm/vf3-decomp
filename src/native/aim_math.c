@@ -74,6 +74,45 @@ void vf3_aim_swap(vf3_native_aim *a)
     }
 }
 
+/* 0x8C03C4F0: push the XMTRX (the XF bank) onto the RAM matrix stack at the
+ * control block 0x8C19D2E4, with the guest's FRCHG + SZ + register-save layout.
+ * `src` (r4) non-zero loads XMTRX from it after the push. */
+void vf3_aim_push_ram(vf3_native_aim *a, uint32_t src)
+{
+    const uint32_t ctl = 0x0C19D2E4u;
+    vf3_aim_swap(a);                                    /* FR = the XMTRX */
+    const uint32_t sz = ((a->fpscr ^ 0x100000u) & 0x100000u) ? 8u : 4u;
+    const uint32_t off = vf3_aim_u32(a, ctl + 8u);
+    const uint32_t base = vf3_aim_u32(a, ctl);
+    uint32_t r1 = off + 0x40u;
+    for (int i = 0; i < 8; ++i) {
+        r1 -= sz;
+        const uint32_t addr = r1;
+        const uint32_t f = vf3_aim_ubits(a->fr[14 - 2 * i]);
+        if (sz == 8u) {
+            vf3_aim_set_u32(a, addr, f);
+            vf3_aim_set_u32(a, addr + 4u, vf3_aim_ubits(a->fr[15 - 2 * i]));
+        } else {
+            vf3_aim_set_u32(a, addr, f);
+        }
+    }
+    const uint32_t r6 = (uint32_t)(int32_t)(int16_t)(base & 0xFFFFu) + 1u;
+    const uint32_t r2 = (uint32_t)(int32_t)(int16_t)((base << 16) | (base >> 16));
+    const uint32_t r6o = (uint32_t)(int32_t)(int16_t)(base & 0xFFFFu);
+    a->sr = (a->sr & ~1u) | ((r2 > r6o) ? 1u : 0u);
+    R(0) = a->sr & 1u;
+    vf3_aim_set_u32(a, ctl + 8u, off + 0x40u);
+    vf3_aim_set_u16(a, ctl, (uint16_t)r6);
+    if (src) {
+        const uint32_t ssz = sz;
+        for (int i = 0; i < 16; ++i) {
+            a->fr[i] = vf3_aim_fbits(vf3_aim_u32(a, src + 4u * (uint32_t)i));
+        }
+        (void)ssz;
+    }
+    vf3_aim_swap(a);                                    /* FR back */
+}
+
 void vf3_aim_store(vf3_native_aim *a, uint32_t dst)
 {
     memcpy(vf3_aim_p(a, dst), a->xm, sizeof a->xm);
