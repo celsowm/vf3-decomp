@@ -26,7 +26,25 @@ native ports used (all landed 2026-11-26/27).
 
 ## Sequencing notes
 
-- The readable port is the specification for all 15; the differential authority
+- **Blockers for the 10 remaining (2026-11-27).**  Each needs work beyond a
+  single transcription:
+  - `bone_pose` (0x8C091438), `joint_chain` (0x8C091C20): the guest keeps XMTRX
+    and the 0x40-byte matrix stack in the RAM cell 0x8C19D2E4; the native
+    `vf3_native_aim` keeps them in-struct (`a->xm` / `a->stk`).  A native port
+    either has to drive the RAM cell (and the matrix helpers with it) or the
+    differential must exclude the stack region - a model decision, plus XF /
+    FRCHG and the non-native 0x8C03C610.
+  - `display_list` (0x8C048260), `tri_strip` (0x8C0568A0), `poly_clip_walk`
+    (0x8C0488E0), `submit_object` (0x8C055646): the render walkers dispatch
+    through **function tables** (GBR[+12], the writer table at 0x0C056A78) and
+    use GBR + the store queue + banked r4 - none of which the native aim struct
+    models, and a native port cannot call guest code through a table pointer.
+  - `record_select` (0x8C08B5AC), `record_sweep` (0x8C0927E6),
+    `fighter_refresh` (0x8C0B1550), `printf_core` (0x8C04A6C8): blocked on
+    non-native helper leaves (0x8C08B40C/4DE/430, the nine 0x8C093xxx segment
+    helpers, the 0x8C0B1xxx updaters, the generated printf helpers) that must
+    be ported first.
+- The readable port is the specification for all; the differential authority
   is the generated body run through `vf3_matrix_family`, exactly as
   `tests/rot_pair_native_replay.c` and `tests/state_rotate_native_replay.c` do.
   The mutation list is built with `tools/mutation_list.py` from a spec whose
