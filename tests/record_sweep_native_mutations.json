@@ -1,0 +1,65 @@
+[
+ {
+  "name": "live_test_inverted",
+  "subs": [
+   [
+    "TST(R(2), R(3));\n    if (a->sr & 1u) goto done;",
+    "TST(R(2), R(3));\n    if (!(a->sr & 1u)) goto done;"
+   ]
+  ]
+ },
+ {
+  "name": "budget_decrement",
+  "subs": [
+   [
+    "R(2) -= 1;\n    w32(a, f + R(0), R(2));",
+    "R(2) -= 2;\n    w32(a, f + R(0), R(2));"
+   ]
+  ]
+ },
+ {
+  "name": "store_offset",
+  "subs": [
+   [
+    "R(0) = FLAGS_OFF;\n    w16(a, R(14) + R(0), (uint16_t)R(3));",
+    "R(0) = KIND_OFF;\n    w16(a, R(14) + R(0), (uint16_t)R(3));"
+   ]
+  ]
+ },
+ {
+  "name": "segment_stride",
+  "subs": [
+   [
+    "R(14) += R(9);\n    goto next_segment;",
+    "R(14) += 4;\n    goto next_segment;"
+   ]
+  ]
+ },
+ {
+  "name": "store_value_from_kind",
+  "subs": [
+   [
+    "R(3) = u32(a, f);\n    R(0) = FLAGS_OFF;",
+    "R(3) = R(12);\n    R(0) = FLAGS_OFF;"
+   ]
+  ]
+ },
+ {
+  "name": "budget_arg_offset",
+  "subs": [
+   [
+    "R(0) = BUDGET_ARG;\n    R(3) = u32(a, f + R(0));",
+    "R(0) = BUDGET_ARG + 4;\n    R(3) = u32(a, f + R(0));"
+   ]
+  ]
+ },
+ {
+  "name": "epilogue_restore_r9",
+  "subs": [
+   [
+    "R(11) = saved[3]; R(10) = saved[4]; R(9) = saved[5];",
+    "R(11) = saved[3]; R(10) = saved[4]; R(9) = 0u;"
+   ]
+  ]
+ }
+]

@@ -143,6 +143,7 @@
     "src/native/record_select.c",
     "src/native/record_state_get.c",
     "src/native/record_state_walk.c",
+    "src/native/record_sweep.c",
     "src/native/render_callback_stub.c",
     "src/native/ring_probe.c",
     "src/native/rot_pair.c",
@@ -11736,28 +11737,38 @@
       "plan_work": "Trace iteration bounds, mutations and callbacks; exercise empty and termination paths.",
       "native_symbol": "vf3_native_record_sweep",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/record_sweep.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "record_sweep_native_replay.c"
+      ],
+      "differential_target": "vf3nativerecordsweep",
+      "mutation_files": [
+        {
+          "file": "record_sweep_native_mutations.json",
+          "matched": 7,
+          "total": 7
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_record_sweep.md",
         "docs/re/plan_native_slice.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_record_sweep in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
       ]
