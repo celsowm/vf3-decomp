@@ -1,0 +1,56 @@
+[
+ {
+  "name": "stack_pr_word",
+  "subs": [
+   [
+    "w32(a, sp0 - 32, pr0);",
+    "w32(a, sp0 - 32, 0u);"
+   ]
+  ]
+ },
+ {
+  "name": "frame_flag_ptr",
+  "subs": [
+   [
+    "w32(a, f + 4, R(4));",
+    "w32(a, f + 4, 0u);"
+   ]
+  ]
+ },
+ {
+  "name": "frame_active_word",
+  "subs": [
+   [
+    "w32(a, f, R(2));",
+    "w32(a, f, 0u);"
+   ]
+  ]
+ },
+ {
+  "name": "epilogue_restore_r14",
+  "subs": [
+   [
+    "R(10) = saved[4]; R(9) = saved[5]; R(8) = saved[6];",
+    "R(10) = saved[4]; R(9) = saved[5]; R(8) = 0u;"
+   ]
+  ]
+ },
+ {
+  "name": "epilogue_r15",
+  "subs": [
+   [
+    "done:\n    R(15) = sp0;",
+    "done:\n    R(15) = f;"
+   ]
+  ]
+ },
+ {
+  "name": "active_offset",
+  "subs": [
+   [
+    "R(0) = u32(a, 0x0C29B864u + 0x1CCu);",
+    "R(0) = u32(a, 0x0C29B864u + 0x1D0u);"
+   ]
+  ]
+ }
+]

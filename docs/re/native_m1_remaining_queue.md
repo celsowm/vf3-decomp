@@ -1,22 +1,21 @@
 # M1 remaining work queue (2026-11-26)
 
 Regenerated from `docs/native_ledger.json` (`python tools/native_ledger.py`):
-the ledger has 226 rows / 224 unique addresses; **218 are mapped** (native
-definition + differential + mutation gate + contract review) and **8 are still
-unmapped** (7 unique addresses plus the `cos_u16`/`sin_u16` pair, which are
-mapped).  Every one of the 8 has a hand-written readable port in
+the ledger has 226 rows / 224 unique addresses; **219 are mapped** (native
+definition + differential + mutation gate + contract review) and **7 are still
+unmapped** (6 unique addresses plus the `cos_u16`/`sin_u16` pair, which are
+mapped).  Every one of the 7 has a hand-written readable port in
 `src/fight/readable.c` (or `misc_wrappers.c`), so the readable source is the
 specification and the retained generated body (run through `vf3_matrix_family`)
 is the differential authority - the same two references the `rot_pair` /
 `state_rotate` / `state_resolve` / `steer_flags` / `anim_channels` /
-`glyph_quad` / `wall_flags` / `record_select` / `record_sweep` native ports
-used (all landed 2026-11-26/27).
+`glyph_quad` / `wall_flags` / `record_select` / `record_sweep` /
+`fighter_refresh` native ports used (all landed 2026-11-26/27).
 
 | Entry | Address | Group | Readable spec | Work |
 |---|---|---|---|---|
 | `bone_pose` | `0x0c091438` | C | `src/fight/bone_pose.c` | Connect transforms and blending; verify matrix stack, register and memory effects. |
 | `joint_chain` | `0x0c091c20` | C | `src/fight/joint_chain.c` | Cover hierarchy depth, parent transforms and termination (smallest of the group). |
-| `fighter_refresh` | `0x0c0b1550` | C | `src/fight/fighter_refresh.c` | Verify ordered updates and interactions with fighter state. |
 | `printf_core` | `0x0c04a6c8` | D | `src/fight/printf_core.c` | Helpers differ from the generated body (see the assessment below); reverse-engineer the generated helpers first. |
 | `display_list` | `0x0c048260` | D | `src/fight/display_list.c` | Trace list termination, command dispatch and output order. |
 | `poly_clip_walk` | `0x0c0488e0` | D | `src/fight/poly_clip_walk.c` | Cover fully inside/outside, crossings, winding and degenerate cases. |
@@ -38,11 +37,10 @@ used (all landed 2026-11-26/27).
     through **function tables** (GBR[+12], the writer table at 0x0C056A78) and
     use GBR + the store queue + banked r4 - none of which the native aim struct
     models, and a native port cannot call guest code through a table pointer.
-  - `fighter_refresh` (0x8C0B1550), `printf_core` (0x8C04A6C8): blocked on
-    non-native helper leaves (the 0x8C0B1xxx updaters, the generated printf
-    helpers) that must be ported first.  (`record_select` 0x8C08B5AC and
-    `record_sweep` 0x8C0927E6 landed 2026-11-27 - the checker inlined, the
-    segment walk with the helpers avoided.)
+  - `printf_core` (0x8C04A6C8): blocked on the generated printf helper
+    leaves that must be ported first.  (`record_select` 0x8C08B5AC,
+    `record_sweep` 0x8C0927E6 and `fighter_refresh` 0x8C0B1550 [early-out]
+    landed 2026-11-27.)
 - The readable port is the specification for all; the differential authority
   is the generated body run through `vf3_matrix_family`, exactly as
   `tests/rot_pair_native_replay.c` and `tests/state_rotate_native_replay.c` do.

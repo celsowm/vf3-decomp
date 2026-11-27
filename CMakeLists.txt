@@ -6741,6 +6741,7 @@ add_library(vf3nativeview STATIC
     src/native/wall_flags.c
     src/native/record_select.c
     src/native/record_sweep.c
+    src/native/fighter_refresh.c
     src/native/point_wrap.c
     src/native/pose_post.c
     src/native/capsule_chain.c
@@ -6987,6 +6988,9 @@ target_include_directories(vf3nativerecordselect PRIVATE src/fight src/native)
 add_executable(vf3nativerecordsweep tests/record_sweep_native_replay.c)
 target_link_libraries(vf3nativerecordsweep PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativerecordsweep PRIVATE src/fight src/native)
+add_executable(vf3nativefighterrefresh tests/fighter_refresh_native_replay.c)
+target_link_libraries(vf3nativefighterrefresh PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3nativefighterrefresh PRIVATE src/fight src/native)
 add_executable(vf3nativepointwrap tests/point_wrap_native_replay.c)
 target_link_libraries(vf3nativepointwrap PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativepointwrap PRIVATE src/fight src/native)
