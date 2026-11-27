@@ -179,6 +179,7 @@
     "src/native/strip_light.c",
     "src/native/strip_vertex_lit.c",
     "src/native/strlen.c",
+    "src/native/submit_object.c",
     "src/native/table_getter.c",
     "src/native/table_grow.c",
     "src/native/table_probe.c",
@@ -1150,6 +1151,7 @@
         "docs/re/native_scene_slot.md",
         "docs/re/native_seven_pass.md",
         "docs/re/native_slot_pass.md",
+        "docs/re/native_submit_object.md",
         "docs/re/oracle_recomp.md",
         "docs/re/pose_orchestration.md",
         "docs/re/reios_exec_server.md"
@@ -11831,7 +11833,6 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_steer_flags.md",
         "docs/re/plan_native_slice.md"
       ],
@@ -11921,7 +11922,6 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
-        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_wall_band.md",
         "docs/re/native_wall_flags.md",
         "docs/re/oracle_recomp.md",
@@ -12277,30 +12277,40 @@
       "plan_work": "Compare object interpretation, command order and renderer side effects.",
       "native_symbol": "vf3_native_submit_object",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/submit_object.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "submit_object_native_replay.c"
+      ],
+      "differential_target": "vf3nativesubmitobject",
+      "mutation_files": [
+        {
+          "file": "submit_object_native_mutations.json",
+          "matched": 7,
+          "total": 7
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_submit_object.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md",
         "docs/re/plan_readable_and_sdl.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_submit_object in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
       ]
@@ -13608,7 +13618,7 @@
         "differential_tested": true,
         "mutation_tested": true,
         "capture_tested": false,
-        "runtime_call_site": false,
+        "runtime_call_site": true,
         "contract_reviewed": true
       },
       "tests": [
@@ -13629,15 +13639,20 @@
         "status": "reported_only"
       },
       "oracle_tests": [],
-      "runtime_call_sites": [],
+      "runtime_call_sites": [
+        {
+          "file": "src/native/submit_object.c",
+          "calls": 1
+        }
+      ],
       "notes": [
         "docs/re/native_matrix_concat_pair.md",
         "docs/re/native_matrix_premul.md",
+        "docs/re/native_submit_object.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No captured oracle leg for this entry.",
-        "No runtime call site; integration unverified."
+        "No captured oracle leg for this entry."
       ],
       "mutation_result_verified": {
         "status": "pass",
@@ -15351,6 +15366,7 @@
         "docs/re/native_scene_link.md",
         "docs/re/native_seven_pass.md",
         "docs/re/native_slot_pass.md",
+        "docs/re/native_submit_object.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md",
         "docs/re/pose_orchestration.md"

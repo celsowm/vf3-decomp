@@ -1,0 +1,65 @@
+[
+ {
+  "name": "queue_tag",
+  "subs": [
+   [
+    "R(12) = (u32(a, queue + 0) & LOW26) | QUEUE_TAG;",
+    "R(12) = (u32(a, queue + 0) & LOW26) | 0x00000000u;"
+   ]
+  ]
+ },
+ {
+  "name": "gbr_block",
+  "subs": [
+   [
+    "a->gbr = FIGHT_GBR;",
+    "a->gbr = FIGHT_GBR + 4u;"
+   ]
+  ]
+ },
+ {
+  "name": "depth_scale",
+  "subs": [
+   [
+    "F(4) = fop(a, F(4), F(6), '*');",
+    "F(4) = fop(a, F(4), F(6), '+');"
+   ]
+  ]
+ },
+ {
+  "name": "cull_test",
+  "subs": [
+   [
+    "if (F(7) > F(9)) goto epilogue_entry;",
+    "if (F(7) < F(9)) goto epilogue_entry;"
+   ]
+  ]
+ },
+ {
+  "name": "epilogue_pc",
+  "subs": [
+   [
+    "a->pr = 0x0C0557E0u;",
+    "a->pr = 0x0C0557E4u;"
+   ]
+  ]
+ },
+ {
+  "name": "centre_z",
+  "subs": [
+   [
+    "F(2) = f32(a, obj + 24);",
+    "F(2) = f32(a, obj + 20);"
+   ]
+  ]
+ },
+ {
+  "name": "radius_scale",
+  "subs": [
+   [
+    "F(15) = fop(a, F(15), F(6), '*');",
+    "F(15) = fop(a, F(15), F(6), '+');"
+   ]
+  ]
+ }
+]

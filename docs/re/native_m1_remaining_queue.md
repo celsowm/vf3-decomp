@@ -1,24 +1,20 @@
 # M1 remaining work queue (2026-11-26)
 
 Regenerated from `docs/native_ledger.json` (`python tools/native_ledger.py`):
-the ledger has 226 rows / 224 unique addresses; **221 are mapped** (native
-definition + differential + mutation gate + contract review) and **5 are still
-unmapped** (4 unique addresses plus the `cos_u16`/`sin_u16` pair, which are
-mapped).  Every one of the 5 has a hand-written readable port in
+the ledger has 226 rows / 224 unique addresses; **222 are mapped** (native
+definition + differential + mutation gate + contract review) and **4 are still
+unmapped** (3 unique addresses plus the `cos_u16`/`sin_u16` pair, which are
+mapped).  Every one of the 4 has a hand-written readable port in
 `src/fight/readable.c` (or `misc_wrappers.c`), so the readable source is the
 specification and the retained generated body (run through `vf3_matrix_family`)
-is the differential authority - the same two references the `rot_pair` /
-`state_rotate` / `state_resolve` / `steer_flags` / `anim_channels` /
-`glyph_quad` / `wall_flags` / `record_select` / `record_sweep` /
-`fighter_refresh` / `joint_chain` / `bone_pose` native ports used (all landed
-2026-11-26/27).
+is the differential authority - the same two references the native ports used
+(all landed 2026-11-26/27).
 
 | Entry | Address | Group | Readable spec | Work |
 |---|---|---|---|---|
 | `printf_core` | `0x0c04a6c8` | D | `src/fight/printf_core.c` | Helpers differ from the generated body (see the assessment below); reverse-engineer the generated helpers first. |
 | `display_list` | `0x0c048260` | D | `src/fight/display_list.c` | Trace list termination, command dispatch and output order. |
 | `poly_clip_walk` | `0x0c0488e0` | D | `src/fight/poly_clip_walk.c` | Cover fully inside/outside, crossings, winding and degenerate cases. |
-| `submit_object` | `0x0c055646` | D | `src/fight/submit_object.c` | Compare object interpretation, command order and renderer side effects. |
 | `tri_strip` | `0x0c0568a0` | D | `src/fight/tri_strip.c` | Cover strip length, winding changes, degenerate vertices and output commands. |
 
 ## Sequencing notes
