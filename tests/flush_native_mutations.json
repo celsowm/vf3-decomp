@@ -1,0 +1,56 @@
+[
+ {
+  "name": "state_test",
+  "subs": [
+   [
+    "a->sr = (a->sr & ~1u) | ((r0 == 1u) ? 1u : 0u);",
+    "a->sr = (a->sr & ~1u) | ((r0 == 2u) ? 1u : 0u);"
+   ]
+  ]
+ },
+ {
+  "name": "return_value",
+  "subs": [
+   [
+    "R(0) = r0;",
+    "R(0) = 0u;"
+   ]
+  ]
+ },
+ {
+  "name": "r2_leftover",
+  "subs": [
+   [
+    "R(2) = r2;",
+    "R(2) = 0u;"
+   ]
+  ]
+ },
+ {
+  "name": "r3_leftover",
+  "subs": [
+   [
+    "R(3) = 0u;",
+    "R(3) = 1u;"
+   ]
+  ]
+ },
+ {
+  "name": "flush_byte",
+  "subs": [
+   [
+    "vf3_aim_set_u8(a, r2, 0u);",
+    "vf3_aim_set_u8(a, r2, 1u);"
+   ]
+  ]
+ },
+ {
+  "name": "stream_offset",
+  "subs": [
+   [
+    "vf3_aim_u32(a, r4 + 4u)",
+    "vf3_aim_u32(a, r4 + 8u)"
+   ]
+  ]
+ }
+]
