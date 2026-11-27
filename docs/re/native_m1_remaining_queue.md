@@ -1,21 +1,20 @@
 # M1 remaining work queue (2026-11-26)
 
 Regenerated from `docs/native_ledger.json` (`python tools/native_ledger.py`):
-the ledger has 226 rows / 224 unique addresses; **220 are mapped** (native
-definition + differential + mutation gate + contract review) and **6 are still
-unmapped** (5 unique addresses plus the `cos_u16`/`sin_u16` pair, which are
-mapped).  Every one of the 6 has a hand-written readable port in
+the ledger has 226 rows / 224 unique addresses; **221 are mapped** (native
+definition + differential + mutation gate + contract review) and **5 are still
+unmapped** (4 unique addresses plus the `cos_u16`/`sin_u16` pair, which are
+mapped).  Every one of the 5 has a hand-written readable port in
 `src/fight/readable.c` (or `misc_wrappers.c`), so the readable source is the
 specification and the retained generated body (run through `vf3_matrix_family`)
 is the differential authority - the same two references the `rot_pair` /
 `state_rotate` / `state_resolve` / `steer_flags` / `anim_channels` /
 `glyph_quad` / `wall_flags` / `record_select` / `record_sweep` /
-`fighter_refresh` / `joint_chain` native ports used (all landed
+`fighter_refresh` / `joint_chain` / `bone_pose` native ports used (all landed
 2026-11-26/27).
 
 | Entry | Address | Group | Readable spec | Work |
 |---|---|---|---|---|
-| `bone_pose` | `0x0c091438` | C | `src/fight/bone_pose.c` | Connect transforms and blending; verify matrix stack, register and memory effects. |
 | `printf_core` | `0x0c04a6c8` | D | `src/fight/printf_core.c` | Helpers differ from the generated body (see the assessment below); reverse-engineer the generated helpers first. |
 | `display_list` | `0x0c048260` | D | `src/fight/display_list.c` | Trace list termination, command dispatch and output order. |
 | `poly_clip_walk` | `0x0c0488e0` | D | `src/fight/poly_clip_walk.c` | Cover fully inside/outside, crossings, winding and degenerate cases. |
@@ -26,13 +25,9 @@ is the differential authority - the same two references the `rot_pair` /
 
 - **Blockers for the 10 remaining (2026-11-27).**  Each needs work beyond a
   single transcription:
-  - `bone_pose` (0x8C091438): the guest keeps XMTRX
-    and the 0x40-byte matrix stack in the RAM cell 0x8C19D2E4; the native
-    `vf3_native_aim` keeps them in-struct (`a->xm` / `a->stk`).  The model
-    extension is built (XF bank + FRCHG + RAM push/pop, `9114ab6`/`8345535`/
-    `6d6571b`).  `joint_chain` (0x8C091C20) landed 2026-11-27 (stub callbacks,
-    null slot node).  `bone_pose` additionally needs the non-native 0x8C03B820 /
-    0x8C06938C and 0x8C03C610, and its drawing callbacks are 350+ blocks.
+  - (none for the pose chain - `bone_pose` 0x8C091438 and `joint_chain`
+    0x8C091C20 landed 2026-11-27 using the model extension: XF bank + FRCHG +
+    RAM push/pop, `9114ab6`/`8345535`/`6d6571b`.)
   - `display_list` (0x8C048260), `tri_strip` (0x8C0568A0), `poly_clip_walk`
     (0x8C0488E0), `submit_object` (0x8C055646): the render walkers dispatch
     through **function tables** (GBR[+12], the writer table at 0x0C056A78) and

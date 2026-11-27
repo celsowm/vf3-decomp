@@ -1,0 +1,74 @@
+[
+ {
+  "name": "bones_count",
+  "subs": [
+   [
+    "w32(a, f + 16, BONES);",
+    "w32(a, f + 16, BONES - 1);"
+   ]
+  ]
+ },
+ {
+  "name": "r8_angles",
+  "subs": [
+   [
+    "R(8) = ANGLES_TABLE - u16(a, ANGLES_TABLE + entry);",
+    "R(8) = ANGLES_TABLE - u16(a, ANGLES_TABLE + entry) + 4;"
+   ]
+  ]
+ },
+ {
+  "name": "type_mask",
+  "subs": [
+   [
+    "u8(a, DRAW_CELL + 28) & 15u",
+    "u8(a, DRAW_CELL + 28) & 7u"
+   ]
+  ]
+ },
+ {
+  "name": "bone_stride",
+  "subs": [
+   [
+    "R(13) += 20;",
+    "R(13) += 24;"
+   ]
+  ]
+ },
+ {
+  "name": "mat_stride",
+  "subs": [
+   [
+    "R(3) = u32(a, f + 4) + 64;",
+    "R(3) = u32(a, f + 4) + 32;"
+   ]
+  ]
+ },
+ {
+  "name": "cursor_advance",
+  "subs": [
+   [
+    "w32(a, f + 24, cursor + 1);",
+    "w32(a, f + 24, cursor + 2);"
+   ]
+  ]
+ },
+ {
+  "name": "go_check",
+  "subs": [
+   [
+    "if ((draw0 & 0xC0000u) != 0) go = 1;",
+    "if ((draw0 & 0x40000u) != 0) go = 1;"
+   ]
+  ]
+ },
+ {
+  "name": "epilogue_r15",
+  "subs": [
+   [
+    "epilogue:\n    R(15) = sp0;",
+    "epilogue:\n    R(15) = f;"
+   ]
+  ]
+ }
+]

@@ -21,6 +21,7 @@
     "src/native/band_probe.c",
     "src/native/bit_alloc.c",
     "src/native/body_capsule.c",
+    "src/native/bone_pose.c",
     "src/native/bone_transforms.c",
     "src/native/byte_color.c",
     "src/native/byte_decode.c",
@@ -1034,6 +1035,7 @@
         "docs/re/evidence_tools.md",
         "docs/re/matrix_op_dispatch.md",
         "docs/re/motion_aim.md",
+        "docs/re/native_bone_pose.md",
         "docs/re/native_decomp_port.md",
         "docs/re/native_matrix_concat.md",
         "docs/re/native_matrix_concat_save.md",
@@ -2716,6 +2718,7 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_bone_pose.md",
         "docs/re/native_matrix_scale.md",
         "docs/re/oracle_recomp.md"
       ],
@@ -3738,30 +3741,40 @@
       "plan_work": "Connect transforms and blending; verify matrix stack, register and memory effects.",
       "native_symbol": "vf3_native_bone_pose",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/bone_pose.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "bone_pose_native_replay.c"
+      ],
+      "differential_target": "vf3nativebonepose",
+      "mutation_files": [
+        {
+          "file": "bone_pose_native_mutations.json",
+          "matched": 8,
+          "total": 8
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/evidence_tools.md",
         "docs/re/mt_fields.md",
+        "docs/re/native_bone_pose.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_bone_pose in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
       ]
@@ -4367,7 +4380,7 @@
         "docs/re/matrix_op_dispatch.md",
         "docs/re/motion_aim.md",
         "docs/re/motion_row0.md",
-        "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_bone_pose.md",
         "docs/re/native_xf_store.md",
         "docs/re/oracle_recomp.md",
         "docs/re/pose_orchestration.md"
@@ -14131,7 +14144,7 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
-        "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_bone_pose.md",
         "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_ring_probe.md",
         "docs/re/native_steer_flags.md",
@@ -14530,7 +14543,7 @@
         "differential_tested": true,
         "mutation_tested": true,
         "capture_tested": false,
-        "runtime_call_site": false,
+        "runtime_call_site": true,
         "contract_reviewed": true
       },
       "tests": [
@@ -14551,14 +14564,19 @@
         "status": "reported_only"
       },
       "oracle_tests": [],
-      "runtime_call_sites": [],
+      "runtime_call_sites": [
+        {
+          "file": "src/native/bone_pose.c",
+          "calls": 2
+        }
+      ],
       "notes": [
+        "docs/re/native_bone_pose.md",
         "docs/re/native_word_copy.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No captured oracle leg for this entry.",
-        "No runtime call site; integration unverified."
+        "No captured oracle leg for this entry."
       ],
       "mutation_result_verified": {
         "status": "pass",
@@ -14996,6 +15014,7 @@
       "notes": [
         "docs/re/matrix_op_dispatch.md",
         "docs/re/motion_aim.md",
+        "docs/re/native_bone_pose.md",
         "docs/re/native_matrix_copy.md",
         "docs/re/native_matrix_io.md",
         "docs/re/native_matrix_load_wxyz.md",
@@ -15626,6 +15645,7 @@
       ],
       "notes": [
         "docs/re/matrix_op_dispatch.md",
+        "docs/re/native_bone_pose.md",
         "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_matrix_concat.md",
         "docs/re/native_matrix_concat_pair.md",
@@ -16499,6 +16519,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/matrix_op_dispatch.md",
+        "docs/re/native_bone_pose.md",
         "docs/re/native_matrix_wrappers.md",
         "docs/re/native_mutation_audit.md",
         "docs/re/native_seven_pass.md",

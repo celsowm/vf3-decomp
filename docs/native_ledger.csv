@@ -46,7 +46,7 @@ address,name,native_symbol,mapped,differential,mutation,capture,runtime_call,con
 0x0c068de4,terrain_flat,vf3_native_terrain_flat,1,1,1,0,1,1,terrain_flat_native_replay.c,terrain_flat_native_mutations.json,No captured oracle leg for this entry.
 0x0c068e0e,terrain_height,vf3_native_terrain_height,1,1,1,0,1,1,terrain_height_native_replay.c,terrain_height_native_mutations.json,No captured oracle leg for this entry.
 0x0c04a6c8,printf_core,vf3_native_printf_core,0,0,0,0,0,0,,,No native definition for vf3_native_printf_core in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
-0x0c091438,bone_pose,vf3_native_bone_pose,0,0,0,0,0,0,,,No native definition for vf3_native_bone_pose in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
+0x0c091438,bone_pose,vf3_native_bone_pose,1,1,1,0,0,1,bone_pose_native_replay.c,bone_pose_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c06e31c,edge_probe,vf3_native_edge_probe,1,1,1,0,0,1,edge_probe_native_replay.c,edge_probe_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c0cc4dc,slot_scan,vf3_native_slot_scan,1,1,1,0,0,1,slot_scan_native_replay.c,slot_scan_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c09da72,seven_pass,vf3_native_seven_pass,1,1,1,0,1,1,seven_pass_native_replay.c,seven_pass_mutations.json,No captured oracle leg for this entry.
@@ -194,7 +194,7 @@ address,name,native_symbol,mapped,differential,mutation,capture,runtime_call,con
 0x0c0cc334,frame_counter_step,vf3_native_frame_counter_step,1,1,1,0,1,1,extent_list_native_replay.c frame_counter_step_native_replay.c,frame_counter_step_native_mutations.json,No captured oracle leg for this entry.
 0x0c0cc3f0,extent_flip,vf3_native_extent_flip,1,1,1,0,1,1,extent_flip_native_replay.c extent_list_native_replay.c,extent_flip_native_mutations.json,No captured oracle leg for this entry.
 0x0c042d7c,div_signed,vf3_native_mod_s32,1,1,1,0,0,1,div_helpers_native_replay.c,div_helpers_native_mutations.json,Duplicate registry address; dispatcher serves the first row. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
-0x0c042f08,word_copy,vf3_native_word_copy,1,1,1,0,0,1,word_copy_native_replay.c,word_copy_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
+0x0c042f08,word_copy,vf3_native_word_copy,1,1,1,0,1,1,word_copy_native_replay.c,word_copy_native_mutations.json,No captured oracle leg for this entry.
 0x0c072b02,negate_copy,vf3_native_negate_copy,1,1,1,0,0,1,negate_copy_native_replay.c,negate_copy_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c073aac,hitbox_overlap,vf3_native_hitbox_overlap,1,1,1,0,0,1,hitbox_overlap_native_replay.c,hitbox_overlap_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c071694,chain_frames,vf3_native_chain_frames,1,1,1,0,0,1,chain_frames_native_replay.c,chain_frames_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
