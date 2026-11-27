@@ -49,6 +49,7 @@ static void setup(unsigned char *g)
     memset(g, 0, SIZE);
     load_image(g);
     p32(g, CTL + 0, 0x0C1A0000u);          /* the stack base */
+    p32(g, CTL + 4, STACK);                /* the frame stack pointer */
     p32(g, CTL + 8, STACK);                /* the offset */
 }
 
@@ -74,6 +75,9 @@ static int run(void)
     vf3_family_override = NULL;
     const int ok = vf3_matrix_family(ENTRY, &s, &m);
     if (!ok || m.oob) { fprintf(stderr, "guest failed (ok=%d oob=%u)\n", ok, m.oob); free(g); free(n); return 1; }
+    s.v[4] = 1;                            /* r4 = 1: pop */
+    const int ok2 = vf3_matrix_family(0x0C03C4A0u, &s, &m);
+    if (!ok2 || m.oob) { fprintf(stderr, "guest pop failed (ok=%d oob=%u)\n", ok2, m.oob); free(g); free(n); return 1; }
 
     vf3_native_aim a;
     memset(&a, 0, sizeof a);
@@ -83,6 +87,8 @@ static int run(void)
     a.sr = 0x60000000u; a.fpscr = FPSCR;
     for (int i = 0; i < 16; ++i) a.xf[i] = vf3_aim_fbits(0x40000000u + (uint32_t)i * 0x00000100u);
     vf3_aim_push_ram(&a, 0);
+    a.r[4] = 1;
+    vf3_aim_pop_ram(&a);
 
     int bad = 0;
     /* the pushed XMTRX (even floats at offset+0x40-4, -8, ...) and the control
