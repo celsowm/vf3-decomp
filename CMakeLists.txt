@@ -6745,6 +6745,7 @@ add_library(vf3nativeview STATIC
     src/native/flush.c
     src/native/joint_chain.c
     src/native/bone_pose.c
+    src/native/submit_object.c
     src/native/point_wrap.c
     src/native/pose_post.c
     src/native/capsule_chain.c
@@ -7003,6 +7004,9 @@ target_include_directories(vf3nativejointchain PRIVATE src/fight src/native)
 add_executable(vf3nativebonepose tests/bone_pose_native_replay.c)
 target_link_libraries(vf3nativebonepose PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativebonepose PRIVATE src/fight src/native)
+add_executable(vf3nativesubmitobject tests/submit_object_native_replay.c)
+target_link_libraries(vf3nativesubmitobject PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3nativesubmitobject PRIVATE src/fight src/native)
 add_executable(vf3nativepushram tests/push_ram_native_replay.c)
 target_link_libraries(vf3nativepushram PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativepushram PRIVATE src/fight src/native)
