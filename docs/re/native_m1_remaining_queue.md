@@ -1,22 +1,21 @@
 # M1 remaining work queue (2026-11-26)
 
 Regenerated from `docs/native_ledger.json` (`python tools/native_ledger.py`):
-the ledger has 226 rows / 224 unique addresses; **215 are mapped** (native
-definition + differential + mutation gate + contract review) and **11 are still
-unmapped** (10 unique addresses plus the `cos_u16`/`sin_u16` pair, which are
-mapped).  Every one of the 11 has a hand-written readable port in
+the ledger has 226 rows / 224 unique addresses; **216 are mapped** (native
+definition + differential + mutation gate + contract review) and **10 are still
+unmapped** (9 unique addresses plus the `cos_u16`/`sin_u16` pair, which are
+mapped).  Every one of the 10 has a hand-written readable port in
 `src/fight/readable.c`, so the readable source is the specification and the
 retained generated body (run through `vf3_matrix_family`) is the differential
 authority - the same two references the `rot_pair` / `state_rotate` /
-`state_resolve` / `steer_flags` / `anim_channels` / `glyph_quad` native ports
-used (all landed 2026-11-26/27).
+`state_resolve` / `steer_flags` / `anim_channels` / `glyph_quad` / `wall_flags`
+native ports used (all landed 2026-11-26/27).
 
 | Entry | Address | Group | Readable spec | Work |
 |---|---|---|---|---|
 | `bone_pose` | `0x0c091438` | C | `src/fight/bone_pose.c` | Connect transforms and blending; verify matrix stack, register and memory effects. |
 | `joint_chain` | `0x0c091c20` | C | `src/fight/joint_chain.c` | Cover hierarchy depth, parent transforms and termination (smallest of the group). |
 | `fighter_refresh` | `0x0c0b1550` | C | `src/fight/fighter_refresh.c` | Verify ordered updates and interactions with fighter state. |
-| `wall_flags` | `0x0c0cab30` | C | `src/fight/wall_flags.c` | Cover boundary/inside/outside cases and transitions. |
 | `record_select` | `0x0c08b5ac` | B | `src/fight/record_select.c` | Body belongs to its caller in the generated carrier; the readable port is the spec - decide the differential fixture explicitly. |
 | `record_sweep` | `0x0c0927e6` | B | `src/fight/record_sweep.c` | Trace iteration bounds, mutations and callbacks; exercise empty and termination paths. |
 | `printf_core` | `0x0c04a6c8` | D | `src/fight/printf_core.c` | Helpers differ from the generated body (see the assessment below); reverse-engineer the generated helpers first. |
