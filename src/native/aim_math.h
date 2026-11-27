@@ -26,6 +26,7 @@
 void vf3_aim_identity(vf3_native_aim *a);
 void vf3_aim_swap(vf3_native_aim *a);
 void vf3_aim_push_ram(vf3_native_aim *a, uint32_t src);
+void vf3_aim_pop_ram(vf3_native_aim *a);
 void vf3_aim_store(vf3_native_aim *a, uint32_t dst);
 void vf3_aim_load(vf3_native_aim *a, uint32_t src);
 void vf3_aim_copy(vf3_native_aim *a, uint32_t dst, uint32_t src);

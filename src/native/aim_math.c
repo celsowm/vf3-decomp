@@ -113,6 +113,33 @@ void vf3_aim_push_ram(vf3_native_aim *a, uint32_t src)
     vf3_aim_swap(a);                                    /* FR back */
 }
 
+/* 0x8C03C4A0: pop the XMTRX back from the RAM matrix stack at 0x8C19D2E4. */
+void vf3_aim_pop_ram(vf3_native_aim *a)
+{
+    const uint32_t ctl = 0x0C19D2E4u;
+    if ((int32_t)R(4) <= 0) R(4) = 1u;
+    uint32_t r6 = (uint32_t)(int32_t)(int16_t)(vf3_aim_h16(a, ctl) & 0xFFFFu);
+    const uint32_t sz = ((a->fpscr ^ 0x100000u) & 0x100000u) ? 8u : 4u;
+    const uint32_t r2 = (uint32_t)(int32_t)(int16_t)(vf3_aim_h16(a, ctl + 2u) & 0xFFFFu);
+    const int t1 = (int32_t)r6 >= (int32_t)R(4);
+    r6 -= R(4);
+    if (!t1) r6 = 0u;
+    R(0) = t1 ? 1u : 0u;
+    a->sr = (a->sr & ~1u) | (t1 ? 1u : 0u);
+    uint32_t r7 = vf3_aim_u32(a, ctl + 4u);
+    uint32_t r4 = (r6 << 8) >> 2;                       /* r6 << 6 */
+    const int t2 = (int32_t)r6 >= (int32_t)r2;
+    vf3_aim_set_u16(a, ctl, (uint16_t)r6);
+    r7 += r4;
+    if (!t2) vf3_aim_set_u32(a, ctl + 8u, r7);
+    for (int i = 1; i < 16; i += 2) {
+        a->fr[i] = vf3_aim_fbits(vf3_aim_u32(a, r7));
+        if (sz == 8u && i + 1 < 16) a->fr[i + 1] = vf3_aim_fbits(vf3_aim_u32(a, r7 + 4u));
+        r7 += sz;
+    }
+    a->sr = (a->sr & ~1u) | (t2 ? 1u : 0u);
+}
+
 void vf3_aim_store(vf3_native_aim *a, uint32_t dst)
 {
     memcpy(vf3_aim_p(a, dst), a->xm, sizeof a->xm);
