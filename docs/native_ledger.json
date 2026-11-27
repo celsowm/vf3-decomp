@@ -64,6 +64,7 @@
     "src/native/gd_service_stub.c",
     "src/native/gd_status_wrapper.c",
     "src/native/glyph_cache.c",
+    "src/native/glyph_quad.c",
     "src/native/halfword_frame.c",
     "src/native/handler_list.c",
     "src/native/hitbox_overlap.c",
@@ -1407,7 +1408,7 @@
         "differential_tested": true,
         "mutation_tested": true,
         "capture_tested": false,
-        "runtime_call_site": false,
+        "runtime_call_site": true,
         "contract_reviewed": true
       },
       "tests": [
@@ -1428,18 +1429,23 @@
         "status": "reported_only"
       },
       "oracle_tests": [],
-      "runtime_call_sites": [],
+      "runtime_call_sites": [
+        {
+          "file": "src/native/glyph_quad.c",
+          "calls": 1
+        }
+      ],
       "notes": [
         "docs/re/advance_continuation_plan.md",
         "docs/re/native_glyph_cache.md",
+        "docs/re/native_glyph_quad.md",
         "docs/re/native_sprite_rect_a.md",
         "docs/re/native_sprite_rect_b.md",
         "docs/re/native_tex_cell_load.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No captured oracle leg for this entry.",
-        "No runtime call site; integration unverified."
+        "No captured oracle leg for this entry."
       ],
       "mutation_result_verified": {
         "status": "pass",
@@ -1480,7 +1486,7 @@
         "differential_tested": true,
         "mutation_tested": true,
         "capture_tested": false,
-        "runtime_call_site": false,
+        "runtime_call_site": true,
         "contract_reviewed": true
       },
       "tests": [
@@ -1501,18 +1507,23 @@
         "status": "reported_only"
       },
       "oracle_tests": [],
-      "runtime_call_sites": [],
+      "runtime_call_sites": [
+        {
+          "file": "src/native/glyph_quad.c",
+          "calls": 1
+        }
+      ],
       "notes": [
         "docs/re/advance_continuation_plan.md",
         "docs/re/native_glyph_cache.md",
+        "docs/re/native_glyph_quad.md",
         "docs/re/native_sprite_rect_a.md",
         "docs/re/native_sprite_rect_b.md",
         "docs/re/native_tex_cell_load.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No captured oracle leg for this entry.",
-        "No runtime call site; integration unverified."
+        "No captured oracle leg for this entry."
       ],
       "mutation_result_verified": {
         "status": "pass",
@@ -1553,7 +1564,7 @@
         "differential_tested": true,
         "mutation_tested": true,
         "capture_tested": false,
-        "runtime_call_site": false,
+        "runtime_call_site": true,
         "contract_reviewed": true
       },
       "tests": [
@@ -1574,18 +1585,23 @@
         "status": "reported_only"
       },
       "oracle_tests": [],
-      "runtime_call_sites": [],
+      "runtime_call_sites": [
+        {
+          "file": "src/native/glyph_quad.c",
+          "calls": 1
+        }
+      ],
       "notes": [
         "docs/re/advance_continuation_plan.md",
         "docs/re/native_glyph_cache.md",
+        "docs/re/native_glyph_quad.md",
         "docs/re/native_sprite_rect_a.md",
         "docs/re/native_sprite_rect_b.md",
         "docs/re/native_tex_cell_load.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No captured oracle leg for this entry.",
-        "No runtime call site; integration unverified."
+        "No captured oracle leg for this entry."
       ],
       "mutation_result_verified": {
         "status": "pass",
@@ -1618,30 +1634,40 @@
       "plan_work": "Verify glyph positioning, UVs, colors and emitted commands, including empty or clipped cases.",
       "native_symbol": "vf3_native_glyph_quad",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/glyph_quad.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "glyph_quad_native_replay.c"
+      ],
+      "differential_target": "vf3nativeglyphquad",
+      "mutation_files": [
+        {
+          "file": "glyph_quad_native_mutations.json",
+          "matched": 10,
+          "total": 10
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_glyph_quad.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_text_cursor.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_readable_and_sdl.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_glyph_quad in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
       ]
@@ -7233,6 +7259,7 @@
       "notes": [
         "docs/re/artifact_gap.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_glyph_quad.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_sin_cos.md",
         "docs/re/native_state_resolve.md",
@@ -16089,7 +16116,7 @@
         "differential_tested": true,
         "mutation_tested": true,
         "capture_tested": false,
-        "runtime_call_site": false,
+        "runtime_call_site": true,
         "contract_reviewed": true
       },
       "tests": [
@@ -16105,14 +16132,19 @@
       ],
       "mutation_result_reported": null,
       "oracle_tests": [],
-      "runtime_call_sites": [],
+      "runtime_call_sites": [
+        {
+          "file": "src/native/glyph_quad.c",
+          "calls": 1
+        }
+      ],
       "notes": [
+        "docs/re/native_glyph_quad.md",
         "docs/re/native_m2_reachability_inventory.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No captured oracle leg for this entry.",
-        "No runtime call site; integration unverified."
+        "No captured oracle leg for this entry."
       ],
       "mutation_result_verified": {
         "status": "pass",

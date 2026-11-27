@@ -6737,6 +6737,7 @@ add_library(vf3nativeview STATIC
     src/native/wall_band.c
     src/native/steer_flags.c
     src/native/anim_channels.c
+    src/native/glyph_quad.c
     src/native/point_wrap.c
     src/native/pose_post.c
     src/native/capsule_chain.c
@@ -6971,6 +6972,9 @@ target_include_directories(vf3nativesteerflags PRIVATE src/fight src/native)
 add_executable(vf3nativeanimchannels tests/anim_channels_native_replay.c)
 target_link_libraries(vf3nativeanimchannels PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativeanimchannels PRIVATE src/fight src/native)
+add_executable(vf3nativeglyphquad tests/glyph_quad_native_replay.c)
+target_link_libraries(vf3nativeglyphquad PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3nativeglyphquad PRIVATE src/fight src/native)
 add_executable(vf3nativepointwrap tests/point_wrap_native_replay.c)
 target_link_libraries(vf3nativepointwrap PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativepointwrap PRIVATE src/fight src/native)

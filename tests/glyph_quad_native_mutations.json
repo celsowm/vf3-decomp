@@ -1,0 +1,92 @@
+[
+ {
+  "name": "col_shift",
+  "subs": [
+   [
+    "(cursor0 >> 1) & 63u",
+    "(cursor0 >> 2) & 63u"
+   ]
+  ]
+ },
+ {
+  "name": "row_shift",
+  "subs": [
+   [
+    "(cursor0 >> 7) & 63u",
+    "(cursor0 >> 8) & 63u"
+   ]
+  ]
+ },
+ {
+  "name": "ascii_cursor_advance",
+  "subs": [
+   [
+    "case FONT_ASCII:      ch = sixteen; cw = F(13); cursor += 2; break;",
+    "case FONT_ASCII:      ch = sixteen; cw = F(13); cursor += 4; break;"
+   ]
+  ]
+ },
+ {
+  "name": "narrow_code_decrement",
+  "subs": [
+   [
+    "code -= 16;\n        skip_check = 1;",
+    "code -= 32;\n        skip_check = 1;"
+   ]
+  ]
+ },
+ {
+  "name": "glyph_col_mask",
+  "subs": [
+   [
+    "code & 15u",
+    "code & 7u"
+   ]
+  ]
+ },
+ {
+  "name": "glyph_row_shift",
+  "subs": [
+   [
+    "(code & 0xF0u) >> 4",
+    "(code & 0xF0u) >> 5"
+   ]
+  ]
+ },
+ {
+  "name": "colour_scale_offset",
+  "subs": [
+   [
+    "COLOR_SCALE_TABLE + 4u * colour",
+    "COLOR_SCALE_TABLE + 4u * colour + 4u"
+   ]
+  ]
+ },
+ {
+  "name": "shade_ztilt_test",
+  "subs": [
+   [
+    "(shade & 0x0300u) != 0",
+    "(shade & 0x0200u) != 0"
+   ]
+  ]
+ },
+ {
+  "name": "header_word_offset",
+  "subs": [
+   [
+    "w32(a, frame + 64u, header);",
+    "w32(a, frame + 60u, header);"
+   ]
+  ]
+ },
+ {
+  "name": "kana_code_adjust",
+  "subs": [
+   [
+    "if (code >= 97) code -= 32;",
+    "if (code >= 97) code -= 16;"
+   ]
+  ]
+ }
+]

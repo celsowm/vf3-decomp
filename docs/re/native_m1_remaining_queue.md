@@ -1,15 +1,15 @@
 # M1 remaining work queue (2026-11-26)
 
 Regenerated from `docs/native_ledger.json` (`python tools/native_ledger.py`):
-the ledger has 226 rows / 224 unique addresses; **214 are mapped** (native
-definition + differential + mutation gate + contract review) and **12 are still
-unmapped** (11 unique addresses plus the `cos_u16`/`sin_u16` pair, which are
-mapped).  Every one of the 12 has a hand-written readable port in
+the ledger has 226 rows / 224 unique addresses; **215 are mapped** (native
+definition + differential + mutation gate + contract review) and **11 are still
+unmapped** (10 unique addresses plus the `cos_u16`/`sin_u16` pair, which are
+mapped).  Every one of the 11 has a hand-written readable port in
 `src/fight/readable.c`, so the readable source is the specification and the
 retained generated body (run through `vf3_matrix_family`) is the differential
 authority - the same two references the `rot_pair` / `state_rotate` /
-`state_resolve` / `steer_flags` / `anim_channels` native ports used (all landed
-2026-11-26/27).
+`state_resolve` / `steer_flags` / `anim_channels` / `glyph_quad` native ports
+used (all landed 2026-11-26/27).
 
 | Entry | Address | Group | Readable spec | Work |
 |---|---|---|---|---|
@@ -24,7 +24,6 @@ authority - the same two references the `rot_pair` / `state_rotate` /
 | `poly_clip_walk` | `0x0c0488e0` | D | `src/fight/poly_clip_walk.c` | Cover fully inside/outside, crossings, winding and degenerate cases. |
 | `submit_object` | `0x0c055646` | D | `src/fight/submit_object.c` | Compare object interpretation, command order and renderer side effects. |
 | `tri_strip` | `0x0c0568a0` | D | `src/fight/tri_strip.c` | Cover strip length, winding changes, degenerate vertices and output commands. |
-| `glyph_quad` | `0x0c0c13c4` | D | `src/fight/glyph_quad.c` | Verify glyph positioning, UVs, colors and emitted commands, incl. empty/clipped (readable is whole-tick exercised). |
 
 ## Sequencing notes
 
