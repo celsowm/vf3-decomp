@@ -156,7 +156,7 @@ address,name,native_symbol,mapped,differential,mutation,capture,runtime_call,con
 0x0c092b4a,segment_delta,vf3_native_segment_delta,1,1,1,0,0,1,segment_delta_native_replay.c,segment_delta_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c0927e6,record_sweep,vf3_native_record_sweep,1,1,1,0,0,1,record_sweep_native_replay.c,record_sweep_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c0c6770,steer_flags,vf3_native_steer_flags,1,1,1,0,0,1,steer_flags_native_replay.c,steer_flags_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
-0x0c0b1550,fighter_refresh,vf3_native_fighter_refresh,0,0,0,0,0,0,,,No native definition for vf3_native_fighter_refresh in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
+0x0c0b1550,fighter_refresh,vf3_native_fighter_refresh,1,1,1,0,0,1,fighter_refresh_native_replay.c,fighter_refresh_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c0cab30,wall_flags,vf3_native_wall_flags,1,1,1,0,0,1,wall_flags_native_replay.c,wall_flags_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c09dcdc,facing_update,vf3_native_facing_update,1,1,1,0,1,1,native_pose_callees_replay.c,pose_callees_facing_update_mutations.json,No captured oracle leg for this entry.
 0x0c0562e0,color_unpack,vf3_native_color_unpack,1,1,1,0,0,1,color_unpack_native_replay.c,color_unpack_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.

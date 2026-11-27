@@ -51,6 +51,7 @@
     "src/native/fdiv.c",
     "src/native/fight.c",
     "src/native/fight_tick_driver.c",
+    "src/native/fighter_refresh.c",
     "src/native/fighter_view.c",
     "src/native/float_blend.c",
     "src/native/float_scale.c",
@@ -11825,18 +11826,28 @@
       "plan_work": "Verify ordered updates and interactions with fighter state.",
       "native_symbol": "vf3_native_fighter_refresh",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/fighter_refresh.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "fighter_refresh_native_replay.c"
+      ],
+      "differential_target": "vf3nativefighterrefresh",
+      "mutation_files": [
+        {
+          "file": "fighter_refresh_native_mutations.json",
+          "matched": 6,
+          "total": 6
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
@@ -11844,11 +11855,11 @@
         "docs/re/evidence_tools.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_decomp_port.md",
+        "docs/re/native_fighter_refresh.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/plan_native_slice.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_fighter_refresh in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
       ]
@@ -12070,6 +12081,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_fighter_refresh.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md"
       ],
