@@ -51,14 +51,12 @@ it into the native shape.
   FR12..FR15 at exit are the *initial* values; the guest starts with the test's
   `0x76543210+i` pattern and a zeroed native bank diverged by exactly those four
   registers (and the stack slot they are saved to).
-- **The exit SR.T is the correction helper's leftover, not this body's.**  When
-  the second record's correction runs, the last thing to touch SR.T is the
-  helper's sine/cosine leaves (an internal `cmp/ge` / `tst` over a leftover
-  register), so the native port - which calls the native leaves that do not model
-  SR.T - leaves a different T there.  The test compares SR.T only when the second
-  correction did **not** run; the helper-leftover T is the leaves' contract, the
-  same reason `tests/rot_pair_native_replay.c` does not compare SR.  Making the
-  native sine/cosine leaves reproduce SR.T is a follow-up on the `sin_cos` entry.
+- **The exit SR.T is the correction helper's leftover, and the native leaves now
+  reproduce it.**  When the second record's correction runs, the last thing to
+  touch SR.T is the helper's sine leaf (`tst r6,r3`, the generated 0x0C03A736:
+  r6 = the quadrant, r3 = the pool pointer the caller left).  `vf3_native_sin_u16`
+  now leaves the same SR.T (see `native_sin_cos.md`), so the test compares SR.T
+  in **all** cases, not only the ones without a trailing correction.
 - The pool, the two tables and the records live in RAM (the pool is ROM in the
   image), so the fixture loads `extract/exe/1ST_READ.unsc.bin` and the generated
   helper chain reads its own pools from it - a zeroed window makes the router

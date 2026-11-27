@@ -107,6 +107,13 @@ void vf3_native_sin_u16(vf3_native_aim *a)
     const float sine = fdivv(a, fmul(a, t, two), denom);
 
     F(0) = (quadrant & 1) ? -sine : sine;
+
+    /* The generated leaf leaves SR.T from `tst r6,r3` (0x0C03A736): r6 is the
+     * quadrant and r3 is the register the caller left (the sine/cosine pool
+     * address rot_pair loads).  Reproduce it so a caller that observes T after
+     * the helper (state_resolve's exit T) sees the same value. */
+    a->sr = (a->sr & ~1u) |
+            ((((uint32_t)quadrant & R(3)) == 0u) ? 1u : 0u);
 }
 
 void vf3_native_cos_u16(vf3_native_aim *a)
