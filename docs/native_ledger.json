@@ -57,6 +57,7 @@
     "src/native/float_scale.c",
     "src/native/float_table.c",
     "src/native/float_to_short.c",
+    "src/native/flush.c",
     "src/native/format_int.c",
     "src/native/frame_call.c",
     "src/native/frame_counter_step.c",
@@ -71,6 +72,7 @@
     "src/native/hitbox_overlap.c",
     "src/native/id_bytes_submit.c",
     "src/native/jacky_parts.c",
+    "src/native/joint_chain.c",
     "src/native/loader_check_dispatch.c",
     "src/native/loader_dispatch_5238.c",
     "src/native/matrix.c",
@@ -3717,6 +3719,7 @@
       "notes": [
         "docs/re/native_call_stack_arg.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_flush.md",
         "docs/re/native_m1_progress.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md"
@@ -4244,7 +4247,7 @@
         "differential_tested": true,
         "mutation_tested": true,
         "capture_tested": false,
-        "runtime_call_site": false,
+        "runtime_call_site": true,
         "contract_reviewed": true
       },
       "tests": [
@@ -4260,9 +4263,15 @@
       ],
       "mutation_result_reported": null,
       "oracle_tests": [],
-      "runtime_call_sites": [],
+      "runtime_call_sites": [
+        {
+          "file": "src/native/joint_chain.c",
+          "calls": 1
+        }
+      ],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_joint_chain.md",
         "docs/re/native_m1_progress.md",
         "docs/re/native_scene_link.md",
         "docs/re/native_scene_slot.md",
@@ -4271,8 +4280,7 @@
         "docs/re/plan_native_slice.md"
       ],
       "limitations": [
-        "No captured oracle leg for this entry.",
-        "No runtime call site; integration unverified."
+        "No captured oracle leg for this entry."
       ],
       "mutation_result_verified": {
         "status": "pass",
@@ -4359,6 +4367,7 @@
         "docs/re/matrix_op_dispatch.md",
         "docs/re/motion_aim.md",
         "docs/re/motion_row0.md",
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_xf_store.md",
         "docs/re/oracle_recomp.md",
         "docs/re/pose_orchestration.md"
@@ -12064,29 +12073,39 @@
       "plan_work": "Cover hierarchy depth, parent transforms and termination.",
       "native_symbol": "vf3_native_joint_chain",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/joint_chain.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "joint_chain_native_replay.c"
+      ],
+      "differential_target": "vf3nativejointchain",
+      "mutation_files": [
+        {
+          "file": "joint_chain_native_mutations.json",
+          "matched": 9,
+          "total": 9
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_fighter_refresh.md",
+        "docs/re/native_joint_chain.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_joint_chain in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
       ]
@@ -14112,6 +14131,7 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_m2_reachability_inventory.md",
         "docs/re/native_ring_probe.md",
         "docs/re/native_steer_flags.md",

@@ -1,21 +1,21 @@
 # M1 remaining work queue (2026-11-26)
 
 Regenerated from `docs/native_ledger.json` (`python tools/native_ledger.py`):
-the ledger has 226 rows / 224 unique addresses; **219 are mapped** (native
-definition + differential + mutation gate + contract review) and **7 are still
-unmapped** (6 unique addresses plus the `cos_u16`/`sin_u16` pair, which are
-mapped).  Every one of the 7 has a hand-written readable port in
+the ledger has 226 rows / 224 unique addresses; **220 are mapped** (native
+definition + differential + mutation gate + contract review) and **6 are still
+unmapped** (5 unique addresses plus the `cos_u16`/`sin_u16` pair, which are
+mapped).  Every one of the 6 has a hand-written readable port in
 `src/fight/readable.c` (or `misc_wrappers.c`), so the readable source is the
 specification and the retained generated body (run through `vf3_matrix_family`)
 is the differential authority - the same two references the `rot_pair` /
 `state_rotate` / `state_resolve` / `steer_flags` / `anim_channels` /
 `glyph_quad` / `wall_flags` / `record_select` / `record_sweep` /
-`fighter_refresh` native ports used (all landed 2026-11-26/27).
+`fighter_refresh` / `joint_chain` native ports used (all landed
+2026-11-26/27).
 
 | Entry | Address | Group | Readable spec | Work |
 |---|---|---|---|---|
 | `bone_pose` | `0x0c091438` | C | `src/fight/bone_pose.c` | Connect transforms and blending; verify matrix stack, register and memory effects. |
-| `joint_chain` | `0x0c091c20` | C | `src/fight/joint_chain.c` | Cover hierarchy depth, parent transforms and termination (smallest of the group). |
 | `printf_core` | `0x0c04a6c8` | D | `src/fight/printf_core.c` | Helpers differ from the generated body (see the assessment below); reverse-engineer the generated helpers first. |
 | `display_list` | `0x0c048260` | D | `src/fight/display_list.c` | Trace list termination, command dispatch and output order. |
 | `poly_clip_walk` | `0x0c0488e0` | D | `src/fight/poly_clip_walk.c` | Cover fully inside/outside, crossings, winding and degenerate cases. |
@@ -26,16 +26,13 @@ is the differential authority - the same two references the `rot_pair` /
 
 - **Blockers for the 10 remaining (2026-11-27).**  Each needs work beyond a
   single transcription:
-  - `bone_pose` (0x8C091438), `joint_chain` (0x8C091C20): the guest keeps XMTRX
+  - `bone_pose` (0x8C091438): the guest keeps XMTRX
     and the 0x40-byte matrix stack in the RAM cell 0x8C19D2E4; the native
     `vf3_native_aim` keeps them in-struct (`a->xm` / `a->stk`).  The model
-    extension is started (XF bank + FRCHG swap, `9114ab6`).  The remaining
-    blocker for `joint_chain` is the part-drawing trampoline 0x8C0A7662, which
-    dispatches to **fixed non-native callbacks** (CALL1=0x8C03C4F0 push,
-    CALL2=0x8C03C1C0 matrix store+load, CALL3=0x8C03ECB0 / CALL4=0x8C03E8C0 /
-    CALL5=0x8C0558A0 the drawing functions, TAIL=0x8C03C4A0 pop) - a stub port
-    diverges because the guest runs the real ones.  `bone_pose` also needs the
-    non-native 0x8C03B820 / 0x8C06938C and 0x8C03C610.
+    extension is built (XF bank + FRCHG + RAM push/pop, `9114ab6`/`8345535`/
+    `6d6571b`).  `joint_chain` (0x8C091C20) landed 2026-11-27 (stub callbacks,
+    null slot node).  `bone_pose` additionally needs the non-native 0x8C03B820 /
+    0x8C06938C and 0x8C03C610, and its drawing callbacks are 350+ blocks.
   - `display_list` (0x8C048260), `tri_strip` (0x8C0568A0), `poly_clip_walk`
     (0x8C0488E0), `submit_object` (0x8C055646): the render walkers dispatch
     through **function tables** (GBR[+12], the writer table at 0x0C056A78) and
