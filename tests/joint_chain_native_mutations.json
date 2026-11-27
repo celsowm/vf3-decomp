@@ -1,0 +1,83 @@
+[
+ {
+  "name": "rounds_4",
+  "subs": [
+   [
+    "R(2) = ROUNDS;",
+    "R(2) = ROUNDS - 1;"
+   ]
+  ]
+ },
+ {
+  "name": "angles_offset",
+  "subs": [
+   [
+    "R(13) = R(5) + ANGLES;",
+    "R(13) = R(5) + ANGLES + 4;"
+   ]
+  ]
+ },
+ {
+  "name": "entry_bytes",
+  "subs": [
+   [
+    "R(13) += ENTRY_BYTES;",
+    "R(13) += ENTRY_BYTES + 2;"
+   ]
+  ]
+ },
+ {
+  "name": "reload_skip",
+  "subs": [
+   [
+    "if (a->sp > 0) memcpy(a->xm, a->stk[a->sp - 1], sizeof a->xm);",
+    "if (0) memcpy(a->xm, a->stk[a->sp - 1], sizeof a->xm);"
+   ]
+  ]
+ },
+ {
+  "name": "mirror_negate",
+  "subs": [
+   [
+    "F(6) = vf3_aim_fbits(vf3_aim_ubits(F(6)) ^ SIGN);\n        }\n        R(3) = u32(a, LOCAL(0));",
+    "}\n        R(3) = u32(a, LOCAL(0));"
+   ]
+  ]
+ },
+ {
+  "name": "part_header_offset",
+  "subs": [
+   [
+    "R(14) = R(12) + 2;",
+    "R(14) = R(12) + 4;"
+   ]
+  ]
+ },
+ {
+  "name": "ctl_block",
+  "subs": [
+   [
+    "R(3) = 0x0C19D2E4u;",
+    "R(3) = 0x0C19D2E8u;"
+   ]
+  ]
+ },
+ {
+  "name": "load_src",
+  "subs": [
+   [
+    "w32(a, LOCAL(20), R(6));",
+    "w32(a, LOCAL(20), R(5));"
+   ]
+  ]
+ },
+ {
+  "name": "epilogue_r15",
+  "subs": [
+   [
+    "R(15) = sp0;\n    a->pr = pr0;\n    return 1;",
+    "R(15) = f;\n    a->pr = pr0;\n    return 1;"
+   ]
+  ]
+ }
+]
