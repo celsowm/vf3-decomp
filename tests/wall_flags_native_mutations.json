@@ -1,0 +1,83 @@
+[
+ {
+  "name": "loop_count_27",
+  "subs": [
+   [
+    "R(2) = STEPS;",
+    "R(2) = STEPS - 1;"
+   ]
+  ]
+ },
+ {
+  "name": "type_nibble_mask",
+  "subs": [
+   [
+    "R(0) &= 15;\n    SET_T(R(0) == 4);",
+    "R(0) &= 7;\n    SET_T(R(0) == 4);"
+   ]
+  ]
+ },
+ {
+  "name": "type_select",
+  "subs": [
+   [
+    "R(6) = TYPE_A;",
+    "R(6) = TYPE_B;"
+   ]
+  ]
+ },
+ {
+  "name": "mask_store_offset",
+  "subs": [
+   [
+    "R(0) = 0x14E0;",
+    "R(0) = 0x14D0;"
+   ]
+  ]
+ },
+ {
+  "name": "mask_filter_and",
+  "subs": [
+   [
+    "R(2) = ~R(3);\n        w32(a, f, R(3));\n        R(12) &= R(2);",
+    "R(2) = ~R(3);\n        w32(a, f, R(3));\n        R(12) |= R(2);"
+   ]
+  ]
+ },
+ {
+  "name": "bit_shift",
+  "subs": [
+   [
+    "R(4) >>= 1;",
+    "R(4) >>= 2;"
+   ]
+  ]
+ },
+ {
+  "name": "speed_check",
+  "subs": [
+   [
+    "R(0) = 97;",
+    "R(0) = 98;"
+   ]
+  ]
+ },
+ {
+  "name": "ring_stride",
+  "subs": [
+   [
+    "R(7) += 12;",
+    "R(7) += 8;"
+   ]
+  ]
+ },
+ {
+  "name": "normal_store_xy",
+  "subs": [
+   [
+    "w32(a, R(14) + R(0), vf3_aim_ubits(F(13)));\n    R(0) += 4;\n    w32(a, R(14) + R(0), vf3_aim_ubits(F(15)));",
+    "w32(a, R(14) + R(0), vf3_aim_ubits(F(14)));\n    R(0) += 4;\n    w32(a, R(14) + R(0), vf3_aim_ubits(F(15)));"
+   ]
+  ]
+ }
+]

@@ -210,6 +210,7 @@
     "src/native/voice_sample.c",
     "src/native/vtable_trampoline.c",
     "src/native/wall_band.c",
+    "src/native/wall_flags.c",
     "src/native/word_copy.c",
     "src/native/world_reset.c",
     "src/native/xf_store.c",
@@ -5956,6 +5957,7 @@
       "notes": [
         "docs/re/native_range_flag.md",
         "docs/re/native_wall_band.md",
+        "docs/re/native_wall_flags.md",
         "docs/re/range_flag.md"
       ],
       "limitations": [
@@ -7913,7 +7915,8 @@
         "docs/re/artifact_gap.md",
         "docs/re/bit_alloc.md",
         "docs/re/native_bit_alloc.md",
-        "docs/re/native_mutation_audit.md"
+        "docs/re/native_mutation_audit.md",
+        "docs/re/native_wall_flags.md"
       ],
       "limitations": [
         "No runtime call site; integration unverified."
@@ -9636,7 +9639,8 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_ring_probe.md",
-        "docs/re/native_wall_band.md"
+        "docs/re/native_wall_band.md",
+        "docs/re/native_wall_flags.md"
       ],
       "limitations": [
         "No captured oracle leg for this entry.",
@@ -11835,18 +11839,28 @@
       "plan_work": "Cover boundary/inside/outside cases and transitions.",
       "native_symbol": "vf3_native_wall_flags",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/wall_flags.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "wall_flags_native_replay.c"
+      ],
+      "differential_target": "vf3nativewallflags",
+      "mutation_files": [
+        {
+          "file": "wall_flags_native_mutations.json",
+          "matched": 9,
+          "total": 9
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
@@ -11854,11 +11868,11 @@
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_wall_band.md",
+        "docs/re/native_wall_flags.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_wall_flags in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
       ]
@@ -13334,6 +13348,7 @@
       "notes": [
         "docs/re/native_count_leading.md",
         "docs/re/native_wall_band.md",
+        "docs/re/native_wall_flags.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -15717,6 +15732,7 @@
         "docs/re/native_strip_light.md",
         "docs/re/native_timecode_digits.md",
         "docs/re/native_wall_band.md",
+        "docs/re/native_wall_flags.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md",
         "docs/re/ring_bound.md",
