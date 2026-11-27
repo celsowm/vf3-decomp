@@ -44,7 +44,7 @@ address,name,native_symbol,mapped,differential,mutation,capture,runtime_call,con
 0x0c09d670,anim_channels,vf3_native_anim_channels,0,0,0,0,0,0,,,No native definition for vf3_native_anim_channels in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c068d54,terrain_wrap,vf3_native_terrain_wrap,1,1,1,0,1,1,terrain_wrap_native_replay.c,terrain_wrap_native_mutations.json,No captured oracle leg for this entry.
 0x0c068de4,terrain_flat,vf3_native_terrain_flat,1,1,1,0,1,1,terrain_flat_native_replay.c,terrain_flat_native_mutations.json,No captured oracle leg for this entry.
-0x0c068e0e,terrain_height,vf3_native_terrain_height,1,1,1,0,0,1,terrain_height_native_replay.c,terrain_height_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
+0x0c068e0e,terrain_height,vf3_native_terrain_height,1,1,1,0,1,1,terrain_height_native_replay.c,terrain_height_native_mutations.json,No captured oracle leg for this entry.
 0x0c04a6c8,printf_core,vf3_native_printf_core,0,0,0,0,0,0,,,No native definition for vf3_native_printf_core in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c091438,bone_pose,vf3_native_bone_pose,0,0,0,0,0,0,,,No native definition for vf3_native_bone_pose in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c06e31c,edge_probe,vf3_native_edge_probe,1,1,1,0,0,1,edge_probe_native_replay.c,edge_probe_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
@@ -155,7 +155,7 @@ address,name,native_symbol,mapped,differential,mutation,capture,runtime_call,con
 0x0c039c70,float_scale_b,vf3_native_float_scale,1,1,1,0,0,1,float_scale_native_replay.c,float_scale_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c092b4a,segment_delta,vf3_native_segment_delta,1,1,1,0,0,1,segment_delta_native_replay.c,segment_delta_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c0927e6,record_sweep,vf3_native_record_sweep,0,0,0,0,0,0,,,No native definition for vf3_native_record_sweep in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
-0x0c0c6770,steer_flags,vf3_native_steer_flags,0,0,0,0,0,0,,,No native definition for vf3_native_steer_flags in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
+0x0c0c6770,steer_flags,vf3_native_steer_flags,1,1,1,0,0,1,steer_flags_native_replay.c,steer_flags_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c0b1550,fighter_refresh,vf3_native_fighter_refresh,0,0,0,0,0,0,,,No native definition for vf3_native_fighter_refresh in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c0cab30,wall_flags,vf3_native_wall_flags,0,0,0,0,0,0,,,No native definition for vf3_native_wall_flags in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c09dcdc,facing_update,vf3_native_facing_update,1,1,1,0,1,1,native_pose_callees_replay.c,pose_callees_facing_update_mutations.json,No captured oracle leg for this entry.

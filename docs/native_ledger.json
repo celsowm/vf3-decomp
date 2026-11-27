@@ -167,6 +167,7 @@
     "src/native/state_resolve.c",
     "src/native/state_rotate.c",
     "src/native/status_flags.c",
+    "src/native/steer_flags.c",
     "src/native/strip_light.c",
     "src/native/strip_vertex_lit.c",
     "src/native/strlen.c",
@@ -3589,7 +3590,7 @@
         "differential_tested": true,
         "mutation_tested": true,
         "capture_tested": false,
-        "runtime_call_site": false,
+        "runtime_call_site": true,
         "contract_reviewed": true
       },
       "tests": [
@@ -3610,7 +3611,12 @@
         "status": "reported_only"
       },
       "oracle_tests": [],
-      "runtime_call_sites": [],
+      "runtime_call_sites": [
+        {
+          "file": "src/native/steer_flags.c",
+          "calls": 1
+        }
+      ],
       "notes": [
         "docs/re/native_terrain_flat.md",
         "docs/re/native_terrain_height.md",
@@ -3618,8 +3624,7 @@
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
-        "No captured oracle leg for this entry.",
-        "No runtime call site; integration unverified."
+        "No captured oracle leg for this entry."
       ],
       "mutation_result_verified": {
         "status": "pass",
@@ -5907,6 +5912,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_range_flag.md",
+        "docs/re/native_wall_band.md",
         "docs/re/range_flag.md"
       ],
       "limitations": [
@@ -9585,7 +9591,8 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
-        "docs/re/native_ring_probe.md"
+        "docs/re/native_ring_probe.md",
+        "docs/re/native_wall_band.md"
       ],
       "limitations": [
         "No captured oracle leg for this entry.",
@@ -11704,18 +11711,28 @@
       "plan_work": "Check flag combinations and thresholds using evidence from the body.",
       "native_symbol": "vf3_native_steer_flags",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/steer_flags.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
         "capture_tested": false,
         "runtime_call_site": false,
-        "contract_reviewed": false
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "steer_flags_native_replay.c"
+      ],
+      "differential_target": "vf3nativesteerflags",
+      "mutation_files": [
+        {
+          "file": "steer_flags_native_mutations.json",
+          "matched": 10,
+          "total": 10
+        }
+      ],
       "mutation_result_reported": null,
       "oracle_tests": [],
       "runtime_call_sites": [],
@@ -11725,7 +11742,6 @@
         "docs/re/plan_native_slice.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_steer_flags in vf3nativeview/vf3nativegame.",
         "No captured oracle leg for this entry.",
         "No runtime call site; integration unverified."
       ]
@@ -11792,6 +11808,7 @@
       "notes": [
         "docs/re/native_completion_plan.md",
         "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_wall_band.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
       ],
@@ -13271,6 +13288,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_count_leading.md",
+        "docs/re/native_wall_band.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -13409,6 +13427,10 @@
       "runtime_call_sites": [
         {
           "file": "src/native/edge_probe.c",
+          "calls": 1
+        },
+        {
+          "file": "src/native/steer_flags.c",
           "calls": 1
         }
       ],
@@ -13920,6 +13942,10 @@
       "runtime_call_sites": [
         {
           "file": "src/native/ring_probe.c",
+          "calls": 1
+        },
+        {
+          "file": "src/native/steer_flags.c",
           "calls": 1
         }
       ],
@@ -15642,6 +15668,7 @@
         "docs/re/native_mem_fill.md",
         "docs/re/native_strip_light.md",
         "docs/re/native_timecode_digits.md",
+        "docs/re/native_wall_band.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md",
         "docs/re/ring_bound.md",

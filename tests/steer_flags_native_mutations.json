@@ -1,0 +1,92 @@
+[
+ {
+  "name": "loop_count_27",
+  "subs": [
+   [
+    "R(13) = 28;",
+    "R(13) = 27;"
+   ]
+  ]
+ },
+ {
+  "name": "mode_mask_14",
+  "subs": [
+   [
+    "R(4) = 15;",
+    "R(4) = 14;"
+   ]
+  ]
+ },
+ {
+  "name": "boundary_stride_8",
+  "subs": [
+   [
+    "R(9) += 12;",
+    "R(9) += 8;"
+   ]
+  ]
+ },
+ {
+  "name": "ring_second_offset_100",
+  "subs": [
+   [
+    "R(4) += 104;",
+    "R(4) += 100;"
+   ]
+  ]
+ },
+ {
+  "name": "ring_minmax_offset",
+  "subs": [
+   [
+    "R(0) = 0x1594;",
+    "R(0) = 0x1598;"
+   ]
+  ]
+ },
+ {
+  "name": "flag_byte_from_r12",
+  "subs": [
+   [
+    "vf3_aim_set_u8(a, R(14) + R(0), (uint8_t)R(13));",
+    "vf3_aim_set_u8(a, R(14) + R(0), (uint8_t)R(12));"
+   ]
+  ]
+ },
+ {
+  "name": "r11_flag_inverted",
+  "subs": [
+   [
+    "w32(a, R(12) + 16, (R(4) & R(3)) ? 1u : 0u);",
+    "w32(a, R(12) + 16, (R(4) & R(3)) ? 0u : 1u);"
+   ]
+  ]
+ },
+ {
+  "name": "ring_second_from_wrong",
+  "subs": [
+   [
+    "F(14) = vf3_aim_fbits(u32(a, R(4)));",
+    "F(14) = vf3_aim_fbits(u32(a, R(4) + 4u));"
+   ]
+  ]
+ },
+ {
+  "name": "r13_from_r10",
+  "subs": [
+   [
+    "R(13) = R(11);",
+    "R(13) = R(10);"
+   ]
+  ]
+ },
+ {
+  "name": "contact_normal_offset",
+  "subs": [
+   [
+    "R(0) = 0x13A8;",
+    "R(0) = 0x13AC;"
+   ]
+  ]
+ }
+]
