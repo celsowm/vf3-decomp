@@ -25,6 +25,7 @@ typedef struct {
     float stk[16][16];       /* the matrix stack */
     int sp;
     float fr[16];            /* the FR bank */
+    float xf[16];            /* the XF (shadow) bank - FRCHG swaps fr <-> xf */
     uint32_t r[16];          /* r0..r15 */
     uint32_t pr, sr, fpscr;
     uint32_t fpul;           /* the FPUL register (guest r53) */

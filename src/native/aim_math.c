@@ -64,6 +64,16 @@ void vf3_aim_pop(vf3_native_aim *a)
 
 void vf3_aim_identity(vf3_native_aim *a) { vf3_native_matrix_identity(a->xm); }
 
+/* FRCHG: swap the FR and XF (shadow) register banks. */
+void vf3_aim_swap(vf3_native_aim *a)
+{
+    for (int i = 0; i < 16; ++i) {
+        float t = a->fr[i];
+        a->fr[i] = a->xf[i];
+        a->xf[i] = t;
+    }
+}
+
 void vf3_aim_store(vf3_native_aim *a, uint32_t dst)
 {
     memcpy(vf3_aim_p(a, dst), a->xm, sizeof a->xm);
