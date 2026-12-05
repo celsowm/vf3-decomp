@@ -11,7 +11,7 @@ int vf3_scene_replay_transition_c(uint32_t,vf3_matrix_state*,const vf3_ram_map*)
 int vf3_replay_pair_reset_c(vf3_matrix_state*,const vf3_ram_map*);
 int vf3_replay_action_reset_c(vf3_matrix_state*,const vf3_ram_map*);
 int vf3_replay_orientation_reset_c(vf3_matrix_state*,const vf3_ram_map*);
-int vf3_scene_round_decision_c(vf3_matrix_state*,const vf3_ram_map*);
+int vf3_scene_round_decision_c(vf3_matrix_state*,const vf3_ram_map*,uint32_t);
 int vf3_result_statistics_c(vf3_matrix_state*,const vf3_ram_map*);
 int vf3_result_record_entry_c(vf3_matrix_state*,const vf3_ram_map*);
 int vf3_tenpp_survey_adapter(uint32_t,vf3_matrix_state*,const vf3_ram_map*);
@@ -220,6 +220,8 @@ uint32_t vf3_matrix_read(const vf3_ram_map *ram,uint32_t addr,unsigned size) {
  * is how the game fills its geometry buffers and hands display lists to the TA. The stores
  * stay visible to the device hook so existing device logs are unchanged. */
 static uint32_t vf3_sq_buf[2][8], vf3_sq_qacr[2];
+/* test hook: clear both store queues and their QACRs (a replay starts every case from empty queues) */
+void vf3_sq_reset(void) { memset(vf3_sq_buf,0,sizeof vf3_sq_buf); memset(vf3_sq_qacr,0,sizeof vf3_sq_qacr); }
 int vf3_sq_model;
 void (*vf3_ta_flush_hook)(const uint32_t *words, unsigned n);
 void (*vf3_vram_hook)(uint32_t dest, uint32_t value);
@@ -1486,6 +1488,7 @@ uint32_t vf3_matrix_call_alias=0u;
 uint32_t vf3_matrix_call_alias_pc=0xffffffffu;
 static int vf3_matrix_family_core(uint32_t entry,vf3_matrix_state*s,const vf3_ram_map*ram) {
     uint32_t audio_alias=(entry&0x80000000u)?0x8c000000u:0x0c000000u;
+    const uint32_t raw_entry = entry;
     const uint32_t queue=0x0C19D2E4u;
     entry&=0x1FFFFFFFu;
     if(!vf3_fpu_supported(FPSCR)) return 0;
@@ -1523,7 +1526,11 @@ static int vf3_matrix_family_core(uint32_t entry,vf3_matrix_state*s,const vf3_ra
     if(entry==0x0c0a91dau) return vf3_replay_pair_reset_c(s,ram);
     if(entry==0x0c0a92c8u) return vf3_replay_action_reset_c(s,ram);
     if(entry==0x0c0a9444u) return vf3_replay_orientation_reset_c(s,ram);
-    if(entry==0x0c098c62u) return vf3_scene_round_decision_c(s,ram);
+    if(entry==0x0c098c62u) {
+        const uint32_t alias = vf3_matrix_call_alias_pc == entry
+            ? vf3_matrix_call_alias : raw_entry;
+        return vf3_scene_round_decision_c(s,ram,alias & 0xe0000000u);
+    }
     if(entry==0x0c09d138u) return vf3_result_statistics_c(s,ram);
     if(entry==0x0c0698ecu) return vf3_result_record_entry_c(s,ram);
     if(entry==0x0c0c3210u) return vf3_selection_unlock_c(s,ram);
@@ -1858,6 +1865,7 @@ if(vf3_c101_adapter_contains(entry)) return vf3_c101_adapter(entry,s,ram);
         if(vf3_c82_adapter_contains(entry)) return vf3_c82_adapter(entry,s,ram);
         if(vf3_c90_adapter_contains(entry)) return vf3_c90_adapter(entry,s,ram);
         if(vf3_c90b_adapter_contains(entry)) return vf3_c90b_adapter(entry,s,ram);
+        if(vf3_camera_mode23_recovery_contains(entry)) return vf3_camera_mode23_recovery(entry,s,ram);
         if(vf3_c90d_adapter_contains(entry)) return vf3_c90d_adapter(entry,s,ram);
         if(vf3_c90e_adapter_contains(entry)) return vf3_c90e_adapter(entry,s,ram);
         if(vf3_c90f_adapter_contains(entry)) return vf3_c90f_adapter(entry,s,ram);
@@ -2196,6 +2204,15 @@ if(vf3_c101_adapter_contains(entry)) return vf3_c101_adapter(entry,s,ram);
         if(vf3_offinv_b02_adapter_contains(entry)) return vf3_offinv_b02_adapter(entry,s,ram);
         if(vf3_offinv_b03_adapter_contains(entry)) return vf3_offinv_b03_adapter(entry,s,ram);
         if(vf3_offinv_b04_adapter_contains(entry)) return vf3_offinv_b04_adapter(entry,s,ram);
+        extern int vf3_display_clip_recovery_contains(uint32_t);
+        extern int vf3_display_clip_recovery(uint32_t,vf3_matrix_state*,const vf3_ram_map*);
+        extern int vf3_display_light_recovery_contains(uint32_t);
+        extern int vf3_display_light_recovery(uint32_t,vf3_matrix_state*,const vf3_ram_map*);
+        extern int vf3_camera_dispatch_recovery_contains(uint32_t);
+        extern int vf3_camera_dispatch_recovery(uint32_t,vf3_matrix_state*,const vf3_ram_map*);
+        if(vf3_display_clip_recovery_contains(entry)) return vf3_display_clip_recovery(entry,s,ram);
+        if(vf3_display_light_recovery_contains(entry)) return vf3_display_light_recovery(entry,s,ram);
+        if(vf3_camera_dispatch_recovery_contains(entry)) return vf3_camera_dispatch_recovery(entry,s,ram);
         return vf3_matrix_adapter(entry,s,ram);
     }
     s->pc=R(16);

@@ -7,6 +7,10 @@
 
 #include "fighter_view.h"
 
+int vf3_native_akira_body_init(SDL_Renderer *renderer,
+    const void *pol, uint32_t pol_size, const void *tex, size_t tex_size,
+    vf3_fighter_raster *raster, vf3_fighter_view *out);
+
 typedef enum {
     VF3_NATIVE_AKIRA_PART_EMPTY = 0,
     VF3_NATIVE_AKIRA_PART_MKAO_AKI,

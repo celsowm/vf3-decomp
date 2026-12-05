@@ -1,0 +1,4 @@
+# Capture the callback and each of its model dispatches with the live XF bank.
+pc 0x0c08814c
+exitpc 0x0c08814c 0x0c0881a8
+pc 0x0c0a7662

@@ -35,6 +35,7 @@ typedef struct {
     unsigned steps_budget_used;   /* guest basic-block budget consumed */
     unsigned budget_left;         /* the step budget still left when the run ended */
     unsigned readable_calls;      /* calls served by readable ports */
+    unsigned native_display_calls; /* calls served by the opt-in native display walker */
     unsigned unowned_calls;       /* calls into code nobody ported (each one is a failure) */
     uint32_t first_unowned;
     unsigned bios_calls;          /* BIOS GD-ROM syscalls served by the attached model */

@@ -42,6 +42,9 @@ def build(recipe: dict) -> str:
             raise ValueError(f"variant {index} must be an object")
         if index:
             lines.append(f"seed 0x{trigger:08x}")
+        if "target_pc" in variant:
+            variant_target = number(variant["target_pc"], f"variant {index} target_pc")
+            lines.append(f"target 0x{trigger:08x} 0x{variant_target:08x}")
         registers = variant.get("registers", {})
         memory = variant.get("memory", {})
         if not isinstance(registers, dict) or not isinstance(memory, dict):

@@ -57,6 +57,10 @@ float   *vf3_aim_p(vf3_native_aim *a, uint32_t addr);
 uint32_t vf3_aim_adr(vf3_native_aim *a, const float *p);
 float    vf3_aim_fbits(uint32_t u);
 uint32_t vf3_aim_ubits(float f);
+/* SH-4 result flush: with FPSCR.DN (0x00040000) set, a denormal result is
+ * replaced by a zero of the same sign.  Every native FP helper that returns a
+ * result goes through it, as the reference's flush() does. */
+float vf3_aim_flush(const vf3_native_aim *a, float f);
 
 /* byte / halfword / word writers for the pose callee frames (ram access) */
 uint8_t  vf3_aim_u8(vf3_native_aim *a, uint32_t addr);
@@ -64,5 +68,11 @@ void     vf3_aim_set_u16(vf3_native_aim *a, uint32_t addr, uint16_t v);
 void     vf3_aim_set_u8(vf3_native_aim *a, uint32_t addr, uint8_t v);
 void     vf3_aim_set_u32(vf3_native_aim *a, uint32_t addr, uint32_t v);
 uint32_t vf3_aim_u32(vf3_native_aim *a, uint32_t addr);
+
+/* store-queue aware word store: 0xE0000000.. fills the queue (when sq_model is
+ * set) and also reaches the device sink; the QACR pair is recorded; anything
+ * else is a plain vf3_aim_set_u32.  PREF bursts a queue to its QACR area. */
+void vf3_aim_store32(vf3_native_aim *a, uint32_t addr, uint32_t v);
+void vf3_aim_pref(vf3_native_aim *a, uint32_t addr);
 
 #endif

@@ -115,8 +115,6 @@ def stream_lengths(ops: bytes, counts: bytes) -> tuple[int, int]:
         elif op == 2:
             tuple_bytes += (count + 2) * 4
         elif op >= 3:
-            # Exact-key evaluation can advance eight bytes beyond the
-            # interpolation path, so keep the same safe bound as mt.c.
             tuple_bytes += count * 12 + 16
     if count_cursor != len(counts):
         raise ValueError("captured count stream contains bytes beyond the opcode map")

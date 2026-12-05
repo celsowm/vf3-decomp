@@ -5,7 +5,25 @@
 #include <SDL3/SDL.h>
 
 #include "fight.h"
+#include "fight_camera.h"
 #include "pol_mesh.h"
+#include "terrain_height.h"
+
+typedef struct vf3_stage_camera vf3_stage_camera;
+
+typedef struct {
+    SDL_Texture *texture;
+    uint32_t *pixels;
+    float *depth;
+    int width, height;
+    float actor_depth, actor_scale;
+    const vf3_stage_camera *camera;
+} vf3_fighter_raster;
+
+typedef struct {
+    uint32_t *pixels;
+    uint32_t width, height;
+} vf3_fighter_texture;
 
 typedef struct {
     PolScene scene;
@@ -14,6 +32,9 @@ typedef struct {
     int *indices;
     uint32_t *depth_order;
     uint32_t texture_count;
+    vf3_fighter_raster *raster;
+    vf3_fighter_texture *cpu_textures;
+    float *vertex_depth;
 } vf3_fighter_view;
 
 enum {
@@ -27,6 +48,19 @@ int vf3_fighter_view_init(SDL_Renderer *renderer,
                           const void *pol_data, uint32_t pol_size,
                           const void *tex_data, size_t tex_size,
                           vf3_fighter_view *out);
+int vf3_fighter_view_init_raster(SDL_Renderer *renderer,
+    const void *pol_data, uint32_t pol_size, const void *tex_data, size_t tex_size,
+    vf3_fighter_raster *raster, vf3_fighter_view *out);
+int vf3_fighter_view_init_linked(SDL_Renderer *renderer,
+    const void *pol_data, uint32_t pol_size, const void *tex_data, size_t tex_size,
+    vf3_fighter_raster *raster, const PolLinkNode *nodes, uint32_t node_count,
+    vf3_fighter_view *out);
+int vf3_fighter_raster_init(SDL_Renderer *renderer, int width, int height,
+                            vf3_fighter_raster *raster);
+void vf3_fighter_raster_clear(vf3_fighter_raster *raster);
+bool vf3_fighter_raster_present(SDL_Renderer *renderer, vf3_fighter_raster *raster);
+void vf3_fighter_raster_free(vf3_fighter_raster *raster);
+bool vf3_save_preview_png(SDL_Surface *surface, const char *path);
 void vf3_fighter_view_free(vf3_fighter_view *view);
 void vf3_fighter_view_draw(SDL_Renderer *renderer, vf3_fighter_view *view,
                            const vf3_native_fighter *fighter,
@@ -70,14 +104,102 @@ int vf3_fighter_view_attachment_mesh_depth(
                    [VF3_NATIVE_ATTACHMENT_MATRIX_FLOATS],
     const float scene_matrix[VF3_NATIVE_ATTACHMENT_MATRIX_FLOATS],
     uint32_t attachment_index, float *out_depth);
+
+/* Each pair maps a vertex in the mesh to the corresponding point in a
+ * neighboring attachment. A zero point count describes a rigid mesh. */
+typedef struct {
+    float source[3], target[3];
+} vf3_fighter_seam_point;
+
+typedef struct {
+    const vf3_fighter_seam_point *points;
+    size_t point_count;
+    uint32_t target_attachment;
+    bool mirror_z;
+} vf3_fighter_mesh_seam;
+
+typedef struct {
+    vf3_fighter_view *view;
+    uint32_t mesh_index, attachment_index;
+    float depth;
+} vf3_fighter_mesh_draw;
+
+int vf3_fighter_view_queue_mesh(vf3_fighter_mesh_draw *draws,
+    size_t *count, size_t capacity, vf3_fighter_view *view,
+    uint32_t mesh_index, uint32_t attachment_index,
+    const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], const float scene_matrix[16]);
+int vf3_fighter_view_queue_links(vf3_fighter_mesh_draw *draws,
+    size_t *count, size_t capacity, vf3_fighter_view *view,
+    const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], const float scene_matrix[16]);
+int vf3_fighter_view_draw_queued(SDL_Renderer *renderer, const vf3_fighter_mesh_draw *draws,
+    size_t count, const vf3_native_fighter *fighter,
+    const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], const float scene_matrix[16],
+    const vf3_fighter_mesh_seam seams[VF3_NATIVE_ATTACHMENT_COUNT],
+    float center_x, float ground_y, float scale);
+
 int vf3_fighter_view_draw_attachment_mesh(
     SDL_Renderer *renderer, vf3_fighter_view *view,
     const vf3_native_fighter *fighter, uint32_t mesh_index,
     const float matrices[VF3_NATIVE_ATTACHMENT_COUNT]
                    [VF3_NATIVE_ATTACHMENT_MATRIX_FLOATS],
     const float scene_matrix[VF3_NATIVE_ATTACHMENT_MATRIX_FLOATS],
-    uint32_t attachment_index, float center_x, float ground_y, float scale);
+    uint32_t attachment_index, const vf3_fighter_mesh_seam *seam,
+    float center_x, float ground_y, float scale);
+struct vf3_stage_camera {
+    float x, y, z, depth;
+    vf3_camera_filter filter;
+    vf3_camera_orbit orbit;
+    vf3_camera_profile profile;
+    unsigned profile_style;
+    vf3_camera_motion anchors[2], eye, target;
+    float view[16];
+    float lens_scale;
+    bool tracking;
+};
+
+typedef struct {
+    float x, y, scale, depth;
+} vf3_stage_projection;
+
+typedef struct {
+    float x, y, width, height;
+    float u_end, v_start, v_end;
+    uint8_t texture_page;
+    bool nearest;
+} vf3_stage_sky_sprite;
+
+enum { VF3_STAGE_SKY_MAX_SPRITES = 8 };
+size_t vf3_stage_st01_sky(const vf3_camera_filter *camera, float left_edge, float right_edge,
+                          vf3_stage_sky_sprite sprites[VF3_STAGE_SKY_MAX_SPRITES]);
+/* ST0C's sky sprites in the retail 640x480 viewport, in submission order. */
+size_t vf3_stage_st0c_sky(const vf3_camera_filter *camera,
+                         vf3_stage_sky_sprite sprites[4]);
+
+typedef struct {
+    const uint8_t *samples;
+    uint8_t stage;
+    const vf3_st0b_platform *platforms; /* Borrowed ST0B regions from the current tick. */
+} vf3_stage_heightmap;
+
+/* Open the 128-by-128 height grid referenced by the retail CLI header. */
+bool vf3_stage_heightmap_open(vf3_stage_heightmap *map, uint8_t stage,
+                              const void *data, size_t size);
+float vf3_stage_height(const vf3_stage_heightmap *map, float x, float z);
+
+/* Anchors have already converted world Z to camera-space Z. */
+vf3_stage_camera vf3_stage_camera_track(vf3_stage_camera camera,
+    const vf3_stage_heightmap *terrain, const float anchors[2][3],
+    const uint8_t kinds[2], bool snap);
+vf3_stage_camera vf3_stage_camera_blend(vf3_stage_camera previous,
+    vf3_stage_camera current, float alpha);
+vf3_stage_projection vf3_stage_project(const vf3_stage_camera *camera,
+                                        float x, float y, float z);
+void vf3_stage_fighter_position(const vf3_stage_heightmap *terrain,
+    const vf3_native_fighter *fighter, float position[3]);
 void vf3_stage_view_draw(SDL_Renderer *renderer, vf3_fighter_view *view,
-                         float center_x, float ground_y, float scale);
+                         vf3_stage_camera camera);
+/* Draw a POL model at the stage-object region's column-major transform. */
+bool vf3_stage_view_draw_model(SDL_Renderer *renderer, vf3_fighter_view *view,
+    const vf3_stage_camera *camera, uint32_t slot, const float region_matrix[16]);
 
 #endif

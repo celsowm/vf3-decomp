@@ -84,3 +84,67 @@ void vf3_native_terrain_height(vf3_native_aim *a)
     }
     F(0)=rd(a,res);R(15)=sp;R(14)=s14;R(13)=s13;a->pr=pr;
 }
+
+static float grid_sample(const uint8_t *grid, unsigned index)
+{
+    const uint8_t *sample = grid + 4u * index;
+    return vf3_aim_fbits((uint32_t)sample[0] | (uint32_t)sample[1] << 8 |
+                        (uint32_t)sample[2] << 16 | (uint32_t)sample[3] << 24);
+}
+
+static float st0b_grid_height(const uint8_t *grid, float x, float z)
+{
+    const float gx = fmaf(5.0f, x, 64.0f);
+    const float gz = fmaf(5.0f, z, 64.0f);
+    const unsigned ix = (unsigned)gx, iz = (unsigned)gz;
+    const unsigned index = iz * 128u + ix;
+    const float u = gx - (float)ix, v = gz - (float)iz;
+    const float inv_u = 1.0f - u, inv_v = 1.0f - v;
+    volatile float a = grid_sample(grid, index) * inv_u;
+    volatile float b = grid_sample(grid, index + 1u) * u;
+    const float c = grid_sample(grid, index + 128u) * inv_u;
+    const float d = grid_sample(grid, index + 129u) * u;
+    a *= inv_v;
+    b *= inv_v;
+    return fmaf(v, c, a) + fmaf(v, d, b);
+}
+
+static int within_region(float coordinate, float center, float size)
+{
+    /* Region selector 0x0C087A40: half extent and the retail edge tolerance. */
+    const float half = size * 0.5f;
+    const float upper = coordinate - (half + center);
+    const float lower = coordinate - (center - half);
+    return upper < 0.01f && lower > -0.01f;
+}
+
+float vf3_st0b_terrain_height(const uint8_t *grid,
+    const vf3_st0b_platform platforms[VF3_ST0B_PLATFORM_COUNT], float x, float z)
+{
+    const int rounding = fegetround();
+    fesetround(FE_TOWARDZERO);
+    x = fminf(12.0f, fmaxf(-12.0f, x));
+    z = fminf(12.0f, fmaxf(-12.0f, z));
+    float height = st0b_grid_height(grid, x, z);
+    for (unsigned i = 0; i < VF3_ST0B_PLATFORM_COUNT; ++i) {
+        const vf3_st0b_platform *region = &platforms[i];
+        if (!within_region(x, region->origin[0], region->size_xz[0]) ||
+            !within_region(z, region->origin[2], region->size_xz[1]))
+            continue;
+        /* 0x0C087ACE removes the base origin and negates local Z before
+         * transforming the collision point with the first region matrix. */
+        const float local_x = x - region->origin[0];
+        const float local_y = height - region->origin[1];
+        const float local_z = -(z - region->origin[2]);
+        const float *m = region->matrix;
+        volatile double y = (double)m[1] * local_x;
+        y += (double)m[5] * local_y;
+        y += (double)m[9] * local_z;
+        y += m[13];
+        volatile float transformed = (float)y;
+        height = transformed;
+        break;
+    }
+    fesetround(rounding);
+    return height;
+}

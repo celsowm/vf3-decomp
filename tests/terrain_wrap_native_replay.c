@@ -34,6 +34,8 @@ int vf3_terrain_wrap_entry(vf3_matrix_state *s, const vf3_ram_map *ram);
 #define LIT_TENTH_ROM 0x8C068E54u
 #define LIT_SCALE_MIR 0x0C068E50u
 #define LIT_TENTH_MIR 0x0C068E54u
+#define RETAIL_SCALE 0x3f44ec4fu
+#define RETAIL_TENTH 0x3dccccccu
 
 static uint8_t *ram;
 static uint8_t *pool;
@@ -57,10 +59,8 @@ static void seed(uint32_t type, float x, float z)
     memset(ram, 0x6c, RAM_SIZE);
     memset(pool, 0, 0x40);
     wf(X, x); wf(Z, z);
-    float scale = 0.769f, tenth = 0.1f;
-    uint32_t sc, te; memcpy(&sc, &scale, 4); memcpy(&te, &tenth, 4);
-    wp32(LIT_SCALE_ROM, sc); wp32(LIT_TENTH_ROM, te);
-    wf(LIT_SCALE_MIR, scale); wf(LIT_TENTH_MIR, tenth);
+    wp32(LIT_SCALE_ROM, RETAIL_SCALE); wp32(LIT_TENTH_ROM, RETAIL_TENTH);
+    w32(LIT_SCALE_MIR, RETAIL_SCALE); w32(LIT_TENTH_MIR, RETAIL_TENTH);
 }
 
 static void setup_guest(vf3_matrix_state *s, vf3_ram_map *map, vf3_ram_win *win,
@@ -107,6 +107,7 @@ static int compare_one(uint32_t type, float x, float z)
         return 1;
     }
 
+    const uint32_t expected_x = r32(X), expected_z = r32(Z);
     seed(type, x, z);
     vf3_native_aim a;
     memset(&a, 0, sizeof a);
@@ -123,10 +124,11 @@ static int compare_one(uint32_t type, float x, float z)
     int bad = 0;
 
     /* written x/z */
-    for (int e = 0; e < 2; ++e) {
-        uint32_t addr = X + 4u * (unsigned)e;
-        uint32_t nv = vf3_aim_u32(&a, addr), gv = r32(addr);
-        if (nv != gv) fprintf(stderr, "  [%u %g,%g] ramp[%d]: native %08x guest %08x\n", type, x, z, e, nv, gv), bad++;
+    if (vf3_aim_u32(&a, X) != expected_x || vf3_aim_u32(&a, Z) != expected_z ||
+        vf3_aim_ubits(vf3_native_terrain_axis((uint8_t)type, x)) != expected_x ||
+        vf3_aim_ubits(vf3_native_terrain_axis((uint8_t)type, z)) != expected_z) {
+        fprintf(stderr, "  [%u %g,%g] terrain coordinates differ from retail\n", type, x, z);
+        ++bad;
     }
 
     /* FR outputs against the guest's FR bank */
@@ -154,15 +156,17 @@ static int compare_one(uint32_t type, float x, float z)
     /* independent model */
     if (type == 2 || type == 7) {
         int saved = fegetround(); fesetround(FE_TOWARDZERO);
-        volatile float mx = x * 0.769f, mz = z * 0.769f;
+        const float scale = vf3_aim_fbits(RETAIL_SCALE);
+        volatile float mx = x * scale, mz = z * scale;
         fesetround(saved);
-        uint32_t wx, wz; memcpy(&wx, &mx, 4); memcpy(&wz, &mz, 4);
+        uint32_t wx = vf3_aim_ubits(mx), wz = vf3_aim_ubits(mz);
         if (vf3_aim_u32(&a, X) != wx) fprintf(stderr, "  [%u] x model: native %08x want %08x\n", type, vf3_aim_u32(&a, X), wx), bad++;
         if (vf3_aim_u32(&a, Z) != wz) fprintf(stderr, "  [%u] z model: native %08x want %08x\n", type, vf3_aim_u32(&a, Z), wz), bad++;
     } else if (type == 13) {
         /* fold: n = trunc(v * 0.1) toward zero; round half-away to even; v -= n*10 */
         int saved = fegetround(); fesetround(FE_TOWARDZERO);
-        volatile float tx = x * 0.1f, tz = z * 0.1f;
+        const float tenth = vf3_aim_fbits(RETAIL_TENTH);
+        volatile float tx = x * tenth, tz = z * tenth;
         fesetround(saved);
         int32_t nx = (int32_t)tx, nz = (int32_t)tz;
         if (nx & 1) nx = (nx >= 0) ? nx + 1 : nx - 1;
@@ -170,7 +174,7 @@ static int compare_one(uint32_t type, float x, float z)
         fesetround(FE_TOWARDZERO);
         volatile float rmx = x - (float)(nx * 10), rmz = z - (float)(nz * 10);
         fesetround(saved);
-        uint32_t wx, wz; memcpy(&wx, &rmx, 4); memcpy(&wz, &rmz, 4);
+        uint32_t wx = vf3_aim_ubits(rmx), wz = vf3_aim_ubits(rmz);
         if (vf3_aim_u32(&a, X) != wx) fprintf(stderr, "  [13] x model: native %08x want %08x\n", vf3_aim_u32(&a, X), wx), bad++;
         if (vf3_aim_u32(&a, Z) != wz) fprintf(stderr, "  [13] z model: native %08x want %08x\n", vf3_aim_u32(&a, Z), wz), bad++;
     } else {
@@ -200,6 +204,7 @@ int main(void)
         { 13, 0.6f, -0.4f },
         { 13, 5.0f, 5.0f },
         { 13, 20.0f, -15.0f },
+        { 13, -10.0f, 10.000001f },
         { 1, 3.0f, 4.0f },
         { 0, -1.0f, -2.0f },
     };

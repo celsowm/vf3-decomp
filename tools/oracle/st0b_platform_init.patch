@@ -1,0 +1,4 @@
+# Execute the retail ST0B platform initializer in an isolated RAM object.
+entry 8c0b0524 8c087cdc
+reg 8c0b0524 pr 0c0b0528
+reg 8c0b0524 r4 0c400000

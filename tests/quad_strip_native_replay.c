@@ -16,6 +16,7 @@
 #include "fight/family_hooks.h"
 #include "quad_strip.h"
 #include "aim_math.h"
+#include "native_sq_tape.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -138,6 +139,7 @@ static int run_case(const char *label, int selector,
     gs.v[9] = 0xDEADBEEFu;   /* the body zeroes r9 on exit */
     seed_xf(&gs, NULL, xm);
     seed_lights(&gs, NULL, diffuse, ambient, spec);
+    vf3_matrix_state sq_gs = gs;
     memset(&gmap, 0, sizeof gmap);
     gwin[0].base = RAM_BASE; gwin[0].len = RAM_SIZE; gwin[0].data = ram;
     gmap.wins = gwin; gmap.n = 1; gmap.oob = 0;
@@ -180,6 +182,7 @@ static int run_case(const char *label, int selector,
     a.r[9] = 0xDEADBEEFu;
     seed_xf(NULL, &a, xm);
     seed_lights(NULL, &a, diffuse, ambient, spec);
+    vf3_native_aim sq = a;
     const int nok = vf3_native_quad_strip(&a);
 
     if (!nok) {
@@ -221,6 +224,21 @@ static int run_case(const char *label, int selector,
     }
 
     free(gslots_bits);
+    native_sq_tape guest_tape = {0}, native_tape = {0};
+    for (uint32_t i = 0; i < RAM_SIZE; ++i) ram[i] = 0xA5;
+    seed_groups(total, all, ngroups);
+    sq_gs.v[6] = 0xe0001000u;
+    sq_guest_start(&gmap, &guest_tape);
+    int sq_gok = vf3_quad_strip_entry(&sq_gs, &gmap);
+    sq_guest_stop();
+    sq.r[6] = 0xe0001000u;
+    sq.ram_bytes = RAM_SIZE;
+    sq_native_start(&sq, &native_tape);
+    if (!sq_gok || !vf3_native_quad_strip(&sq) || !sq_equal(&guest_tape, &native_tape) ||
+        guest_tape.count != 8u * (unsigned)ngroups * (nr6 == slot0 ? 3u : 4u)) {
+        fprintf(stderr, "  store-queue tape mismatch: native %u words, guest %u\n", native_tape.count, guest_tape.count);
+        bad++;
+    }
     printf("  quad_strip: %s (%d)\n", bad ? "DIFFERS" : "match", bad);
     return bad ? 1 : 0;
 }

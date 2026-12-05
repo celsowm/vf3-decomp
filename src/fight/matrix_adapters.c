@@ -52876,6 +52876,10 @@ goto P_0c04952a;
 P_0c04952a: /* original 0023, guest PC 0x0c04952a */
 if(!s->budget--) { s->failed_pc=0x0c04952au; return 0; }
 target=r[0]+0x0c04952eu;
+/* These ROM jump-table slots were not part of the old capture. Hand them to
+ * the router, which serves them from display_clip_recovery_adapter.c. */
+if(target>=0x0c04952eu && target<=0x0c04954au && ((target-0x0c04952eu)&3u)==0)
+    return vf3_matrix_family(target,s,ram);
 switch(target&0x1fffffffu) {
 case 0x0c03b450u: return vf3_matrix_family(target,s,ram);
 case 0x0c03b4b0u: return vf3_matrix_family(target,s,ram);

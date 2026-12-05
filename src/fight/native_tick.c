@@ -8,6 +8,7 @@
 #include "fight/family_hooks.h"
 #include "fight/matrix_family.h"
 #include "fight/readable.h"
+#include "native/display_bridge.h"
 #include "sys/aica_arm.h"
 #include "sys/aica_mixer.h"
 #include "sys/aica_model.h"
@@ -60,7 +61,7 @@ void (*vf3_vram_store_hook)(uint32_t dest, uint32_t value, unsigned size);
 void (*vf3_pvr_lmmode_hook)(uint32_t mode0, uint32_t mode1);
 
 static struct {
-    unsigned reads, writes, readable_calls, unowned_calls;
+    unsigned reads, writes, readable_calls, native_display_calls, unowned_calls;
     uint32_t first_unowned;
     uint32_t *ta;
     size_t ta_len, ta_cap;
@@ -748,6 +749,10 @@ static void trace_tail(uint32_t entry, vf3_matrix_state *s, const vf3_ram_map *r
 
 static int call_target(uint32_t entry)
 {
+    /* 0x0C0A76AA calls this through a literal-loaded register. The captured
+     * call-target inventory omitted it; its generated body hands off at
+     * 0x0C0559B4 before returning to the call's actual continuation. */
+    if ((entry & 0x1fffffffu) == 0x0c0558a0u) return 1;
     return vf3_native_call_target(entry) || vf3_readable_find(entry) != NULL;
 }
 
@@ -771,6 +776,12 @@ static int readable_hook(uint32_t entry, vf3_matrix_state *s, const vf3_ram_map 
     case 0x0C04A5D4u:
     case 0x0C04A5E8u: s->v[0] = 0; s->pc = s->v[16]; *handled = 1; return 1;
     default: break;
+    }
+    /* The native walker is opt-in while its real-data coverage is developed. */
+    const char *native_display = getenv("VF3_NATIVE_DISPLAY_LIST");
+    if ((entry & 0x1fffffffu) == 0x0c048260u && native_display && strcmp(native_display, "0") != 0) {
+        int native_ok = vf3_native_display_bridge(s, ram);
+        if (native_ok >= 0) { ++machine.readable_calls; ++machine.native_display_calls; *handled = 1; return native_ok; }
     }
     const uint32_t saved_readable = machine.readable_entry;
     if (vf3_readable_find(entry)) machine.readable_entry = entry;
@@ -1165,6 +1176,7 @@ int vf3_native_tick_run(uint8_t *ram, const uint32_t regs[37], uint32_t entry, u
     ++run_depth;
 
     machine.reads = machine.writes = machine.readable_calls = machine.unowned_calls = 0;
+    machine.native_display_calls = 0;
     machine.first_unowned = 0;
     machine.bios_calls = 0;
     machine.ram = ram;
@@ -1211,6 +1223,7 @@ int vf3_native_tick_run(uint8_t *ram, const uint32_t regs[37], uint32_t entry, u
     out->steps_budget_used = budget - st.budget;
     out->budget_left = st.budget;
     out->readable_calls = machine.readable_calls;
+    out->native_display_calls = machine.native_display_calls;
     out->unowned_calls = machine.unowned_calls;
     out->first_unowned = machine.first_unowned;
     out->bios_calls = machine.bios_calls;

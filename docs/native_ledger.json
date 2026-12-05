@@ -42,6 +42,9 @@
     "src/native/count_leading.c",
     "src/native/counter_advance.c",
     "src/native/counter_select.c",
+    "src/native/display_list.c",
+    "src/native/display_node_m2.c",
+    "src/native/display_node_m3.c",
     "src/native/div_helpers.c",
     "src/native/edge_probe.c",
     "src/native/empty_rts.c",
@@ -72,7 +75,7 @@
     "src/native/handler_list.c",
     "src/native/hitbox_overlap.c",
     "src/native/id_bytes_submit.c",
-    "src/native/jacky_parts.c",
+    "src/native/wolf_parts.c",
     "src/native/joint_chain.c",
     "src/native/loader_check_dispatch.c",
     "src/native/loader_dispatch_5238.c",
@@ -122,6 +125,7 @@
     "src/native/pass_prep.c",
     "src/native/point_wrap.c",
     "src/native/pointer_chase.c",
+    "src/native/poly_clip_walk.c",
     "src/native/poly_header_sq.c",
     "src/native/pool_alloc.c",
     "src/native/pose_blend.c",
@@ -200,6 +204,7 @@
     "src/native/trampoline_a7662.c",
     "src/native/tri_strip.c",
     "src/native/tri_winding.c",
+    "src/native/triangle_clip_walk.c",
     "src/native/uncached_call.c",
     "src/native/unit_triple.c",
     "src/native/vec3_sub.c",
@@ -265,6 +270,7 @@
       "notes": [
         "docs/re/boot_asic_order.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_display_list.md",
         "docs/re/native_m1_progress.md",
         "docs/re/native_task_sched.md",
         "docs/re/oracle_recomp.md",
@@ -516,6 +522,8 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_display_list_branches.md",
+        "docs/re/native_poly_clip_walk.md",
         "docs/re/native_quad_strip.md",
         "docs/re/native_vertex_emit.md",
         "docs/re/native_vertex_emit_ring.md",
@@ -586,6 +594,7 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_poly_clip_walk.md",
         "docs/re/native_vertex_emit.md",
         "docs/re/native_vertex_emit_sq.md",
         "docs/re/oracle_recomp.md",
@@ -659,6 +668,8 @@
       "oracle_tests": [],
       "runtime_call_sites": [],
       "notes": [
+        "docs/re/native_display_list_branches.md",
+        "docs/re/native_poly_clip_walk.md",
         "docs/re/native_vertex_emit.md",
         "docs/re/native_vertex_emit_ring.md",
         "docs/re/native_vertex_emit_sq.md",
@@ -734,6 +745,7 @@
         "docs/re/exec_census_findings.md",
         "docs/re/native_clip_edge.md",
         "docs/re/native_clip_emit_slot.md",
+        "docs/re/native_poly_clip_walk.md",
         "docs/re/oracle_recomp.md"
       ],
       "limitations": [
@@ -804,6 +816,7 @@
       "notes": [
         "docs/re/exec_census_findings.md",
         "docs/re/native_clip_edge.md",
+        "docs/re/native_poly_clip_walk.md",
         "docs/re/native_strip_vertex_lit.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
@@ -855,13 +868,14 @@
         "contract_reviewed": true
       },
       "tests": [
+        "display_list_native_replay.c",
         "strip_light_native_replay.c"
       ],
       "differential_target": "vf3nativestriplight",
       "mutation_files": [
         {
           "file": "strip_light_native_mutations.json",
-          "matched": 14,
+          "matched": 13,
           "total": 14
         }
       ],
@@ -877,6 +891,7 @@
         "docs/re/exec_census.md",
         "docs/re/exec_census_findings.md",
         "docs/re/fntables_1ST_READ.md",
+        "docs/re/native_display_list.md",
         "docs/re/native_strip_light.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md"
@@ -934,7 +949,7 @@
       "mutation_files": [
         {
           "file": "quad_strip_native_mutations.json",
-          "matched": 14,
+          "matched": 11,
           "total": 14
         }
       ],
@@ -948,6 +963,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/ghidra_body_export.md",
+        "docs/re/native_display_list.md",
         "docs/re/native_poly_header_sq.md",
         "docs/re/native_quad_strip.md",
         "docs/re/oracle_recomp.md"
@@ -12164,6 +12180,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/exec_census.md",
+        "docs/re/native_display_list.md",
         "docs/re/native_strip_vertex_lit.md",
         "docs/re/oracle_recomp.md"
       ],
@@ -12305,6 +12322,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_display_list.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_submit_object.md",
         "docs/re/oracle_recomp.md",
@@ -12506,6 +12524,7 @@
       ],
       "notes": [
         "docs/re/ghidra_body_export.md",
+        "docs/re/native_display_list.md",
         "docs/re/native_strip_vertex_lit.md",
         "docs/re/native_vertex_light.md",
         "docs/re/native_vertex_lit.md",
@@ -12577,6 +12596,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/fntables_1ST_READ.md",
+        "docs/re/native_display_list_branches.md",
         "docs/re/native_vertex_classify.md",
         "docs/re/native_vertex_lit.md",
         "docs/re/oracle_recomp.md"
@@ -12945,34 +12965,55 @@
       "plan_work": "Cover fully inside/outside, crossings, winding and degenerate cases.",
       "native_symbol": "vf3_native_poly_clip_walk",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/poly_clip_walk.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
-        "capture_tested": false,
-        "runtime_call_site": false,
-        "contract_reviewed": false
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
+        "capture_tested": true,
+        "runtime_call_site": true,
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "poly_clip_real_replay.c",
+        "poly_clip_walk_native_replay.c"
+      ],
+      "differential_target": "vf3nativepolyclipwalk",
+      "mutation_files": [
+        {
+          "file": "poly_clip_walk_native_mutations.json",
+          "matched": 9,
+          "total": 9
+        }
+      ],
       "mutation_result_reported": null,
-      "oracle_tests": [],
-      "runtime_call_sites": [],
+      "oracle_tests": [
+        {
+          "file": "poly_clip_real_replay.c",
+          "corpora": [
+            "extract/analysis/golden_clip_real_boundary_vf3_7.bin"
+          ]
+        }
+      ],
+      "runtime_call_sites": [
+        {
+          "file": "src/native/display_bridge.c",
+          "calls": 1
+        }
+      ],
       "notes": [
         "docs/re/ghidra_body_export.md",
         "docs/re/native_completion_plan.md",
+        "docs/re/native_display_list.md",
         "docs/re/native_m1_remaining_queue.md",
+        "docs/re/native_poly_clip_walk.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md",
         "docs/re/plan_readable_and_sdl.md"
       ],
-      "limitations": [
-        "No native definition for vf3_native_poly_clip_walk in vf3nativeview/vf3nativegame.",
-        "No captured oracle leg for this entry.",
-        "No runtime call site; integration unverified."
-      ]
+      "limitations": []
     },
     {
       "address": "0x0c0748e0",
@@ -16284,34 +16325,55 @@
       "plan_work": "Trace list termination, command dispatch and output order.",
       "native_symbol": "vf3_native_display_list",
       "alias_rationale": "",
-      "definition_files": [],
+      "definition_files": [
+        "src/native/display_list.c"
+      ],
       "evidence": {
-        "mapped": false,
-        "differential_tested": false,
-        "mutation_tested": false,
-        "capture_tested": false,
-        "runtime_call_site": false,
-        "contract_reviewed": false
+        "mapped": true,
+        "differential_tested": true,
+        "mutation_tested": true,
+        "capture_tested": true,
+        "runtime_call_site": true,
+        "contract_reviewed": true
       },
-      "tests": [],
-      "differential_target": null,
-      "mutation_files": [],
+      "tests": [
+        "display_list_native_replay.c"
+      ],
+      "differential_target": "vf3nativedisplaytick",
+      "mutation_files": [
+        {
+          "file": "display_list_native_mutations.json",
+          "matched": 14,
+          "total": 14
+        }
+      ],
       "mutation_result_reported": null,
-      "oracle_tests": [],
-      "runtime_call_sites": [],
+      "oracle_tests": [
+        {
+          "file": "display_real_replay.c",
+          "corpora": [
+            "extract/analysis/golden_display_real_vf3_7.bin"
+          ]
+        }
+      ],
+      "runtime_call_sites": [
+        {
+          "file": "src/native/display_bridge.c",
+          "calls": 1
+        }
+      ],
       "notes": [
         "docs/re/evidence_tools.md",
         "docs/re/native_completion_plan.md",
         "docs/re/native_decomp_port.md",
+        "docs/re/native_display_list.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/oracle_recomp.md",
         "docs/re/plan_native_slice.md",
         "docs/re/plan_readable_and_sdl.md"
       ],
       "limitations": [
-        "No native definition for vf3_native_display_list in vf3nativeview/vf3nativegame.",
-        "No captured oracle leg for this entry.",
-        "No runtime call site; integration unverified."
+        "Fight-tick call site is opt-in via VF3_NATIVE_DISPLAY_LIST; full-fight integration remains unverified."
       ]
     },
     {
@@ -16349,6 +16411,7 @@
       "runtime_call_sites": [],
       "notes": [
         "docs/re/native_completion_plan.md",
+        "docs/re/native_display_list.md",
         "docs/re/native_m1_remaining_queue.md",
         "docs/re/native_tri_strip.md",
         "docs/re/oracle_recomp.md",

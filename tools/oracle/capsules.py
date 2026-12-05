@@ -123,7 +123,8 @@ def convert(paths, out, entries=None, clean_only=False):
                 continue
             input_device = b''.join(struct.pack('<4I',*event) for event in r['device'] if event[3]==0)
             all_device = b''.join(struct.pack('<4I',*event) for event in r['device'])
-            key = hashlib.sha256(r["before"] + b"".join(struct.pack("<I", b)+a for b,a,_ in r["pages"]) + input_device).hexdigest()
+            executed_entry = struct.pack("<I", r["ops"][0][0])
+            key = hashlib.sha256(executed_entry + r["before"] + b"".join(struct.pack("<I", b)+a for b,a,_ in r["pages"]) + input_device).hexdigest()
             signature = hashlib.sha256(r["after"] + struct.pack("<I",r["exitpc"])+b"".join(z for _,_,z in r["pages"]) + all_device).hexdigest()
             bucket = grouped[entry]
             if key in bucket:
@@ -154,7 +155,7 @@ def convert(paths, out, entries=None, clean_only=False):
     for entry, bucket in sorted(grouped.items()):
         stem = f"f_{entry:08x}"
         lines, xfin, xfout, extras, gbrs, banks, devices, cases = [], bytearray(), bytearray(), bytearray(), bytearray(), bytearray(), bytearray(), []
-        gds = bytearray()
+        gds, entry_pcs = bytearray(), bytearray()
         gd_complete = True
         allops = {}
         for i, r in enumerate(bucket.values()):
@@ -176,6 +177,7 @@ def convert(paths, out, entries=None, clean_only=False):
             lines.append(" ".join(f"{v:08x}" for v in (*before[:37],*after[:37]))+f" {a} {window} {z} {window}")
             xfin.extend(r["before"][148:212]); xfout.extend(r["after"][148:212])
             extras.extend(struct.pack("<4I",before[53],after[53],r["entry"],r["exitpc"]))
+            entry_pcs.extend(struct.pack("<I", r["ops"][0][0]))
             gbrs.extend(struct.pack("<3I",before[54] if r["nstate"]>=55 else 0,after[54] if r["nstate"]>=55 else 0,r["nstate"]>=55))
             banks.extend(struct.pack('<I',r['nstate']==63))
             banks.extend(r['before'][220:252] if r['nstate']==63 else bytes(32))
@@ -197,6 +199,7 @@ def convert(paths, out, entries=None, clean_only=False):
         (out/f"{stem}.cases").write_text("\n".join(lines)+"\n",encoding="ascii")
         (out/f"{stem}.xfin.bin").write_bytes(xfin); (out/f"{stem}.xfout.bin").write_bytes(xfout)
         (out/f"{stem}.extra.bin").write_bytes(extras)
+        (out/f"{stem}.entrypc.bin").write_bytes(entry_pcs)
         (out/f"{stem}.gbr.bin").write_bytes(gbrs)
         (out/f"{stem}.bank.bin").write_bytes(banks)
         (out/f"{stem}.dev.bin").write_bytes(devices)

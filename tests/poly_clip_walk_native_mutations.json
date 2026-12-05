@@ -1,0 +1,83 @@
+[
+ {
+  "name": "step_back_record_16",
+  "subs": [
+   [
+    "if (!T()) R(4) -= 24;",
+    "if (!T()) R(4) -= 16;"
+   ]
+  ]
+ },
+ {
+  "name": "step_fwd_record_16",
+  "subs": [
+   [
+    "if (!T()) R(4) += 24;",
+    "if (!T()) R(4) += 16;"
+   ]
+  ]
+ },
+ {
+  "name": "chain_bit_inverted",
+  "subs": [
+   [
+    "SET_T(!(R(0) & 0x80u));",
+    "SET_T(R(0) & 0x80u);"
+   ]
+  ]
+ },
+ {
+  "name": "flags_or_to_and_not",
+  "subs": [
+   [
+    "R(12) |= R(0);",
+    "R(12) &= ~R(0);"
+   ]
+  ]
+ },
+ {
+  "name": "clip_swapped_for_emit",
+  "subs": [
+   [
+    "CALL(CLIP, 0x8C048976u);",
+    "CALL(EMIT_B, 0x8C048976u);"
+   ]
+  ]
+ },
+ {
+  "name": "trailer_zero_positive",
+  "subs": [
+   [
+    "SET_T((int32_t)R(0) > 0);",
+    "SET_T((int32_t)R(0) >= 0);"
+   ]
+  ]
+ },
+ {
+  "name": "ring_index_one",
+  "subs": [
+   [
+    "R(11) = 0; CALL(RING, 0x8C04896Eu);",
+    "R(11) = 1; CALL(RING, 0x8C04896Eu);"
+   ]
+  ]
+ },
+ {
+  "name": "case_mask_three_bits",
+  "subs": [
+   [
+    "switch (R(0) & 7u)",
+    "switch (R(0) & 3u)"
+   ]
+  ]
+ },
+ {
+  "name": "case4_to_case5",
+  "subs": [
+   [
+    "case 4: goto La94;",
+    "case 4: goto Lab4;"
+   ]
+  ]
+ }
+]

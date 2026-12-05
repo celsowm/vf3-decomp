@@ -3,12 +3,26 @@
 
 #include <stdint.h>
 
+#define VF3_NATIVE_RING_LEFT  0.09f
+#define VF3_NATIVE_RING_RIGHT 0.91f
+#define VF3_NATIVE_RING_REAR  0.16f
+#define VF3_NATIVE_RING_FRONT 0.84f
+#define VF3_NATIVE_RING_SCENE_WIDTH 18.0f
+
 typedef enum {
     VF3_NATIVE_TITLE = 0,
     VF3_NATIVE_FIGHT,
     VF3_NATIVE_ROUND_END,
     VF3_NATIVE_MATCH_END
 } vf3_native_phase;
+
+typedef enum {
+    VF3_NATIVE_RESULT_NONE = 0,
+    VF3_NATIVE_RESULT_KNOCKOUT,
+    VF3_NATIVE_RESULT_RING_OUT,
+    VF3_NATIVE_RESULT_TIMEOUT,
+    VF3_NATIVE_RESULT_DRAW
+} vf3_native_round_result;
 
 typedef enum {
     VF3_NATIVE_IDLE = 0,
@@ -18,6 +32,31 @@ typedef enum {
     VF3_NATIVE_HIT,
     VF3_NATIVE_KNOCKOUT
 } vf3_native_action;
+
+/* Timing used by the preview simulation and its motion player. */
+int vf3_native_fight_action_timing(vf3_native_action action,
+                                   unsigned *impact, unsigned *duration);
+
+typedef struct {
+    vf3_native_action attack;
+    uint8_t blocked;
+} vf3_native_contact_event;
+
+typedef enum {
+    VF3_NATIVE_POSE_IDLE = 0,
+    VF3_NATIVE_POSE_ADVANCE,
+    VF3_NATIVE_POSE_RETREAT,
+    VF3_NATIVE_POSE_STEP_FORWARD,
+    VF3_NATIVE_POSE_STEP_BACK,
+    VF3_NATIVE_POSE_GUARD,
+    VF3_NATIVE_POSE_PUNCH,
+    VF3_NATIVE_POSE_KICK,
+    VF3_NATIVE_POSE_THROW,
+    VF3_NATIVE_POSE_HIT,
+    VF3_NATIVE_POSE_KNOCKOUT,
+    VF3_NATIVE_POSE_RECOVERY,
+    VF3_NATIVE_POSE_COUNT
+} vf3_native_pose_state;
 
 typedef struct {
     float x;                 /* stage position, 0..1 */
@@ -30,10 +69,13 @@ typedef struct {
     int action_frame;
     int action_hit;
     vf3_native_action action;
+    vf3_native_pose_state pose;
+    uint32_t pose_frame;
 } vf3_native_fighter;
 
 typedef struct {
     vf3_native_phase phase;
+    vf3_native_round_result round_result;
     vf3_native_fighter player;
     vf3_native_fighter cpu;
     unsigned round_number;
@@ -45,8 +87,10 @@ typedef struct {
     unsigned player_attack;
     unsigned start_down;
     unsigned rematch_down;
-    unsigned sound_event;    /* 1 hit, 2 blocked; audio playback pending */
-    uint8_t sound_speaker_kind; /* fighter kind that made the last contact */
+    vf3_native_contact_event player_contact, cpu_contact;
+    int round_started;
+    /* Conversion used by the standalone preview capsules and AI ranges. */
+    float preview_units_per_ring_unit;
 } vf3_native_fight;
 
 enum {
@@ -64,5 +108,15 @@ enum {
 
 void vf3_native_fight_init(vf3_native_fight *fight);
 void vf3_native_fight_step(vf3_native_fight *fight, uint32_t input);
+
+/* Called during an active attack after movement and facing are resolved.
+ * Return 0 for a miss, 1 for contact, or -1 to use the preview capsules.
+ * The provider reads the current pose frame and returns a geometry result.
+ * The fight still owns attack timing, guard, damage and round transitions. */
+typedef int (*vf3_native_contact_test)(void *context,
+    const vf3_native_fighter *attacker, const vf3_native_fighter *defender);
+void vf3_native_fight_step_with_contact(vf3_native_fight *fight, uint32_t input,
+                                      vf3_native_contact_test contact,
+                                      void *context);
 
 #endif

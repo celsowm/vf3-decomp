@@ -41,6 +41,14 @@ class EntryPatchBuilderTests(unittest.TestCase):
         self.assertLess(text.index(' fpscr '), text.index(' fr0 '))
         self.assertLess(text.index(' fpscr '), text.index(' xf15 '))
 
+    def test_variant_target_preserves_raw_execute_address(self):
+        text = build({"trigger_pc": 0x8c0b0524, "target_pc": 0x8c087e04,
+                      "variants": [{"target_pc": 0x0c087e04}, {"target_pc": 0xac087e04}]})
+        self.assertEqual(text.splitlines()[1:], ["entry 0x8c0b0524 0x8c087e04",
+                                                 "target 0x8c0b0524 0x0c087e04",
+                                                 "seed 0x8c0b0524",
+                                                 "target 0x8c0b0524 0xac087e04"])
+
 
 if __name__ == "__main__":
     unittest.main()

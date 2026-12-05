@@ -1,0 +1,40 @@
+#ifndef VF3_NATIVE_PORT_AUDIO_H
+#define VF3_NATIVE_PORT_AUDIO_H
+
+#include <SDL3/SDL.h>
+
+#include "asset_pack.h"
+#include "fight.h"
+
+enum {
+    VF3_PORT_AUDIO_RATE = 44100,
+    VF3_PORT_AUDIO_VOICES = 12,
+    VF3_PORT_AUDIO_CLIPS = 10
+};
+
+typedef struct {
+    float *samples;
+    size_t frames;
+} vf3_port_audio_clip;
+
+typedef struct {
+    const vf3_port_audio_clip *clip;
+    size_t frame;
+    float left, right;
+} vf3_port_audio_voice;
+
+typedef struct {
+    SDL_AudioStream *stream;
+    vf3_port_audio_clip clips[VF3_PORT_AUDIO_CLIPS];
+    vf3_port_audio_voice voices[VF3_PORT_AUDIO_VOICES];
+    size_t music_frame;
+    float music_gain, music_target;
+} vf3_port_audio;
+
+void vf3_port_audio_init(vf3_port_audio *audio, vf3_asset_pack *pack);
+void vf3_port_audio_tick(vf3_port_audio *audio, const vf3_native_fight *fight);
+void vf3_port_audio_mix(vf3_port_audio *audio, float *stereo, size_t frames);
+void vf3_port_audio_pump(vf3_port_audio *audio);
+void vf3_port_audio_close(vf3_port_audio *audio);
+
+#endif

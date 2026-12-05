@@ -1,0 +1,3 @@
+# Full update of all eight ST0B platform regions, including the terrain matrices.
+pc 0x0c087e04
+exitpc 0x0c087e04 0x0c088136

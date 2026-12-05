@@ -191,6 +191,7 @@ int main(int argc, char **argv)
            r.ok ? "completed" : "FAILED", r.pc, r.steps_budget_used, r.readable_calls, r.unowned_calls, r.oob);
     printf("hardware: %u device reads, %u writes outside RAM, %u TA words\n",
            r.device_reads, r.device_writes, r.ta_words);
+    if (r.native_display_calls) printf("native display calls: %u\n", r.native_display_calls);
     if (!r.ok) printf("  failed at %08x%s\n", r.failed_pc, r.unowned_calls ? " (call into unported code)" : "");
     if (r.unowned_calls) printf("  first unowned entry %08x\n", r.first_unowned);
 

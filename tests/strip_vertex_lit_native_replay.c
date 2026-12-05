@@ -22,6 +22,7 @@
 #include "fight/family_hooks.h"
 #include "strip_vertex_lit.h"
 #include "aim_math.h"
+#include "native_sq_tape.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -136,6 +137,7 @@ static int run_case(const char *label, int nrec, uint32_t r8,
         gs.v[VF3_REG_FR0 + 12 + i] = vf3_aim_ubits(fr12_15[i]); /* FV12 */
     }
     seed_xf(&gs, NULL, XM);
+    vf3_matrix_state sq_gs = gs;
     memset(&gmap, 0, sizeof gmap);
     gwin[0].base = RAM_BASE; gwin[0].len = RAM_SIZE; gwin[0].data = ram;
     gmap.wins = gwin; gmap.n = 1; gmap.oob = 0;
@@ -180,6 +182,7 @@ static int run_case(const char *label, int nrec, uint32_t r8,
         a.fr[12 + i] = fr12_15[i];  /* FV12 */
     }
     seed_xf(NULL, &a, XM);
+    vf3_native_aim sq = a;
     const int nok = vf3_native_strip_vertex_lit(&a);
 
     if (!nok) {
@@ -224,6 +227,20 @@ static int run_case(const char *label, int nrec, uint32_t r8,
     }
 
     free(gslots);
+    native_sq_tape guest_tape = {0}, native_tape = {0};
+    for (uint32_t i = 0; i < RAM_SIZE; ++i) ram[i] = 0xA5;
+    seed_strip(nrec);
+    sq_gs.v[6] = 0xe0001000u;
+    sq_guest_start(&gmap, &guest_tape);
+    int sq_gok = vf3_strip_vertex_lit_entry(&sq_gs, &gmap);
+    sq_guest_stop();
+    sq.r[6] = 0xe0001000u;
+    sq.ram_bytes = RAM_SIZE;
+    sq_native_start(&sq, &native_tape);
+    if (!sq_gok || !vf3_native_strip_vertex_lit(&sq) || !sq_equal(&guest_tape, &native_tape) || guest_tape.count != 24u) {
+        fprintf(stderr, "  store-queue tape mismatch: native %u words, guest %u\n", native_tape.count, guest_tape.count);
+        bad++;
+    }
 
     printf("  strip_vertex_lit: %s (%d)\n", bad ? "DIFFERS" : "match", bad);
     return bad ? 1 : 0;

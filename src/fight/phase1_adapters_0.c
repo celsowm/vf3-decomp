@@ -6658,6 +6658,8 @@ P_0c04882c: /* original 0023, guest PC 0x0c04882c */
 if(!s->budget--) { s->failed_pc=0x0c04882cu; return 0; }
 target=r[0]+0x0c048830u;
 fr[3]=vf3_fpu_binary(fr[3],fr[11],r[18],'+');
+if(target>=0x0c048880u && target<=0x0c0488a8u && ((target-0x0c048880u)&3u)==0)
+    return vf3_matrix_family(target,s,ram);
 switch(target&0x1fffffffu) {
 case 0x0c03b450u: return vf3_matrix_family(target,s,ram);
 case 0x0c03b4b0u: return vf3_matrix_family(target,s,ram);

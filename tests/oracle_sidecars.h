@@ -4,7 +4,8 @@
  * carry what the row does not:
  *
  *   .xfin.bin / .xfout.bin  the XF registers before and after the specimen;
- *   .extra.bin              the FPUL, the FPUL after, the exit PC and one word;
+ *   .extra.bin              FPUL before/after, capsule entry and exit PC;
+ *   .entrypc.bin            raw PC of the first recorded instruction;
  *   .gbr.bin                the GBR, the GBR after and whether it is known;
  *   .bank.bin               the banked registers (the FP bank and the status);
  *   .gd.bin                 the REIOS drive state, which is not SH-4 RAM;
@@ -29,13 +30,14 @@
 typedef struct { uint32_t address,size,value,write; } vf3h_device_access;
 
 typedef struct {
-    FILE *xfin,*xfout,*extra,*gbr,*bank,*gd,*dev;
+    FILE *xfin,*xfout,*extra,*entrypc,*gbr,*bank,*gd,*dev;
     long *dev_offsets;
     uint32_t dev_records,dev_capacity,dev_count,dev_pos,dev_bad,dev_first_bad;
     vf3h_device_access *dev_events,dev_expected,dev_actual;
     /* the expectations of the row that was loaded last */
     uint32_t wantxf[16];      /* the XF registers after the specimen */
-    uint32_t aux[4];          /* the FPUL before, the FPUL after, ?, the exit PC */
+    uint32_t aux[4];          /* FPUL before/after, capsule entry and exit PC */
+    uint32_t executed_entry;
     uint32_t global[3];       /* the GBR before, after, and whether it is known */
     uint32_t bank_state[17];  /* the banked registers, and whether they are known */
     int bank_valid;
@@ -86,6 +88,7 @@ static int vf3h_sidecars_open(vf3h_sidecars *sc,const char *stem)
     snprintf(path,sizeof path,"%s.xfin.bin",stem); sc->xfin=fopen(path,"rb");
     snprintf(path,sizeof path,"%s.xfout.bin",stem); sc->xfout=fopen(path,"rb");
     snprintf(path,sizeof path,"%s.extra.bin",stem); sc->extra=fopen(path,"rb");
+    snprintf(path,sizeof path,"%s.entrypc.bin",stem); sc->entrypc=fopen(path,"rb");
     snprintf(path,sizeof path,"%s.gbr.bin",stem); sc->gbr=fopen(path,"rb");
     snprintf(path,sizeof path,"%s.bank.bin",stem); sc->bank=fopen(path,"rb");
     snprintf(path,sizeof path,"%s.gd.bin",stem); sc->gd=fopen(path,"rb");
@@ -117,6 +120,7 @@ static void vf3h_sidecars_close(vf3h_sidecars *sc)
     if(sc->xfin) fclose(sc->xfin);
     if(sc->xfout) fclose(sc->xfout);
     if(sc->extra) fclose(sc->extra);
+    if(sc->entrypc) fclose(sc->entrypc);
     if(sc->gbr) fclose(sc->gbr);
     if(sc->bank) fclose(sc->bank);
     if(sc->gd) fclose(sc->gd);
@@ -147,6 +151,11 @@ static int vf3h_sidecars_load(vf3h_sidecars *sc,const vf3_case *c,
     }
     memcpy(sc->wantxf,wantxf,sizeof wantxf);
     memcpy(sc->aux,aux,sizeof aux);
+    sc->executed_entry=0;
+    if(sc->entrypc && (fseek(sc->entrypc,(long)c->ordinal*4,SEEK_SET) ||
+       fread(&sc->executed_entry,4,1,sc->entrypc)!=1)) {
+        snprintf(err,errlen,"missing executed entry PC"); return 0;
+    }
     state->v[53]=aux[0];
     if(sc->gbr) {
         if(fseek(sc->gbr,(long)c->ordinal*12,SEEK_SET)) {

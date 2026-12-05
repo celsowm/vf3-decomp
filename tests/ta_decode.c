@@ -1,6 +1,6 @@
 /* tests/ta_decode.c - decode a captured Tile Accelerator command stream.
  *
- * usage: vf3ta <file.bin> [limit]
+ * usage: vf3ta <file.bin> [limit [texture-byte-address]]
  *
  * The file holds the TA words the port captured (one 32-bit word each, little
  * endian).  The tool decodes them with our own TA decoder and prints what the
@@ -17,7 +17,7 @@
 int main(int argc, char **argv)
 {
     if (argc < 2) {
-        fprintf(stderr, "usage: %s <ta.bin> [limit]\n", argv[0]);
+        fprintf(stderr, "usage: %s <ta.bin> [limit [texture-byte-address]]\n", argv[0]);
         return 2;
     }
     FILE *f = fopen(argv[1], "rb");
@@ -65,6 +65,7 @@ int main(int argc, char **argv)
     printf("vertex range: x %g .. %g, y %g .. %g\n", minx, maxx, miny, maxy);
 
     const unsigned limit = argc > 2 ? (unsigned)strtoul(argv[2], 0, 0) : 12u;
+    const unsigned texture_address = argc > 3 ? (unsigned)strtoul(argv[3], 0, 0) : 0u;
 
     /* the distinct textures the frame uses */
     {
@@ -92,8 +93,12 @@ int main(int argc, char **argv)
         }
     }
 
-    for (unsigned i = 0; i < list.count && i < limit; ++i) {
+    for (unsigned i = 0, printed = 0; i < list.count && printed < limit; ++i) {
         const vf3_ta_prim *p = &list.prims[i];
+        if (argc > 3 && (!vf3_ta_texture(p->param.pcw) ||
+                         ((p->param.tcw & 0x1fffffu) << 3) != texture_address))
+            continue;
+        ++printed;
         printf("prim %u: %s list %u vtype %u verts %u pcw %08x isp %08x tsp %08x tcw %08x\n",
                i, p->is_sprite ? "sprite" : "polygon", p->list_type, p->param.vertex_type,
                p->count, p->param.pcw, p->param.isp_tsp, p->param.tsp, p->param.tcw);

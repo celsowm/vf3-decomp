@@ -142,6 +142,8 @@ int vf3_c90b_adapter(uint32_t,vf3_matrix_state*,const vf3_ram_map*);
 int vf3_c90b_adapter_contains(uint32_t);
 int vf3_c90d_adapter(uint32_t,vf3_matrix_state*,const vf3_ram_map*);
 int vf3_c90d_adapter_contains(uint32_t);
+int vf3_camera_mode23_recovery(uint32_t,vf3_matrix_state*,const vf3_ram_map*);
+int vf3_camera_mode23_recovery_contains(uint32_t);
 int vf3_c90e_adapter(uint32_t,vf3_matrix_state*,const vf3_ram_map*);
 int vf3_c90e_adapter_contains(uint32_t);
 int vf3_c90f_adapter(uint32_t,vf3_matrix_state*,const vf3_ram_map*);

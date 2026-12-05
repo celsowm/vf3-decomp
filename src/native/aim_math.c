@@ -429,3 +429,52 @@ void vf3_aim_three_angles(vf3_native_aim *a, uint32_t angles, uint32_t base)
     a->xm[13] = parked[1];
     a->xm[14] = parked[2];
 }
+
+/* Store-queue word store.  Mirrors vf3_matrix_write in src/fight/matrix_family.c:
+ * a 32-bit store into 0xE0000000..0xE3FFFFFF fills queue (addr bit 5), slot
+ * (addr bits 4..2); the value still goes to the device sink, as the reference's
+ * write does for every address outside RAM.  The QACR pair (0x1F000038/3C under
+ * the 29-bit mask) keeps its AREA bits (value & 0x1C). */
+void vf3_aim_store32(vf3_native_aim *a, uint32_t addr, uint32_t v)
+{
+    if ((addr & 0xFC000000u) == 0xE0000000u)
+        a->sq_buf[(addr >> 5) & 1u][(addr >> 2) & 7u] = v;
+    const uint32_t m = addr & 0x1FFFFFFFu;
+    if (m == 0x1F000038u || m == 0x1F00003Cu)
+        a->sq_qacr[(m >> 2) & 1u] = v & 0x1Cu;
+    vf3_aim_set_u32(a, addr, v);
+}
+
+/* PREF @Rn.  With the model off it does nothing.  Otherwise the destination is
+ * (QACRn.AREA << 26) | (addr & 0x03FFFFE0).  Area 4 below 8 MB is the polygon
+ * stream: it is recorded in ta_flush_dest and handed to ta_flush (if set), and
+ * nothing is written to memory.  Area 4 above that, the YUV converter below
+ * 16 MB, is dropped.  Everything else (including the VRAM view, which the
+ * native model does not hook) is written through to memory. */
+void vf3_aim_pref(vf3_native_aim *a, uint32_t addr)
+{
+    if (a->pref) { a->pref(a->device_ctx, addr); return; }
+    if (!a->sq_model) return;
+    const unsigned n = (addr >> 5) & 1u;
+    const uint32_t dest = (a->sq_qacr[n] << 24) | (addr & 0x03FFFFE0u);
+    const unsigned area = (dest >> 26) & 7u;
+    if (area == 4u) {
+        const uint32_t off = dest & 0x01FFFFE0u;
+        if (off < 0x800000u) {
+            a->ta_flush_dest = dest;
+            if (a->ta_flush) a->ta_flush(a->ta_ctx, a->sq_buf[n], 8u);
+            return;
+        }
+        if (off < 0x1000000u) return;
+    }
+    for (unsigned i = 0; i < 8u; ++i)
+        vf3_aim_set_u32(a, dest + 4u * i, a->sq_buf[n][i]);
+}
+
+/* SH-4 result flush (FPSCR.DN, bit 18): denormal results become zero. */
+float vf3_aim_flush(const vf3_native_aim *a, float f)
+{
+    uint32_t u = vf3_aim_ubits(f);
+    if ((a->fpscr & 0x40000u) && !(u & 0x7F800000u) && (u & 0x7FFFFFu)) u &= 0x80000000u;
+    return vf3_aim_fbits(u);
+}

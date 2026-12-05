@@ -608,7 +608,7 @@ state-27 capture has usable bases for the Jacky actor, while the Akira actor
 in that state is kind 4. This gives a valid Jacky fixture without closing the
 part mapping or supplying the target Akira fixture.
 
-`build/vf3nativeviewtest.exe --slot N ... --output IMAGE.bmp` renders the same
+`build/vf3nativeviewtest.exe --slot N ... --output IMAGE.png` renders the same
 tagged POL slot IDs for Akira and Jacky over the two ST01 layers. The
 character-specific `--aki-slot N` and `--jac-slot N` options render different
 IDs per package, including Jacky-only slots 22–42; these cannot be requested
@@ -630,18 +630,18 @@ mapping.
 The state-27 comparison is reproducible with:
 
 ```text
-build/vf3nativeviewtest.exe --jac-bone-candidate --pose-bin extract/analysis/native_pose_inventory_s26_s27_v2/matrices/vf3_27_actor_0c20138c.bin --output extract/analysis/vf3_jac_s27_candidate.bmp
+build/vf3nativeviewtest.exe --jac-bone-candidate --pose-bin extract/analysis/native_pose_inventory_s26_s27_v2/matrices/vf3_27_actor_0c20138c.bin --output extract/analysis/vf3_jac_s27_candidate.png
 ```
 Examples:
 
 ```text
-build/vf3nativeviewtest.exe --slot 1 --output build/vf3_native_slot1.bmp
-build/vf3nativeviewtest.exe --slot 3 --output build/vf3_native_slot3.bmp
-build/vf3nativeviewtest.exe --slot 1 --slot 3 --output build/vf3_native_slots1_3.bmp
-build/vf3nativeviewtest.exe --jac-slot 22 --output build/vf3_jacky_slot22.bmp
-build/vf3nativeviewtest.exe --aki-slot 3 --jac-slot 22 --output build/vf3_parts_aki3_jac22.bmp
-build/vf3nativeviewtest.exe --grid-jac --output build/vf3_jacky_slot_grid.bmp
-build/vf3nativeviewtest.exe --jac-bone-candidate --pose-bin extract/analysis/native_pose_bones_s29_v1/case1_matrices.bin --output build/vf3_jacky_bone_candidate.bmp
+build/vf3nativeviewtest.exe --slot 1 --output build/vf3_native_slot1.png
+build/vf3nativeviewtest.exe --slot 3 --output build/vf3_native_slot3.png
+build/vf3nativeviewtest.exe --slot 1 --slot 3 --output build/vf3_native_slots1_3.png
+build/vf3nativeviewtest.exe --jac-slot 22 --output build/vf3_jacky_slot22.png
+build/vf3nativeviewtest.exe --aki-slot 3 --jac-slot 22 --output build/vf3_parts_aki3_jac22.png
+build/vf3nativeviewtest.exe --grid-jac --output build/vf3_jacky_slot_grid.png
+build/vf3nativeviewtest.exe --jac-bone-candidate --pose-bin extract/analysis/native_pose_bones_s29_v1/case1_matrices.bin --output build/vf3_jacky_bone_candidate.png
 ```
 
 `tools/oracle/reobserve.py` replays the original run specification from a
@@ -966,7 +966,7 @@ build\vf3nativeattachmentpreview.exe `
   --matrix-bin extract\analysis\akira_s47_attachments.bin `
   --scene-matrix-bin extract\analysis\akira_s47_scene_matrix.bin `
   --scale 150 --ground-y 350 `
-  --output extract\analysis\akira_s47_attachments_preview.bmp
+  --output extract\analysis\akira_s47_attachments_preview.png
 ```
 
 Export the matching Akira matrix file from state 47 with
@@ -993,8 +993,8 @@ default; use `--base-at-root` for a root-only comparison, or `--base-entry N`
 to select a different row. Repeat `--attachment ENTRY:SLOT` to supply a
 different attachment list. Adjust the view with `--scale` and `--ground-y`.
 The tool consumes diagnostic capture data and is not linked to `vf3port`.
-The default preview calls `vf3_native_jacky_draw()` from
-`src/native/jacky_parts.c`, or `vf3_native_akira_draw()` from
+The default preview calls `vf3_native_wolf_draw()` from
+`src/native/wolf_parts.c`, or `vf3_native_akira_draw()` from
 `src/native/akira_parts.c` for Akira. These ordinary-C renderers consume the
 recovered selector maps, gather the live mesh ranges from both POL packages,
 and painter-sort the selected meshes by transformed center depth. They are

@@ -14,7 +14,7 @@
 #define SET_T(c) (a->sr = (a->sr & ~1u) | ((c) ? 1u : 0u))
 
 static uint32_t u32(vf3_native_aim *a, uint32_t p) { return vf3_aim_u32(a, p); }
-static void w32(vf3_native_aim *a, uint32_t p, uint32_t v) { vf3_aim_set_u32(a, p, v); }
+static void w32(vf3_native_aim *a, uint32_t p, uint32_t v) { vf3_aim_store32(a, p, v); }
 
 static float fop(vf3_native_aim *a, float x, float y, char op)
 {

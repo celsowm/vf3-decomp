@@ -71,7 +71,7 @@ static float dot4(vf3_native_aim *a, const float b[4], const float c[4])
     for (unsigned i = 1; i < 4; ++i) sum += (double)b[i] * (double)c[i];
     float r = (float)sum;
     fesetround(saved);
-    return r;
+    return vf3_aim_flush(a, r);
 }
 
 /* ftrv: out[r] = sum_k xm[4k+r] * v[k] (column-major XMTRX) */
@@ -95,7 +95,7 @@ static float fmul(vf3_native_aim *a, float x, float y)
     fesetround((a->fpscr & 1u) ? FE_TOWARDZERO : FE_TONEAREST);
     volatile float z = x * y;
     fesetround(saved);
-    return z;
+    return vf3_aim_flush(a, z);
 }
 static float fadd(vf3_native_aim *a, float x, float y)
 {
@@ -103,7 +103,7 @@ static float fadd(vf3_native_aim *a, float x, float y)
     fesetround((a->fpscr & 1u) ? FE_TOWARDZERO : FE_TONEAREST);
     volatile float z = x + y;
     fesetround(saved);
-    return z;
+    return vf3_aim_flush(a, z);
 }
 static float fsub(vf3_native_aim *a, float x, float y)
 {
@@ -111,7 +111,7 @@ static float fsub(vf3_native_aim *a, float x, float y)
     fesetround((a->fpscr & 1u) ? FE_TOWARDZERO : FE_TONEAREST);
     volatile float z = x - y;
     fesetround(saved);
-    return z;
+    return vf3_aim_flush(a, z);
 }
 static float fdiv(vf3_native_aim *a, float x, float y)
 {
@@ -119,7 +119,7 @@ static float fdiv(vf3_native_aim *a, float x, float y)
     fesetround((a->fpscr & 1u) ? FE_TOWARDZERO : FE_TONEAREST);
     volatile float z = x / y;
     fesetround(saved);
-    return z;
+    return vf3_aim_flush(a, z);
 }
 
 /* A lit, transformed vertex, one record of the strip. */
@@ -245,21 +245,23 @@ int vf3_native_strip_light(vf3_native_aim *a)
         }
 
         const float inv = lv.inv_depth;
-        vf3_aim_set_u32(a, slot + SLOT_SPECULAR, ubits(lv.specular));
-        vf3_aim_set_u32(a, slot + SLOT_DIFFUSE, ubits(lv.intensity));
-        vf3_aim_set_u32(a, slot + SLOT_W2, lv.w2);
-        vf3_aim_set_u32(a, slot + SLOT_W1, lv.w1);
-        vf3_aim_set_u32(a, slot + SLOT_INV, ubits(inv));
-        vf3_aim_set_u32(a, slot + SLOT_Z, ubits(fmul(a, fbits(lv.z), inv)));
-        vf3_aim_set_u32(a, slot + SLOT_Y, ubits(fmul(a, fbits(lv.y), inv)));
-        vf3_aim_set_u32(a, slot + SLOT_CTRL, lv.depth);
+        vf3_aim_store32(a, slot + SLOT_SPECULAR, ubits(lv.specular));
+        vf3_aim_store32(a, slot + SLOT_DIFFUSE, ubits(lv.intensity));
+        vf3_aim_store32(a, slot + SLOT_W2, lv.w2);
+        vf3_aim_store32(a, slot + SLOT_W1, lv.w1);
+        vf3_aim_store32(a, slot + SLOT_INV, ubits(inv));
+        vf3_aim_store32(a, slot + SLOT_Z, ubits(fmul(a, fbits(lv.z), inv)));
+        vf3_aim_store32(a, slot + SLOT_Y, ubits(fmul(a, fbits(lv.y), inv)));
+        vf3_aim_store32(a, slot + SLOT_CTRL, lv.depth);
         if (!last) {
-            vf3_aim_set_u32(a, slot, slot);          /* control: the slot's own address */
+            vf3_aim_store32(a, slot, slot);          /* control: the slot's own address */
+            vf3_aim_pref(a, slot);                   /* the block is complete: flush it */
             slot += SLOT_SIZE;
             continue;
         }
 
-        vf3_aim_set_u32(a, slot, PCW_VERTEX_EOS);
+        vf3_aim_store32(a, slot, PCW_VERTEX_EOS);
+        vf3_aim_pref(a, slot);
         slot += SLOT_SIZE;
         flags = vf3_aim_u32(a, trailer);
         if ((int32_t)flags <= 0) { R(3) = count; R(14) = trailer + 4; break; }

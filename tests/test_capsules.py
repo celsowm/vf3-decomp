@@ -8,12 +8,12 @@ import unittest
 spec=importlib.util.spec_from_file_location("capsules",Path(__file__).parents[1]/"tools/oracle/capsules.py")
 capsules=importlib.util.module_from_spec(spec); spec.loader.exec_module(capsules)
 
-def record(ident=1,flags=0,output=0,page=0x0C000000):
+def record(ident=1,flags=0,output=0,page=0x0C000000,executed_entry=0x0C03C4F0):
     state=[0]*54; state[18]=0x240001
     after=list(state); after[0]=output
     return (struct.pack("<Q6I",ident,0x0C03C4F0,0x0C000100,flags,1,1,54)
             +struct.pack("<54I",*state)+struct.pack("<54I",*after)
-            +struct.pack("<I",page)+bytes(4096)*2+struct.pack("<II",0x0C03C4F0,9))
+            +struct.pack("<I",page)+bytes(4096)*2+struct.pack("<II",executed_entry,9))
 
 class Capsules(unittest.TestCase):
     def setUp(self):
@@ -29,6 +29,12 @@ class Capsules(unittest.TestCase):
         cases=report["entries"]["0x8c03c4f0"]
         self.assertEqual(len(cases),1); self.assertEqual(len(cases[0]["sources"]),2)
         self.assertEqual((self.root/"out/f_8c03c4f0.extra.bin").stat().st_size,16)
+    def test_executed_mirrors_distinguish_cases(self):
+        p=self.source(record()+record(2,output=1,executed_entry=0x8C03C4F0))
+        report=capsules.convert([p],self.root/"out")
+        self.assertEqual(len(report["entries"]["0x8c03c4f0"]),2)
+        self.assertEqual((self.root/"out/f_8c03c4f0.entrypc.bin").read_bytes(),
+                         struct.pack("<2I",0x0C03C4F0,0x8C03C4F0))
     def test_invalid_specimens_never_export(self):
         p=self.source(record(flags=1)+record(2,flags=2)+record(3,flags=4)+record(4,flags=8))
         report=capsules.convert([p],self.root/"out")
@@ -52,7 +58,9 @@ class Capsules(unittest.TestCase):
     def test_duplicate_identity(self):
         with self.assertRaises(ValueError): list(capsules.records(self.source(record()+record())))
     def test_conflicting_exit(self):
-        with self.assertRaises(ValueError): capsules.convert([self.source(record()+record(2,output=1))],self.root/"out")
+        report=capsules.convert([self.source(record()+record(2,output=1))],self.root/"out")
+        self.assertEqual(report["nondeterministic_entries"],["0x8c03c4f0"])
+        self.assertEqual(report["entries"],{})
     def test_invalid_page(self):
         with self.assertRaises(ValueError): list(capsules.records(self.source(record(page=0x0C000001))))
     def test_cap4_gbr_alignment(self):

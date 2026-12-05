@@ -126,10 +126,38 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--verbose", action="store_true",
                     help="list every entry, not only the problems")
+    tables = ap.add_mutually_exclusive_group()
+    tables.add_argument("--camera-dispatch", type=Path, metavar="IMAGE",
+                        help="audit the camera dispatch table in the retail image")
+    tables.add_argument("--stage-dispatch", type=Path, metavar="IMAGE",
+                        help="audit the selected arena's object callbacks")
+    ap.add_argument("--stage", type=lambda value: int(value, 16), default=11,
+                    help="stage number for --stage-dispatch (default 0b)")
     args = ap.parse_args()
 
     order = chain_order()
     mods = module_sets()
+    if args.camera_dispatch or args.stage_dispatch:
+        if args.camera_dispatch:
+            from flycast_camera_state import camera_modes
+            targets = [(f"{mode:2d}", address) for mode, address in
+                       enumerate(camera_modes(args.camera_dispatch.read_bytes()))]
+        else:
+            from stage_objects import stage_objects
+            if not 0 <= args.stage <= 15:
+                ap.error("--stage must be 0 through 0f")
+            targets = [(f"{obj['id']:2d} {name:>7}", address)
+                       for obj in stage_objects(args.stage_dispatch.read_bytes(), args.stage)
+                       for name, address in obj['callbacks'].items()]
+        _, fallback, fallback_file = fallback_module()
+        missing = 0
+        for label, address in targets:
+            pc = int(address, 16) & 0x1fffffff
+            source = next((mods[name][2] for name in order if name in mods and pc in mods[name][0]),
+                          fallback_file if pc in fallback else None)
+            print(f"{label} 0x{pc:08x} {source or 'unclaimed'}")
+            missing += source is None
+        return int(missing != 0)
     ranges = body_ranges()
     entries = gap_entries()
 

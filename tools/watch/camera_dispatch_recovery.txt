@@ -1,0 +1,13 @@
+# Unclaimed targets from the retail camera dispatch table at 0x0C0F25B8.
+pc 0x0c090e10
+pc 0x0c090f0a
+pc 0x0c0910bc
+pc 0x0c091140
+pc 0x0c0911f0
+pc 0x0c09127a
+pc 0x0c06d73c
+pc 0x0c06d76c
+pc 0x0c06d70a
+pc 0x0c06d70e
+pc 0x0c06d716
+pc 0x0c0c863c

@@ -31,6 +31,11 @@ static uint32_t rd32(const uint8_t *p)
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+static uint16_t rd16(const uint8_t *p)
+{
+    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+}
+
 static float rdf32(const uint8_t *p)
 {
     const uint32_t bits = rd32(p);
@@ -113,7 +118,7 @@ static int source_add(PolBuild *b, uint32_t file_offset,
 static int append_vertex(PolBuild *b, const uint8_t *data,
                          uint32_t record_offset, uint32_t *vertex_index)
 {
-    PolMeshVertex v;
+    PolMeshVertex v = {0};
     const uint8_t *p = data + record_offset;
     const uint32_t words[8] = {
         rd32(p), rd32(p + 4), rd32(p + 8), rd32(p + 12),
@@ -371,7 +376,136 @@ void pol_scene_free(PolScene *scene)
     memset(scene, 0, sizeof *scene);
 }
 
-int pol_scene_parse(const void *vdata, uint32_t size, PolScene *out)
+/* The Akira hip records use the retail 0x11 textured indexed-strip command
+ * (0x8c0568a0). Its signed vertex index is relative to the current record's
+ * vertex buffer. The two UV halfwords use the divisor of command 0x0b. */
+static int parse_link_strips(PolBuild *b, const uint8_t *commands,
+    uint32_t bytes, uint32_t base, const PolMeshVertex *sources,
+    uint32_t source_count, const uint8_t *materials, uint32_t material_count,
+    uint32_t texture_count, PolMesh prototype)
+{
+    if (bytes < 16u || rd32(commands) != 0x0008000eu)
+        return -2;
+    uint32_t pos = 16;
+    while (bytes - pos >= 2u) {
+        const uint16_t opcode = rd16(commands + pos);
+        if (opcode == 0x8000u)
+            return 0;
+        if (opcode == 0) {
+            pos += 2u;
+            continue;
+        }
+        if (bytes - pos < 34u || rd32(commands + pos) != 0x00100002u ||
+            rd16(commands + pos + 20) != 9 || rd16(commands + pos + 24) != 0x0b ||
+            rd16(commands + pos + 26) == 0 || rd16(commands + pos + 28) != 0x11)
+            return -2;
+        const uint32_t material = rd16(commands + pos + 22);
+        if (material >= material_count)
+            return -2;
+        PolMesh mesh = prototype;
+        mesh.flags = rd32(commands + pos + 12);
+        mesh.texture_index = rd32(materials + material * 12u);
+        mesh.first_index = b->scene.index_count;
+        if (mesh.texture_index >= texture_count)
+            return -2;
+        const float uv_scale = 1.0f / rd16(commands + pos + 26);
+        const uint32_t strip_count = rd16(commands + pos + 32);
+        pos += 34;
+        for (uint32_t strip = 0; strip < strip_count; ++strip) {
+            if (bytes - pos < 2u)
+                return -2;
+            const int length = (int16_t)rd16(commands + pos);
+            const uint32_t count = (uint32_t)abs(length);
+            pos += 2;
+            if (count == 0 || count > (bytes - pos) / 6u ||
+                count > UINT32_MAX - b->scene.vertex_count)
+                return -2;
+            const uint32_t first = b->scene.vertex_count;
+            if (!grow_array((void **)&b->scene.vertices, &b->vertex_capacity,
+                            first + count, sizeof *b->scene.vertices))
+                return -3;
+            for (uint32_t i = 0; i < count; ++i, pos += 6u) {
+                const int64_t index = (int64_t)base + (int16_t)rd16(commands + pos);
+                if (index < 0 || index >= source_count)
+                    return -2;
+                PolMeshVertex vertex = sources[index];
+                vertex.u = (int16_t)rd16(commands + pos + 2) * uv_scale;
+                vertex.v = (int16_t)rd16(commands + pos + 4) * uv_scale;
+                b->scene.vertices[b->scene.vertex_count++] = vertex;
+                if (i >= 2u) {
+                    const uint32_t swap = (i & 1u) ^ (length < 0);
+                    const int rc = append_triangle(b, first + i - 2u + swap,
+                                                  first + i - 1u - swap, first + i);
+                    if (rc != 0)
+                        return rc;
+                }
+            }
+        }
+        mesh.index_count = b->scene.index_count - mesh.first_index;
+        if (!mesh.index_count)
+            return -2;
+        if (b->scene.mesh_count == UINT32_MAX ||
+            !grow_array((void **)&b->scene.meshes, &b->mesh_capacity,
+                        b->scene.mesh_count + 1u, sizeof *b->scene.meshes))
+            return -3;
+        b->scene.meshes[b->scene.mesh_count++] = mesh;
+    }
+    return -2;
+}
+
+static int parse_link_node(PolBuild *b, const uint8_t *data, uint32_t size,
+    uint32_t texture_count, const PolLinkNode *node, PolMeshVertex **sources,
+    uint32_t *count, uint32_t *capacity, const uint8_t **materials,
+    uint32_t *material_count)
+{
+    if (node->node_offset > size || size - node->node_offset < 8u)
+        return -2;
+    const uint32_t record = rd32(data + node->node_offset + 4u);
+    if (record > size || size - record < 32u)
+        return -2;
+    const uint32_t vertices = rd32(data + record + 4u);
+    const uint32_t vertex_count = rd32(data + record + 8u);
+    const uint32_t commands = rd32(data + record + 12u);
+    if (vertices > size || vertex_count > (size - vertices) / 24u ||
+        commands >= vertices || vertex_count > UINT32_MAX - *count)
+        return -2;
+    const uint32_t base = *count;
+    if (!grow_array((void **)sources, capacity, base + vertex_count, sizeof **sources))
+        return -3;
+    for (uint32_t i = 0; i < vertex_count; ++i) {
+        const uint8_t *p = data + vertices + i * 24u;
+        for (unsigned word = 0; word < 6; ++word)
+            if (!finite_word(rd32(p + 4u * word)))
+                return -2;
+        (*sources)[base + i] = (PolMeshVertex){
+            rdf32(p), rdf32(p + 4), rdf32(p + 8),
+            rdf32(p + 12), rdf32(p + 16), rdf32(p + 20), 0, 0, node->attachment
+        };
+    }
+    *count += vertex_count;
+    if (base == 0) {
+        if (commands < 8u)
+            return -2;
+        const uint32_t table = rd32(data + commands - 8u);
+        *material_count = rd32(data + commands - 4u);
+        if (table > size || *material_count > (size - table) / 12u)
+            return -2;
+        *materials = data + table;
+    }
+    const PolMesh mesh = {
+        .slot_index = UINT32_MAX,
+        .center = {rdf32(data + record + 16), rdf32(data + record + 20),
+                   rdf32(data + record + 24)},
+        .linked = 1,
+        .attachment = node->attachment,
+    };
+    return parse_link_strips(b, data + commands, vertices - commands,
+                             base, *sources, *count, *materials, *material_count,
+                             texture_count, mesh);
+}
+
+int pol_scene_parse_linked(const void *vdata, uint32_t size,
+    const PolLinkNode *nodes, uint32_t node_count, PolScene *out)
 {
     const uint8_t *data = (const uint8_t *)vdata;
     PolBuild build;
@@ -379,24 +513,22 @@ int pol_scene_parse(const void *vdata, uint32_t size, PolScene *out)
     PolSlotSpan *spans = NULL;
     uint32_t span_count = 0;
     int rc;
-    if (!data || !out)
+    if (!data || !out || (!nodes && node_count))
         return -1;
     memset(out, 0, sizeof *out);
     memset(&build, 0, sizeof build);
     if (pol_header(data, size, &header) != 0)
         return -2;
     rc = pol_slot_spans(data, size, NULL, 0, &span_count);
-    if (rc == 0 && span_count == 0) {
-        *out = build.scene;
-        return 0;
-    }
-    if (rc != -2 || span_count == 0)
+    if (rc != (span_count ? -2 : 0))
         return -2;
     if ((uint64_t)span_count * sizeof *spans > SIZE_MAX)
         return -3;
-    spans = (PolSlotSpan *)malloc((size_t)span_count * sizeof *spans);
-    if (!spans)
-        return -3;
+    if (span_count) {
+        spans = malloc((size_t)span_count * sizeof *spans);
+        if (!spans)
+            return -3;
+    }
     rc = pol_slot_spans(data, size, spans, span_count, &span_count);
     if (rc != 0) {
         free(spans);
@@ -409,10 +541,29 @@ int pol_scene_parse(const void *vdata, uint32_t size, PolScene *out)
     }
     free(spans);
     free(build.sources);
+    PolMeshVertex *link_sources = NULL;
+    uint32_t link_count = 0, link_capacity = 0;
+    uint32_t previous_base = 0;
+    uint32_t material_count = 0;
+    const uint8_t *materials = NULL;
+    for (uint32_t i = 0; rc == 0 && i < node_count; ++i) {
+        if (nodes[i].reuse_previous_base)
+            link_count = previous_base;
+        previous_base = link_count;
+        rc = parse_link_node(&build, data, size, header.texture_count, &nodes[i],
+                             &link_sources, &link_count, &link_capacity, &materials,
+                             &material_count);
+    }
+    free(link_sources);
     if (rc != 0) {
         pol_scene_free(&build.scene);
         return rc;
     }
     *out = build.scene;
     return 0;
+}
+
+int pol_scene_parse(const void *data, uint32_t size, PolScene *out)
+{
+    return pol_scene_parse_linked(data, size, NULL, 0, out);
 }

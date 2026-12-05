@@ -3,6 +3,21 @@
 Goal: clean-room C source port of Virtua Fighter 3tb (Dreamcast, MK-51001 V1.002).
 Byte-matching is NOT the goal; readable C mirror of behavior is.
 
+## Fidelity in the playable port
+- Derive gameplay and presentation behavior from the retail code, extracted
+  data, or Dreamcast/Flycast captures. Do not tune scale, camera, placement,
+  animation, or hit ranges by eye and present the result as a faithful port.
+- For visual changes, compare the same stage, fighters and game state whenever
+  possible. Record the source and the measurable result, such as world-space
+  dimensions, transforms or projected points. A visually plausible frame alone
+  is not a fidelity check.
+- When the retail behavior is unresolved, identify the missing evidence and
+  label any existing approximation as a preview. Keep preview parameters
+  separate from recovered behavior.
+- Save useful one-off commands for captures, binary inspection, or comparisons
+  as reusable tools under `tools/`. Extend an existing tool where it fits and
+  record how to reproduce the result.
+
 ## Layout
 - `rom/` — untouched ROM tracks (never committed; gitignored)
 - `extract/exe/` — descrambled binaries: 1ST_READ.unsc.bin (retail SH-4),

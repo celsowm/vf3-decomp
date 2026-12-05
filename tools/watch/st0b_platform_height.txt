@@ -1,0 +1,3 @@
+# Common terrain lookup with the live ST0B platform correction.
+pc 0x0c068e0e
+exitpc 0x0c068e0e 0x0c068f8e

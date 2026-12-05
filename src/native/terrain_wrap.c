@@ -33,25 +33,25 @@ static void set_t(vf3_native_aim *a, int value)
 }
 
 /* ---- round-toward-zero + FTZ wrapper (as terrain_flat.c) ---- */
-static inline float flz(vf3_native_aim *a, float f)
+static inline float flz(uint32_t fpscr, float f)
 {
-    if (a->fpscr & 0x40000u) {
+    if (fpscr & 0x40000u) {
         uint32_t u = vf3_aim_ubits(f);
         if (!(u & 0x7F800000u) && (u & 0x7FFFFFu)) u &= 0x80000000u;
         f = vf3_aim_fbits(u);
     }
     return f;
 }
-static inline float ft0(vf3_native_aim *a, float x, float y, char op)
+static inline float ft0(uint32_t fpscr, float x, float y, char op)
 {
     const int saved = fegetround();
     fesetround(FE_TOWARDZERO);
     volatile float z = (op == '*') ? x * y : x - y;
     fesetround(saved);
-    return flz(a, z);
+    return flz(fpscr, z);
 }
-static inline float fmul(vf3_native_aim *a, float x, float y) { return ft0(a, x, y, '*'); }
-static inline float fsub(vf3_native_aim *a, float x, float y) { return ft0(a, x, y, '-'); }
+static inline float fmul(vf3_native_aim *a, float x, float y) { return ft0(a->fpscr, x, y, '*'); }
+static inline float fsub(vf3_native_aim *a, float x, float y) { return ft0(a->fpscr, x, y, '-'); }
 
 static float load_f(vf3_native_aim *a, uint32_t addr) { return vf3_aim_fbits(vf3_aim_u32(a, addr)); }
 static void store_f(vf3_native_aim *a, uint32_t addr, float f) { vf3_aim_set_u32(a, addr, vf3_aim_ubits(f)); }
@@ -59,6 +59,28 @@ static void store_f(vf3_native_aim *a, uint32_t addr, float f) { vf3_aim_set_u32
 #define NEG_ZERO 0x80000000u
 #define LIT_SCALE 0x0C068E50u   /* 0.769, the 0x0C mirror of 0x8C068E50 */
 #define LIT_TENTH 0x0C068E54u   /* 0.1,   the 0x0C mirror of 0x8C068E54 */
+
+static uint32_t even_tiles(uint32_t count)
+{
+    return count + ((count & 1u) ? ((count & NEG_ZERO) ? UINT32_MAX : 1u) : 0u);
+}
+
+float vf3_native_terrain_axis(uint8_t stage, float coordinate)
+{
+    if (stage != 2 && stage != 7 && stage != 13)
+        return coordinate;
+    if (stage != 13)
+        return ft0(0x40001u, coordinate, vf3_aim_fbits(0x3f44ec4fu), '*');
+
+    const float scaled = ft0(0x40001u, coordinate, vf3_aim_fbits(0x3dccccccu), '*');
+    uint32_t count = NEG_ZERO;
+    if (scaled >= 0x1p31f)
+        count = INT32_MAX;
+    else if (scaled >= -0x1p31f)
+        count = (uint32_t)(int32_t)scaled;
+    const int32_t distance = (int32_t)(even_tiles(count) * 10u);
+    return ft0(0x40001u, coordinate, (float)distance, '-');
+}
 
 /* the "round half away to an even count of cells" step shared by both axes of
  * type 13: cnt is read from r[cnt_reg], made even, scaled by ten, and the
@@ -70,8 +92,7 @@ static void fold_axis(vf3_native_aim *a, int cnt_reg, uint32_t addr)
     R(2) = 1;
     if ((cnt & 1u) != 0) {
         R(1) = NEG_ZERO;
-        if ((cnt & NEG_ZERO) == 0) cnt += 1; else cnt -= 1;
-        R(cnt_reg) = cnt;
+        R(cnt_reg) = even_tiles(cnt);
     }
     uint32_t c = R(cnt_reg);
     R(3) = c;

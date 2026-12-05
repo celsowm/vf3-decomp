@@ -1,0 +1,8 @@
+# Directed call at a fight-task call site. The loser status, health and
+# ring-out flag are the outputs of the below/at Flycast fall specimens.
+entry 8c0b0524 8c098c62
+reg 8c0b0524 pr 0c0b0528
+ram 8c0b0524 0c1fefe4 05048001
+ram 8c0b0524 0c1ff028 0000001e
+ram 8c0b0524 0c29bccc 00000408
+ram 8c0b0524 0c29bd00 00000002

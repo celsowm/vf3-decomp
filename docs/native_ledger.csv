@@ -7,7 +7,7 @@ address,name,native_symbol,mapped,differential,mutation,capture,runtime_call,con
 0x0c048c20,vertex_emit_ring,vf3_native_vertex_emit_ring,1,1,1,0,0,1,vertex_emit_native_replay.c vertex_emit_ring_native_replay.c,vertex_emit_ring_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c048c80,clip_emit_slot,vf3_native_clip_emit_slot,1,1,1,0,0,1,clip_emit_slot_native_replay.c,clip_emit_slot_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c048cc0,clip_edge,vf3_native_clip_edge,1,1,1,0,0,1,clip_edge_native_replay.c,clip_edge_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
-0x0c0487a0,strip_light,vf3_native_strip_light,1,1,1,0,0,1,strip_light_native_replay.c,strip_light_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
+0x0c0487a0,strip_light,vf3_native_strip_light,1,1,1,0,0,1,display_list_native_replay.c strip_light_native_replay.c,strip_light_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c048600,quad_strip,vf3_native_quad_strip,1,1,1,0,0,1,quad_strip_native_replay.c,quad_strip_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c03b620,matrix_store,vf3_native_matrix_store,1,1,1,0,1,1,matrix_io_native_replay.c,matrix_io_native_mutations.json,No captured oracle leg for this entry.
 0x0c03c4f0,matrix_push,vf3_native_matrix_push,1,1,1,0,1,1,matrix_push_native_replay.c,matrix_push_native_mutations.json,No captured oracle leg for this entry.
@@ -171,7 +171,7 @@ address,name,native_symbol,mapped,differential,mutation,capture,runtime_call,con
 0x0c0a045c,id_bytes_submit,vf3_native_id_bytes_submit,1,1,1,0,0,1,id_bytes_submit_native_replay.c,id_bytes_submit_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c09e6b2,aim_frame_b,vf3_native_aim_frame_b,1,1,1,0,1,1,native_motion_aimframe_replay.c,aim_math_motion_native_mutations.json native_motion_aimframe_mutations.json,No captured oracle leg for this entry.
 0x0c09e060,aim_frame,vf3_native_aim_frame,1,1,1,0,1,1,native_motion_aimframe_replay.c,aim_math_motion_native_mutations.json native_motion_aimframe_mutations.json,No captured oracle leg for this entry.
-0x0c0488e0,poly_clip_walk,vf3_native_poly_clip_walk,0,0,0,0,0,0,,,No native definition for vf3_native_poly_clip_walk in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
+0x0c0488e0,poly_clip_walk,vf3_native_poly_clip_walk,1,1,1,1,1,1,poly_clip_real_replay.c poly_clip_walk_native_replay.c,poly_clip_walk_native_mutations.json,
 0x0c0748e0,vec_shift,vf3_native_vec_shift,1,1,1,0,0,1,vec_shift_native_replay.c,vec_shift_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c09363a,point_contact,vf3_native_point_contact,1,1,1,0,0,1,point_contact_native_replay.c,point_contact_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c093768,aim_step,vf3_native_aim_step,1,1,1,0,0,1,aim_step_native_replay.c,aim_step_native_mutations.json native_motion_aim_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
@@ -217,7 +217,7 @@ address,name,native_symbol,mapped,differential,mutation,capture,runtime_call,con
 0x0c056b20,push_offset,vf3_native_push_offset,1,1,1,0,0,1,push_offset_native_replay.c,push_offset_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c03fb10,corner_fan,vf3_native_corner_fan,1,1,1,0,1,1,corner_fan_native_replay.c,corner_fan_native_mutations.json,No captured oracle leg for this entry.
 0x0c03f830,sprite_quad,vf3_native_sprite_quad,1,1,1,0,1,1,sprite_quad_native_replay.c,sprite_quad_native_mutations.json,No captured oracle leg for this entry.
-0x0c048260,display_list,vf3_native_display_list,0,0,0,0,0,0,,,No native definition for vf3_native_display_list in vf3nativeview/vf3nativegame. | No captured oracle leg for this entry. | No runtime call site; integration unverified.
+0x0c048260,display_list,vf3_native_display_list,1,1,1,1,1,1,display_list_native_replay.c,display_list_native_mutations.json,Fight-tick call site is opt-in via VF3_NATIVE_DISPLAY_LIST; full-fight integration remains unverified.
 0x0c0568a0,tri_strip,vf3_native_tri_strip,1,1,1,0,0,1,tri_strip_native_replay.c,tri_strip_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c056aa0,vertex_writer0,vf3_native_vertex_writer0,1,1,1,0,0,1,vertex_writer_native_replay.c,vertex_writer_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.
 0x0c056ae0,vertex_writer1,vf3_native_vertex_writer1,1,1,1,0,0,1,vertex_writer_native_replay.c,vertex_writer_native_mutations.json,No captured oracle leg for this entry. | No runtime call site; integration unverified.

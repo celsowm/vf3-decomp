@@ -40,8 +40,24 @@ typedef struct vf3_native_aim {
     /* device-write sink for out-of-window stores (the store queue 0xE0000000) */
     void (*device_write)(void *ctx, uint32_t addr, unsigned size, uint32_t value);
     void *device_ctx;
+    /* Optional guest bus PREF hook, used when a caller owns the store queues. */
+    void (*pref)(void *ctx, uint32_t addr);
     /* device-read sink for out-of-window reads (the QACR 0xFF000038/3C) */
     uint32_t (*device_read)(void *ctx, uint32_t addr, unsigned size);
+    /* store queues (SH-4 0xE0000000..0xE3FFFFFF).  A 32-bit store fills SQ0/SQ1
+     * (address bit 5) and PREF bursts the 32 bytes to (QACRn.AREA<<26)|(addr &
+     * 0x03FFFFE0), exactly as the reference model in src/fight/matrix_family.c
+     * does.  Off by default (sq_model 0): the stores then only reach the device
+     * sink and PREF does nothing, as the older ports expect.  The state persists
+     * across calls, like the reference's static queues, so a test that reuses one
+     * struct keeps both sides in step.  ta_flush receives the polygon-stream
+     * bursts (area 4, below 8 MB) and may be NULL. */
+    uint32_t sq_buf[2][8];
+    uint32_t sq_qacr[2];
+    int sq_model;
+    uint32_t ta_flush_dest;
+    void (*ta_flush)(void *ctx, const uint32_t *words, unsigned n);
+    void *ta_ctx;
 } vf3_native_aim;
 
 /* Run 0x8C09E060.  `record_a` is r4 (the kind record), `block_b` r5 (the

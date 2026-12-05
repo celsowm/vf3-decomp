@@ -1,0 +1,5 @@
+[
+  {"name":"drop_bus_pref", "subs":[["a.pref = bus_pref;", "a.pref = NULL;"]]},
+  {"name":"wrong_return_pc", "subs":[["if (ok) s->pc = s->v[VF3_REG_PR];", "if (ok) s->pc = 0;"]]},
+  {"name":"route_m3_to_m2", "subs":[["case 0x0c0499e0u: return vf3_native_display_node_m3(a);", "case 0x0c0499e0u: return vf3_native_display_node_m2(a);"]]}
+]

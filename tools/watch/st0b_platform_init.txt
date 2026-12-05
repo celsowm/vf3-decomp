@@ -1,0 +1,3 @@
+# Constructor of stage object 12 in ST0B.
+pc 0x8c087cdc
+exitpc 0x8c087cdc 0x8c087dc8

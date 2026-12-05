@@ -22,7 +22,7 @@
  *   2   -> scalar Hermite lerp channel; per channel: b5 key times then
  *          b5+2 floats in the tuple stream
  *   >=3 -> vec3 spline channel (cubic Hermite, slopes scaled by 1/256);
- *          per channel: 12*b5 + 8 tuple bytes (b5 vec3 + trailing float2)
+ *          per channel: 12*b5 + 16 tuple bytes
  *
  * End conditions verified against the formula: at t=0 out=v0; t=1 -> v1.
  * Trace-anchored I/O: cursor B walk (record+0x736..), time bytes (+0x75B..),
@@ -170,8 +170,8 @@ int vf3_mt_eval_frame(const VF3MtTask *task, int32_t phase, float **out_pp)
                         + (float)rel * (t - 1.0f) * MT_SLOPE_SCALE
                           * (t * z0 + (t - 1.0f) * y0)
                         + t * (t * (2.0f * t - 3.0f)) * (v0x - v1x);
-                                                          /* 0x8C09D7C6/C8/CA */
-                    tup += ((size_t)3u * cnt + 2u) * 4u;  /* 12*cnt+8 bytes */
+                    /* 0x8C09D7CE's delay slot and D7F2 each add two words. */
+                    tup += ((size_t)3u * cnt + 4u) * 4u;  /* 12*cnt+16 bytes */
                 }
             }
         }

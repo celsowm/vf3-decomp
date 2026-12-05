@@ -1,0 +1,128 @@
+[
+ {
+  "name": "far_edge_sign",
+  "subs": [
+   [
+    "const float far_edge = fop(a, depth, radius, '+');",
+    "const float far_edge = fop(a, depth, radius, '-');"
+   ]
+  ]
+ },
+ {
+  "name": "near_edge_sign",
+  "subs": [
+   [
+    "fop(a, far_edge, radius, '-'), radius, '-');",
+    "fop(a, far_edge, radius, '-'), radius, '+');"
+   ]
+  ]
+ },
+ {
+  "name": "reach_bit_inverted",
+  "subs": [
+   [
+    "if (reaches) w.limit += NODE_BEYOND;",
+    "if (!reaches) w.limit += NODE_BEYOND;"
+   ]
+  ]
+ },
+ {
+  "name": "low_y_uses_view_b",
+  "subs": [
+   [
+    "const float low_y = fop(a, w.view_a, neg_r, '*');",
+    "const float low_y = fop(a, w.view_b, neg_r, '*');"
+   ]
+  ]
+ },
+ {
+  "name": "cull_or_not_and",
+  "subs": [
+   [
+    "if (!(y > low_y) || !(z > low_z)) {",
+    "if (!(y > low_y) && !(z > low_z)) {"
+   ]
+  ]
+ },
+ {
+  "name": "high_z_uses_view_c",
+  "subs": [
+   [
+    "const float high_z = fop(a, fop(a, w.view_d, x, '*'), low_z, '-');",
+    "const float high_z = fop(a, fop(a, w.view_c, x, '*'), low_z, '-');"
+   ]
+  ]
+ },
+ {
+  "name": "radius_uses_inv_scale",
+  "subs": [
+   [
+    "const float radius = fop(a, rdf(a, w.list + 12u), radius_scale, '*');",
+    "const float radius = fop(a, rdf(a, w.list + 12u), inv_scale, '*');"
+   ]
+  ]
+ },
+ {
+  "name": "frame_pr_slot",
+  "subs": [
+   [
+    "wr(a, sp0 - 48u, pr);",
+    "wr(a, sp0 - 48u, pr ^ 1u);"
+   ]
+  ]
+ },
+ {
+  "name": "restore_pr",
+  "subs": [
+   [
+    "a->pr = pr;",
+    "a->pr = pr + 4u;"
+   ]
+  ]
+ },
+ {
+  "name": "spare_not_r7",
+  "subs": [
+   [
+    "R(7) = w.spare;",
+    "R(7) = 0;"
+   ]
+  ]
+ },
+ {
+  "name": "skip_sprite_flag",
+  "subs": [
+   [
+    "wr(a, w->sq + 12u, 0u);",
+    "wr(a, w->sq + 12u, 1u);"
+   ]
+  ]
+ },
+ {
+  "name": "qacr_dropped_once",
+  "subs": [
+   [
+    "if (slot != w->last_list) {",
+    "if (slot == w->last_list) {"
+   ]
+  ]
+ },
+ {
+  "name": "sprite_flag_inverted",
+  "subs": [
+   [
+    "if (!(sprite_word & 1u)) write_sprite(a, &w, payload + SPRITE_OFF, w.sq + SLOT);",
+    "if ((sprite_word & 1u)) write_sprite(a, &w, payload + SPRITE_OFF, w.sq + SLOT);"
+   ]
+  ]
+ },
+ {
+  "name": "table_write_dropped",
+  "subs": [
+   [
+    "                wr(a, w.table + (uint32_t)w.last_list, w.cursor);\n                if (strip == 0) goto done;",
+    "                if (strip == 0) goto done;"
+   ]
+  ]
+ }
+]

@@ -128,7 +128,7 @@ built by the default port workflow.
     the matrix at `0x0C2A5F60` from guest state. The offline tool
     `tools/native_attachment_preview.c` exercises that native composition path
     and renders the base plus all 15 mapped ROB_WO2 attachments from exported
-    state-47 matrices. `src/native/jacky_parts.c` now owns the full 18-entry
+    state-47 matrices. `src/native/wolf_parts.c` now owns the full 18-entry
     selector table and a reusable draw routine; the preview uses that same
     routine for its default composition. This removes the duplicate hardcoded
     attachment list from the diagnostic executable. The Jacky draw routine
@@ -699,9 +699,8 @@ python tools/native_motion_corpus_audit.py `
    not just the choice of animation phase: Jacky's `--zero-fields` bind image
    is already visibly disconnected, and the captured 0x953 pose changes only
    a few fields in the first nine frames. `tools/native_motion_preview.c` now
-   labels these images as diagnostic output; they do not verify valid VF3
-   articulation. The preview images are in `build/motion_bind_jacky.bmp` and
-   `build/motion_check_jacky_08.bmp` for this worktree.
+   labels these images as diagnostic output. The standalone match uses the
+   authored stance and action poses described below.
 
    The seven-point transform and the pose fold now have C regression tests.
    `vf3nativemotionvectors` (tests/native_motion_vectors_replay.c) checks the
@@ -978,18 +977,452 @@ python tools/native_motion_corpus_audit.py `
    guest adapters. Gate: deterministic C cases cover movement, hit/guard,
    round transitions, timeout, KO and rematch.
 
-6. **Native presentation and sound (in progress):** render both fighter
-   packages and both ST01 stage layers. Movement, guard, punch, kick, and throw
-   inputs are mapped to keyboard and gamepad. The offline DTPK reader now
-   validates all 69 packed containers and section ranges. The native host now
-   decodes candidate sample 1 from the Akira and Jacky VO packs and queues the
-   attacker's voice when the blockout records a hit or blocked contact. This
-   is the first audible contact cue sourced from VFA; both the span hypothesis
-   and voice-to-event mapping remain provisional because DTPK sequence and
-   event tables are still unmapped.
-   Sequenced BGM and fighter sound effects are still open. Keep VFA as the only
-   runtime data source. Part transforms and motion data are needed before the
-   scene is visually playable.
+   The SDL preview uses a shared punch/kick/throw table for active frames,
+   damage, capsule geometry and knockback. The CPU checks that same capsule
+   geometry when choosing an attack. Both attacks on a tick are evaluated
+   before applying damage. Unblocked knockback can cause a ring-out, and
+   tied results replay the round. These rules use preview tuning. The match
+   still needs verified move values, action-specific throws and pose-derived
+   collision geometry for the playable port.
+
+6. **Native presentation and sound (preview):** a smoothed camera tracks both
+   fighters and projects their roots and ST01 scenery in the same view. Slot
+   zero supplies the floor height for each fighter and its contact shadow.
+   The host draws the arena over the surrounding scenery and depth tests the
+   characters per pixel. The live preview uses authored stances and actions
+   while offline tools retain the diagnostic MT-to-attachment path. `ST01_E` contains
+   local meshes whose runtime placement and selection still need recovery.
+   The SDL mixer combines a looping music track, distinct hit and guard
+   effects, round cues, and fighter voices. The two contact events survive a
+   same-tick trade. Music ducks at round end and returns to fight level on the
+   next round. Default music and effects are synthesized for the preview.
+   Candidate sample 1 from each VO package plays at attack start. A VFA pack
+   can override each cue with a WAV using `tools/pack_assets.py --audio-dir`.
+   Retail DTPK sequence playback, sound-ID mapping, and stage effect placement
+   remain open. `vf3nativeviewtest` checks floor and projection behavior.
+   `vf3nativeaudiotest` checks cue routing, simultaneous playback, stereo
+   output, looping, ducking, and rematch. Use SDL's dummy drivers with
+   `vf3port --frames 120 --capture build/fight.png` for a bounded host check.
+
+   **Fighter and terrain units.** The retail ordinary fighter path at
+   `0x8C0A7662` and scene-node path at `0x8C0A76EC` pre-multiply the
+   active transform with the same scene matrix at `0x0C2A5F60`. In
+   Flycast states 47 and 48, the scene matrix and all 18 attachment matrices
+   of both fighters have basis lengths within `6.2e-7` of 1. Those states
+   are on ST0C. The ST01 floor in the shipped POL spans 16.6764 by 17.1833
+   world units. Sampling the ST01 CLI height grid with the lookup from
+   `0x8C068E0E` gives a median height difference of 0.124 units for the 108
+   floor vertices inside `|x|, |z| <= 4`.
+
+   A clean Flycast run reaches active ST01 at frame 7800 under
+   `extract/analysis/st01_oracle_view_v1/data/vf3_26.state`. The stage
+   byte at `0x0C29B880` is 1 and the captured floor vertex records match
+   `ST01.POL`. The two actor positions start near `(-1, ground, 0)`
+   and `(1, ground, 0)`. At frame 8400 (slot 28), factor the combined
+   matrix at `0x0C19D4D8` into the scene basis at `0x0C2A5F60` and the
+   horizontal and vertical projection gains. The camera-space depth of
+   the fighters' midpoint is 6.14119 and they are 1.83117 units apart
+   horizontally. The viewport gains for a centered 720x540 mapping of the
+   original 640x480 viewport are 831.0015 and 805.0326 pixels.
+
+   The SDL host adds the floor placement to the fighter pose in shared
+   world units and projects both through those measured parameters.
+   `vf3nativeviewtest` compares two actor positions and three ST01 floor
+   vertices with the combined matrix to 0.002 pixel. The captured bout
+   has fighter kinds 4 and 7.
+
+   **Camera update.** At `0x8C06D138` the retail draw driver dispatches
+   through the table at `0x0C0F25B8` using the camera record's mode
+   byte at `+0x450`. The captured fight uses mode 3, whose entry
+   `0x8C090FBC` resolves the fighter records and runs the target
+   selection stages before calling `0x8C08F11C`.
+
+   `src/native/fight_camera.c` ports the position, target and lens
+   updates from `0x8C08F11C` and produces the view from the yaw, pitch
+   and translation at `0x8C06D16A`. The eye and target use separate
+   distance-dependent gains. The lens uses the retail atan table and
+   switches from fixed-point easing to the selected value when its
+   countdown expires. Three ST01 entry/exit pairs agree within
+   `2e-6` on eye and target and exactly on the lens and angle words.
+   The SDL uses this filter and shares the resulting view matrix
+   between stage and fighters. Its ST01 fight now uses the recovered
+   mode-3 framing instead of a fixed-angle midpoint and distance
+   proportional to fighter separation. The old drawing multiplier appears
+   only in the conversion to the existing preview contact ranges.
+
+   The adjustment at `0x8C0906B6` selects a profile with
+   `(stage_style_byte + bank) >> 1`. The stage's four style bytes are
+   read at `0x0C115F10`; the three condition-dependent bank values are
+   0, 8 and 16. The halfword at `0x0C115EF8 + 2 * profile` is a backward
+   offset to a terminated list of `(record_offset, float)` pairs.
+   The routine blends each current field toward its table value using
+   the weight at camera record `+0x1e0`. The native selector uses the
+   generated table in `src/native/camera_profiles.inc`. The same file
+   contains the per-stage boundary geometry selected at `0x8C06DEA4`
+   from the backward offsets at `0x0C119B78`. The ST01 and ST0C
+   boundary records agree with the Flycast states. The differential test
+   `vf3nativestateresolve` runs all 192 stage, bank and style combinations
+   against the translated retail body and compares the resulting nine
+   profile fields. The SDL runs the profile adjustment after framing and
+   before updating the eye and target channels, as mode 3 does.
+
+   The anchor and framing channels both call `0x8C08E910`. The raw eye
+   and target from `0x8C08FFD0` are at `+0x10c` and `+0x154`. The
+   two calls at `0x8C08EBE8` read those values and update position and
+   velocity at `+0x118/+0x124` and `+0x160/+0x16c`. The final filter
+   reads the updated positions. The readable motion step matches four
+   channels from `0x8C08EBD0` and `0x8C08EBE8` on ST01 within
+   `2e-6`, including the speed limit and damping. The normal ST01
+   framing leg carries the arena boundary at `0x0C119708`, biases the
+   target near an edge, adjusts distance to fit the actors, probes the
+   terrain, and computes the eye and target heights. The orbit radians
+   from `0x8C08F8BE` match all three retained inputs exactly. The
+   six framing coordinates match within `2.5e-5` in those captures.
+   State 33 exercises both a nonzero edge bias and a framing distance
+   above its minimum.
+
+   Normal framing reads four floats per arena from `0x0C116128`: the
+   terrain floor, distance cap for the height term, vertical framing
+   cap, and maximum drop from eye to target. Their consumers are
+   `0x8C09026A–0x8C090668` and the ground sampler at `0x8C08FE52`.
+   `tools/flycast_camera_state.py --profile-header` emits all 16 rows.
+   The eye probe also uses the stage slopes at `0x8C06E1A8`. The replay
+   test holds the framing inputs fixed and checks target heights 6.6
+   on ST01 and 9.7 on ST0C when the floor probe returns 5.0.
+
+   The SDL clock includes time already spent drawing and presenting
+   before calculating the wait to the next 60 Hz tick. For a reusable
+   capture of the camera and its presentation cadence run
+   `python tools/native_stage_smoke.py --frames 180 --camera-traces extract/analysis/native_camera ST01 ST0C`.
+   To measure on the window renderer, run the Release build with
+   `--stage ST01 --frames 240 --camera-trace extract/analysis/vf3_camera_st01_window.csv`
+   and read it with `tools/native_stage_smoke.py --summarize-camera`.
+   On Windows this recorded 241 presentations over 240 simulation
+   ticks, with zero skipped ticks and a 16.62 ms median frame interval.
+
+   At `0x8C08E68C` the resolved pair can supply actor position
+   (`+0x10`), attachment row 1 (`+0x1f0`), or attachment row 10
+   (`+0x430`). The trace on ST01 dense state 20 shows the matrix copy at
+   `0x8C03B56A` writing row 10 and the actor translation at `0x8C07488C`
+   adding to it. The camera selection applies the actor flags and traits,
+   flips Z, and applies the angular correction when the actor state asks
+   for it. `vf3nativestateresolve` checks that vector calculation against
+   the translated routine in all 20 resolver scenarios. The standalone
+   pose provides both unfitted attachment vectors. The standalone fight
+   still supplies its ordinary actor state, so it continues to select row 1.
+
+   The mode 7 cinematic update enters at `0x8C0C8BE4`. Its follow step
+   at `0x8C0C8758` eases the eye and target together, applies an integer
+   lens change, and derives the view angles. `vf3nativeviewtest` compares
+   this step against ST01 Flycast samples in phases 1 and 3. Both samples
+   match the lens and angles exactly and the six coordinates within
+   `2e-6`. The standalone game still starts directly in combat. The
+   mode-7 director now derives its destinations from the ordered actor
+   pair in `0x8C0C86DA` and handles phase advancement and the exit to
+   mode 2 in `0x8C0C8BE4`. The test feeds actor records and the motion eye
+   from states 26 and 27 and checks the post-update camera and mode. Phases
+   1 and 3 have live comparisons. The native director ports actor ordering
+   (`0x8C0C8C5C`) and activation (`0x8C0C8CA4`). It selects mode 7 from the
+   scripted-camera flag and wait byte, or mode 23 from the round flags,
+   result, presentation and actor side. The mode-23 update at `0x8C0C8640`
+   advances on the corresponding side flag in scene 7 and shares the mode-7
+   goal calculation. The guest-based SDL host's router now serves the mode-23
+   entry. Its previous translation started at `0x8C0C8644`, two instructions
+   into the body. The twelve other unclaimed entries from the retail table
+   at `0x8C0F25B8` are also served. The image check compared all 540 emitted
+   statements and the dispatch audit resolved all 29 slots. The director
+   matched the translated bodies in 256 ordering and activation cases. The
+   mode-23 differential matched six update cases, including the return to
+   mode 2, which starts a 64-tick lens transition. The standalone match
+   still needs the retail scene state.
+
+   **Live anchors.** The ST01 dense state 33 trace caught `0x8C0AF7D4`
+   copying the active motion flags to actor `+0x48`. The ring-point probe
+   (`0x8C0CA788`) and boundary classifier (`0x8C0CAC0E`) write the contact
+   word at `+0x18c4`, which is ring point 26 in the actor's flag table.
+   The two words at the selector were `0x10004` and `0x8004`. Their shared
+   bit 2 enabled the alternate anchor path with camera flags zero. The
+   first actor's `0xA4000000` selected attachment 10 and the second actor's
+   `0x8C020000` selected attachment 1. The native selector reproduced both
+   output vectors bit for bit. The standalone match still needs motion
+   state and ring-point transforms from the fight engine for live selection.
+
+   **ST01 ground height.** The pointer at `0x0C1B9610` in state 28
+   leads to the same 65,536 bytes as the height grid at the offset
+   stored in `ST01.CLI+4` (`0x213e0`). The grid has 128 rows of
+   128 floats. The ordinary path at `0x8C068E0E` clamps both axes
+   to ±12, maps each to `64 + 5 * coordinate`, and interpolates the
+   four neighboring heights. The SDL reads this grid directly from
+   its asset archive for fighter placement and the tracking inputs.
+   The comparison tool matched all 71 lookup results in the retained
+   ST01 trace within `1.3e-6`. The other stage-specific coordinate
+   transformations do not apply to ST01.
+
+   **ST0C in SDL.** `vf3port --stage ST0C` loads the arena and environment
+   POL/TEX pairs and uses the ST0C camera profile and heights from ST0C.CLI.
+   The loader at `0x8C068C36` replaces two cells in the CLI buffer. Applying
+   the same two stores yields all 16,384 words in Flycast state 12, and the
+   height lookup matches 62 traced calls within `2.04e-6`. The horizontal
+   projection uses the cotangent of the half lens angle from `0x8C03D4F0`.
+   A seeded test projects two fighter roots from state 12 within 0.002
+   pixels in the SDL viewport.
+
+   ST0C's sky uses the full `CP_SKY09.BIN` texture matched at VRAM
+   `0x264000` and the sprite scroll from `0x8C0C4F80`. The test checks
+   the four sprite rectangles for the same state. SDL repeats the sky into
+   the additional left margin of its wider viewport. The fight shell still
+   uses the preview's ring-out rules and normal combat camera.
+
+   ST01 loads the two VQ pages in `CP_SKY1D.BIN`. Both pages match the
+   VRAM bytes starting at `0x70CC80` in frame 35 of the ST01 Flycast
+   capture. The stage state selects atlas entry `0x423E` with sky yaw
+   and pitch biases of −31232 and 16. The atlas entries `0x423E–0x4243`
+   supply the three panorama bands, the final band on the second page,
+   and the vertical fill strips. `0x8C0C5048` lays those out in camera
+   scroll coordinates. The native replay checks the three sky packets
+   from frame 35 using their integer scroll bins `(1468, -29)`.
+   The shapes and UV endpoints match. The fight state itself differs in
+   the standalone capture, which uses Akira and Wolf.
+
+   ```text
+   python tools/flycast_camera_state.py --sky-tiles 0x423e 6 extract/exe/1ST_READ.unsc.bin
+   python tools/pvr_asset_match.py extract/analysis/st01_hud_reference/reference_pvr.bin --raw extract/gamedata/CP_SKY1D.BIN
+   build/vf3ta.exe extract/analysis/st01_hud_reference/ta_fr35.bin 8 0x70cc80
+   ```
+
+   **Additional arenas.** ST02, ST04–ST09 and ST0D–ST0F load their own
+   floor and environment POL/TEX pairs, CLI height grid and camera boundary.
+   ST02 and ST07 scale X and Z, and ST0D folds both axes before the common
+   height lookup, per `0x8C068D54`. `vf3nativeterrainwrap` compares the SDL
+   coordinate transform with the readable retail routine using the literal
+   words at `0x8C068E50` and `0x8C068E54`. The cases include points near a
+   fold boundary. `python tools/native_stage_smoke.py` exercises the load
+   and fight tick path for all twelve selectable floors. The new arenas
+   still need visual comparisons and stage-specific sky and presentation.
+   ST0B has an environment package and a special stage-object terrain path
+   through `0x8C087ACE` that remains outside the standalone loader. The
+   available Flycast state inventory returned no visible ST0B camera record.
+   `CP_ST0B.BIN` is the stage selection graphic (`CPIC_SEL_ST0B.BIN` in the
+   build manifest). The original object table names six objects for ST0B.
+   Object 12 owns the eight moving platforms. Its constructor copies the
+   records at `0x0C0F5F88` into the same `0xb0`-byte region records that
+   the terrain code reads. Models `0xF20` through `0xF27` are submitted
+   by `0x8C08814C` with each region's current matrix. The dispatcher audit
+   resolves all 30 object callbacks. Two directed constructor cases replay
+   exactly, and a separate check compares all eight initial matrices,
+   origins, dimensions and model IDs with the image. The retail tick has
+   now been exercised in two directed Flycast calls seeded with that
+   constructor output and the two actors from state 47 (ST0C). The stage
+   object points at the captured platform data and the fixture clears the
+   tick's inhibit bits. Both calls update both matrices of all eight regions.
+   The phase moves `0 -> -10` and `100 -> 90`, and the Y translation of
+   model `0xF20` moves from `2.8599999` to `2.8658798` and `2.8637605`
+   respectively. The full register and RAM replay passes `2/2` at the
+   callback address `0x0C087E04` from the original dispatcher table.
+   The observer's bare `entry` line redirects into the cached mirror, where
+   the existing adapter has a stack return-address mismatch. The `target`
+   line selects the address from the callback table and the `.entrypc.bin`
+   sidecar confirms that address.
+
+   **ST0B model registration.** At `0x8C0C7A74` the stage loader indexes
+   the environment table at `0x0C1108C0` with the stage's low nibble. Row
+   `0x0B` contains file IDs `0x12A` and `0x12B`, which resolve through the
+   disc filename table at `0x0C1068AC` to `ST0B_E.POL` and `ST0B_E.TEX`.
+   The corresponding floor row at `0x0C110840` is `-1/-1`. The environment
+   callback at `0x8C0C78D0` registers the relocated POL slots in order from
+   `0xF20`. `0x8C0A2E06` stores the tagged model pointers in the table at
+   `0x0C2A1C3C`. The synchronous loader at `0x8C0C76C0` uses the same
+   base and order. Thus platform IDs `0xF20..0xF27` select POL slots `0..7`.
+   All eight slots are tagged, at offsets `0x790`, `0x8888`, `0x137D8`,
+   `0x1AE98`, `0x20530`, `0x2A010`, `0x366D8` and `0x3FF28`. A directed
+   Flycast run of the registration loop at `0x0C0C7900` populated all 116
+   entries from the extracted and relocated slot table. The checker
+   confirmed each pointer was written to the expected initially empty
+   entry. The capture ends before the next loader phase, so it tests the
+   registration writes without texture uploads. The general replay runner
+   continues beyond that capture boundary and reaches the file queue.
+   A separate RAM check confirms the same address calculation for all 50
+   tagged environment slots in the retained ST0C state 47. A live ST0B
+   match is still needed to compare rendering and terrain queries after a
+   complete arena load.
+
+   **ST0B platform submission in SDL.** The directed draw probe feeds the
+   post-tick region records to the retail draw callback `0x0C08814C`.
+   The eight calls into `0x0C0A7662` carry model IDs `0xF20..0xF27`.
+   All 16 XF words match the corresponding region matrix after toggling
+   the sign of translation Z. The callback replay passes `4/4` on
+   registers and RAM. The model descriptors in this probe are intentionally
+   empty, so the capture ends before the game submits polygons to the TA.
+   `vf3_stage_view_draw_model()` applies the recovered transform for each
+   slot, including POL vertices referenced by more than one slot. The SDL
+   replay loads the actual `ST0B_E` package and matches all 16,467 indexed
+   projections against the captured XF matrices under a shared diagnostic
+   camera. The rendered output contains 109,569 non-background pixels.
+   **ST0B platform height in SDL.** When `vf3_stage_height()` receives
+   the current ST0B region records, it interpolates the `ST0B.CLI` grid,
+   selects the first rectangle with the retail edge tolerance, and
+   applies that region's matrix to the collision point. The API borrows
+   the region records from the current tick. The render submission uses
+   the same matrices with its own retail translation-Z conversion.
+   The directed height probe calls `0x0C068E0E` with `ST0B.CLI` samples and
+   region matrices from the two captured platform ticks. It exercises all
+   eight centers, an offset point, points around the first platform edge,
+   and a clamped point outside the platforms. The SDL height query matches
+   all 24 Flycast results. The full guest-register and RAM replay also
+   passes 24/24. The probe sets `FPSCR=0x240001` from the platform tick
+   captures because the draw-time trigger can have `SZ` set, which
+   changes the width of the terrain routine's `FMOV` instructions.
+   A playable ST0B tick, the contact/normal path, and an in-match
+   comparison remain open.
+
+   **ST0C boundary probe.** `0x8C0CAB30` calls `0x8C0CA6C6` in the Flycast
+   capture. The native probe produces identical actor RAM for both calls
+   when seeded with the captured actors, retail point indices and the
+   `ST0C.CLI` shape grid. This covers the shape flags at actor `+0x185c`
+   and `+0x1890` and the averaged normal at `+0x224c`. The captured segment
+   exercises two actors on supported surfaces. Directed captures now
+   exercise the 7.5-unit fall threshold and the subsequent round decision.
+   The standalone fight still needs to feed the original motion, support and
+   scene state into those rules. See [the directed ST0C proof](native_ring_probe.md#directed-st0c-defeat-and-round-decision).
+
+   ```powershell
+   python tools/flycast_camera_state.py --mode7-trace `
+     extract/analysis/cinematic_director_st01_s26/instruction_trace.bin `
+     extract/analysis/cinematic_director_st01_s27/instruction_trace.bin
+   python tools/flycast_capture.py --state extract/analysis/st01_camera_dense/data/vf3_33.state `
+     --play tools/vf3_play_st01_camera.txt --watch tools/watch/st01_camera_anchors.txt --ram-pairs 12 `
+     --out extract/analysis/st01_anchor_live_state33
+   python tools/flycast_camera_state.py --anchor-trace `
+     extract/analysis/st01_anchor_live_state33/instruction_trace.bin
+   python tools/flycast_camera_state.py --inventory --stage 0b tools/emu extract/analysis
+   python tools/gap_serve_audit.py --stage-dispatch extract/exe/1ST_READ.unsc.bin --stage 0b
+   python tools/golden_batch.py --name st0b_platform --watch tools/watch/st0b_platform_init.txt `
+     --out extract/analysis/st0b_platform_return_cases --trace-dir extract/analysis/st0b_platform_return_runs `
+     --emulator tools/emu/oracle/flycast_capsule_extended_v3.exe --capsule --max-samples 2 `
+     --entry-patch tools/oracle/st0b_platform_init.patch --probe-only `
+     --run constructor:tools/emu/flycast-build/data/vf3_47.state:tools/vf3_play_st0c_fall.txt:601
+   build/vf3matrixfamily.exe 0x8c087cdc extract/analysis/st0b_platform_return_cases/f_8c087cdc.cases
+   python tools/stage_objects.py --init-cases extract/analysis/st0b_platform_return_cases
+   python tools/stage_objects.py --tick-fixture extract/analysis/st0b_platform_return_cases `
+     tools/emu/flycast-build/data/vf3_47.state extract/analysis/st0b_platform_tick_exec.patch
+   python tools/golden_batch.py --name st0b_platform_tick --watch tools/watch/st0b_platform_tick.txt `
+     --out extract/analysis/st0b_platform_tick_exec_cases --trace-dir extract/analysis/st0b_platform_tick_exec_runs `
+     --emulator tools/emu/oracle/flycast_capsule_extended_v3.exe --capsule --max-samples 2 --probe-ops 100000 `
+     --entry-patch extract/analysis/st0b_platform_tick_exec.patch --probe-only `
+     --run tick:tools/emu/flycast-build/data/vf3_47.state:tools/vf3_play_st0c_fall.txt:601
+   build/vf3matrixfamily.exe 0x0c087e04 extract/analysis/st0b_platform_tick_exec_cases/f_8c087e04.cases
+   python tools/stage_objects.py --tick-cases extract/analysis/st0b_platform_tick_exec_cases
+   python tools/stage_objects.py --stage 0b --gamedata extract/gamedata
+   python tools/stage_objects.py --stage 0b --gamedata extract/gamedata `
+     --registration-fixture extract/analysis/st0b_register_models.patch
+   python tools/golden_batch.py --name st0b_registration --watch tools/watch/st0b_model_registration.txt `
+     --out extract/analysis/st0b_registration_cases --trace-dir extract/analysis/st0b_registration_runs `
+     --emulator tools/emu/oracle/flycast_capsule_extended_v3.exe --capsule --max-samples 1 `
+     --entry-patch extract/analysis/st0b_register_models.patch --probe-only `
+     --run registration:tools/emu/flycast-build/data/vf3_47.state:tools/vf3_play_st0c_fall.txt:601
+   python tools/stage_objects.py --stage 0b --gamedata extract/gamedata `
+     --registration-cases extract/analysis/st0b_registration_cases
+   python tools/stage_objects.py --stage 0c --gamedata extract/gamedata `
+     --loader-state tools/emu/flycast-build/data/vf3_47.state
+   python tools/stage_objects.py --draw-fixture extract/analysis/st0b_platform_tick_exec_cases `
+     extract/analysis/st0b_platform_draw.patch
+   python tools/golden_batch.py --name st0b_draw --watch tools/watch/st0b_platform_draw.txt `
+     --out extract/analysis/st0b_draw_cases --trace-dir extract/analysis/st0b_draw_runs `
+     --emulator tools/emu/oracle/flycast_capsule_extended_v3.exe --capsule --max-samples 8 `
+     --entry-patch extract/analysis/st0b_platform_draw.patch --probe-children `
+     --run draw:tools/emu/flycast-build/data/vf3_47.state:tools/vf3_play_st0c_fall.txt:601
+   build/vf3matrixfamily.exe 0x0c08814c extract/analysis/st0b_draw_cases/f_8c08814c.cases
+   python tools/stage_objects.py --draw-inputs extract/analysis/st0b_platform_tick_exec_cases `
+     extract/analysis/st0b_draw_cases extract/analysis/st0b_draw_inputs.bin
+   build/vf3nativeviewtest.exe --st0b-platforms extract/analysis/st0b_draw_inputs.bin `
+     --output extract/analysis/st0b_platforms_sdl.png
+   python tools/stage_objects.py --height-fixture extract/analysis/st0b_platform_tick_exec_cases `
+     tools/emu/flycast-build/data/vf3_47.state extract/gamedata/ST0B.CLI `
+     extract/analysis/st0b_platform_height.patch
+   python tools/golden_batch.py --name st0b_height --watch tools/watch/st0b_platform_height.txt `
+     --out extract/analysis/st0b_platform_height_fpu_cases --trace-dir extract/analysis/st0b_platform_height_fpu_runs `
+     --emulator tools/emu/oracle/flycast_capsule_extended_v3.exe --capsule --max-samples 24 `
+     --entry-patch extract/analysis/st0b_platform_height.patch --probe-only `
+     --run height:tools/emu/flycast-build/data/vf3_47.state:tools/vf3_play_st0c_fall.txt:601
+   build/vf3matrixfamily.exe 0x0c068e0e extract/analysis/st0b_platform_height_fpu_cases/f_8c068e0e.cases
+   python tools/stage_objects.py --height-inputs extract/analysis/st0b_platform_height_fpu_cases `
+     extract/analysis/st0b_height_inputs.bin
+   build/vf3nativeviewtest.exe --st0b-heights extract/analysis/st0b_height_inputs.bin `
+     --st0b-platforms extract/analysis/st0b_draw_inputs.bin --output extract/analysis/st0b_platform_height_sdl.png
+   python tools/oracle/translate_adapters.py extract/analysis/_empty_caps `
+     --watch tools/watch/camera_mode23_recovery.txt --function vf3_camera_mode23_recovery `
+     --out extract/analysis/camera_mode23_recovery_adapter.c --reuse-adapter 'src/fight/*.c' `
+     --reuse-exclude 'src/fight/camera_mode23_recovery_adapter.c'
+   python tools/check_adapter_image.py src/fight/camera_mode23_recovery_adapter.c
+   python tools/oracle/translate_adapters.py extract/analysis/_empty_caps `
+     --watch tools/watch/camera_dispatch_recovery.txt --function vf3_camera_dispatch_recovery `
+     --out extract/analysis/camera_dispatch_recovery_adapter.c --reuse-adapter 'src/fight/*.c' `
+     --reuse-exclude 'src/fight/camera_dispatch_recovery_adapter.c'
+   python tools/check_adapter_image.py src/fight/camera_dispatch_recovery_adapter.c
+   python tools/gap_serve_audit.py --camera-dispatch extract/exe/1ST_READ.unsc.bin
+   build/vf3nativestateresolve.exe
+   python tools/flycast_capture.py --state extract/analysis/st01_oracle_view_v1/data/vf3_12.state `
+     --play tools/vf3_play_st01_camera.txt --watch tools/watch/stage_surface.txt --ram-pairs 16 `
+     --out extract/analysis/ring_probe_st0c_s12
+   python tools/golden_extract.py extract/analysis/ring_probe_st0c_s12/instruction_trace.bin `
+     --out extract/analysis/ring_probe_st0c_s12/pairs
+   build/vf3nativeringprobe.exe --st0c extract/analysis/ring_probe_st0c_s12/pairs
+   ```
+
+   ```powershell
+   python tools/cli_scan.py extract/gamedata/ST0C.CLI `
+     --height-map-state extract/analysis/st01_oracle_view_v1/data/vf3_12.state `
+     --height-trace extract/analysis/st0c_height/instruction_trace.bin
+   python tools/pvr_asset_match.py extract/analysis/p3/ref2_pvr.bin.300 `
+     --raw extract/gamedata/CP_SKY09.BIN
+   build/vf3ta.exe extract/analysis/p3/ta_fr300.bin 8 0x264000
+   python tools/flycast_camera_state.py --sky-sprite `
+     extract/analysis/st0c_sky_geometry/pairs/f_0c03f830.ram0.bin
+   ```
+
+   Reproduce the entry and exit capture with the retained ST01 savestate.
+
+   ```powershell
+   python tools/flycast_capture.py --state extract/analysis/st01_oracle_view_v1/data/vf3_28.state `
+     --play tools/vf3_play_st01_camera.txt --watch tools/watch/st01_camera.txt --ram-pairs 6 `
+     --trace-instructions --out extract/analysis/st01_camera_recheck
+   python tools/flycast_trace_events.py extract/analysis/st01_camera_recheck/instruction_trace.bin `
+     --pc 0x8c08f11c --instruction 0x8c06d138 --after 4
+   python tools/golden_extract.py extract/analysis/st01_camera_recheck/instruction_trace.bin `
+     --out extract/analysis/st01_camera_recheck/pairs
+   python tools/flycast_camera_state.py --record `
+     extract/analysis/st01_camera_recheck/pairs/f_0c08f11c.ram0.bin `
+     extract/analysis/st01_camera_recheck/pairs/f_0c08f11c.exitram0.bin
+   python tools/flycast_camera_state.py --profiles extract/exe/1ST_READ.unsc.bin
+   python tools/flycast_camera_state.py --profile-header src/native/camera_profiles.inc extract/exe/1ST_READ.unsc.bin
+   python tools/flycast_camera_state.py --boundary extract/analysis/st01_oracle_view_v1/data/vf3_28.state
+   python tools/flycast_camera_state.py --framing `
+     extract/analysis/st01_camera_recheck/pairs/f_0c08ffd0.ram0.bin `
+     extract/analysis/st01_camera_recheck/pairs/f_0c08ffd0.exitram0.bin
+   python tools/flycast_camera_state.py --diff `
+     extract/analysis/st01_camera_recheck/pairs/f_0c08ebe8.ram0.bin `
+     extract/analysis/st01_camera_recheck/pairs/f_0c08ebe8.exitram0.bin
+   python tools/cli_scan.py extract/gamedata/ST01.CLI `
+     --height-map-state extract/analysis/st01_oracle_view_v1/data/vf3_28.state `
+     --height-trace extract/analysis/st01_camera_recheck/instruction_trace.bin
+   ```
+
+   Inspect the ST01 camera transition and its runtime input separately.
+
+   ```powershell
+   python tools/flycast_camera_state.py --modes extract/exe/1ST_READ.unsc.bin
+   python tools/flycast_camera_state.py --runtime extract/analysis/st01_camera_dense/data/vf3_33.state
+   python tools/flycast_capture.py --state extract/analysis/st01_oracle_view_v1/data/vf3_26.state `
+     --play tools/vf3_play_st01_camera.txt --watch tools/watch/cinematic_camera.txt --ram-pairs 8 `
+     --out extract/analysis/st01_mode7_recheck
+   python tools/flycast_trace_events.py extract/analysis/st01_mode7_recheck/instruction_trace.bin `
+     --pc 0x0c0c878c --float-registers
+   python tools/golden_extract.py extract/analysis/st01_mode7_recheck/instruction_trace.bin `
+     --out extract/analysis/st01_mode7_recheck/pairs
+   python tools/flycast_camera_state.py --mode7 `
+     extract/analysis/st01_mode7_recheck/pairs/f_0c0c86da.ram0.bin `
+     extract/analysis/st01_mode7_recheck/pairs/f_0c0c86da.exitram0.bin
+   ```
 
 7. **Minimum playable port (not done):** start directly in an Akira-versus-
    Jacky match on one stage, finish a full best-of-three match, and rematch.
@@ -1126,3 +1559,70 @@ of the native game runtime.
 - Keep all shipped game behavior in readable native C; the runtime must not
   execute SH-4 code, generated instruction adapters, emulator state, or disc
   services.
+
+## Akira's torso and waist
+
+The SDL fight used the tagged meshes selected in the second pass of
+`0x8c0b1550`. The original also draws indexed strips in its first pass through
+`0x8c0b1a46`, `0x8c0a76ec`, and `0x0c0568a0`. Three records in
+`ROB_AKI.POL` slot 0 supply the torso continuation and the waist.
+
+| Attachment row | POL node | Source vertices | Strip triangles | Texture descriptors |
+| --- | --- | --- | --- | --- |
+| 0 | `0x0c18` | 57 | 57 | 13, 14 |
+| 10 | `0x2420` | 22 | 22 | 13, 14 |
+| 11 | `0x2e28` | 61 | 89 | 6, 5 |
+
+The retail queue keeps row 0's transformed vertices when it pops before
+row 10. Row 11 follows row 10 in that buffer. The signed indices in
+rows 10 and 11 go as low as −49 and −17, respectively. The SDL draws each
+corner with the attachment matrix of its source vertex. The Akira torso
+uses its original mesh extent with the continuation present.
+
+The file and live RAM agree on all 140 vertex records and all 69 strips,
+including the signed indices and UV words, in Flycast states 47 and 48.
+The SDL replay checks all six batches and 168 triangles in guard and punch
+poses. The motion player and SDL lighting still use their existing preview
+paths. Other first-pass nodes are outside this torso and waist change.
+
+```powershell
+python tools/flycast_fighter_links.py extract/analysis/flycast_pose_capture_s26_v1/data/vf3_47.state --actor 0x0c1fefe4 --pol extract/gamedata/ROB_AKI.POL --rows 0 10 11 --strips --opcodes
+build/vf3nativeviewtest.exe
+build/vf3port.exe --stage ST01 --frames 75 --capture extract/analysis/akira_waist_linked_torso.png
+```
+
+The attachment preview can run twice on the same matrix and scene exports
+from `flycast_attachment_matrices.py`. Use `--fighter akira` for the combined
+pass and add `--tagged-only` for the tagged meshes alone.
+
+## Wolf's torso and waist
+
+`ROB_WO2.POL` uses the same indexed first pass as Akira. Five records from
+slot 0 supply Wolf's jacket continuation, the skin and clothing at the
+waist, and the junction with both thighs. The SDL loads both packages
+through the same decoder and queues the linked meshes alongside the
+tagged meshes. The standalone preview retains its pre-existing Wolf jacket
+fit. At frame 112 on ST0C, removing that fit raises the hem during the punch.
+The fit remains a presentation adjustment for the preview pose.
+
+| Attachment row | POL node | Source vertices | Strip triangles | Texture descriptors |
+| --- | --- | --- | --- | --- |
+| 0 | `0x0ce0` | 61 | 60 | 22, 21, 23, 20 |
+| 10 | `0x2d58` | 28 | 28 | 23, 20 |
+| 11 | `0x3668` | 58 | 60 | 23, 20, 12, 9 |
+| 12 | `0x3b28` | 32 | 32 | 18 |
+| 15 | `0x42c8` | 32 | 32 | 18 |
+
+Both thigh records resolve their negative indices against row 11's vertices.
+The pop at `0x0c0b1852` returns the vertex queue to the same pointer before
+row 15. The 211 vertex records and all 73 strips, including signed indices
+and UV words, agree with Flycast states 47 and 48. The SDL replay checks 212
+triangles across twelve texture batches in guard and punch poses. Frame 112
+of ST0C shows the waist as Wolf punches. The standalone pose player and
+lighting still use the preview paths.
+
+```powershell
+python tools/flycast_fighter_links.py extract/analysis/flycast_pose_capture_s26_v1/data/vf3_48.state --actor 0x0c20138c --pol extract/gamedata/ROB_WO2.POL --rows 0 10 11 12 15 --strips --opcodes
+build/vf3nativeviewtest.exe
+build/vf3port.exe --stage ST0C --frames 112 --capture extract/analysis/wolf_jacket_restored.png
+```

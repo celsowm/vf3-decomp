@@ -1,12 +1,158 @@
 #include "fighter_view.h"
+#include "atan_turn.h"
 #include "matrix.h"
+#include "terrain_wrap.h"
 
 #include "pol.h"
 #include "pvr_texture.h"
 
 #include <limits.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+static const float stage_center_x = 480.0f;
+static const float stage_center_y = 270.0f;
+/* ST01 Flycast frame 8400. Map the 640x480 viewport to 720x540. */
+static const float stage_focal_x = 831.0015f;
+static const float stage_focal_y = 805.0326f;
+static const float stage_near = 0.0039615f;
+static const float radians_per_turn_unit = 6.28318530717958647692f / 65536.0f;
+
+static void stage_view_vector(float x, float y, float z, float view[3])
+{
+    view[0] = 0.7429438f * x - 0.6693538f * z;
+    view[1] = -0.1143076f * x + 0.9853104f * y - 0.1268747f * z;
+    view[2] = -0.6595213f * x - 0.1707730f * y - 0.7320302f * z;
+}
+
+static void stage_camera_prepare(vf3_stage_camera *camera)
+{
+    /* 0x8C03D4F0 uses cotangent of the half lens angle for the horizontal
+     * projection. The vertical multiplier is 31/24 in the game viewport. */
+    camera->lens_scale = (360.0f / stage_focal_x) /
+        tanf((camera->filter.lens / 2u) * radians_per_turn_unit);
+    vf3_native_camera_view(&camera->filter, camera->view);
+}
+
+static bool stage_sky_scroll(const vf3_camera_filter *camera, int yaw_bias,
+                             int pitch_bias, int *yaw_scroll, int *shift)
+{
+    /* Camera-to-sprite scroll at 0x8C0C4F16–0x8C0C4FD6. */
+    const int lens = camera->lens;
+    if (!lens)
+        return false;
+    *yaw_scroll = (uint16_t)(-camera->yaw - yaw_bias) * 496 /
+                  (lens > 0x2600 ? 0x2aaa : 0x2000);
+    vf3_native_aim angle = { .fpscr = 0x240001,
+                            .fr = { [4] = tanf((lens / 2) * radians_per_turn_unit)
+                                         * 0.7741934657f } };
+    vf3_native_atan_turn(&angle);
+    if (!angle.r[0])
+        return false;
+    *shift = (int16_t)camera->pitch * 192 / (int)angle.r[0] - pitch_bias;
+    return true;
+}
+
+size_t vf3_stage_st01_sky(const vf3_camera_filter *camera, float left_edge, float right_edge,
+                          vf3_stage_sky_sprite sprites[VF3_STAGE_SKY_MAX_SPRITES])
+{
+    int scroll, shift;
+    if (!stage_sky_scroll(camera, -31232, 16, &scroll, &shift))
+        return 0;
+    const int rows = shift >= 0 ? shift / 8 : (shift - 7) / 8;
+    const float sx = 1.29f;
+    const float width = 1024.0f * sx;
+    const float top = 8.0f + 1.25f * shift;
+    size_t count = 0;
+    /* 0x423E–0x4243 in the extended atlas at 0x0C11ABB0. The two
+     * border strips repeat vertically (0x8C0C5222 and 0x8C0C5294). */
+    if (rows >= 0) {
+        const int top_rows = rows < 48 ? rows : 48;
+        sprites[count++] = (vf3_stage_sky_sprite){
+            0.0f, 0.0f, width, (top_rows + 2) * 10.0f, 1.0f, .99609375f, .9921875f
+        };
+    }
+    if (rows + 35 < 48) {
+        const int bottom_rows = rows + 35 > 0 ? rows + 35 : 0;
+        sprites[count++] = (vf3_stage_sky_sprite){
+            0.0f, 8.0f + bottom_rows * 10.0f, width, (49 - bottom_rows) * 10.0f,
+            1.0f, .859375f, .8515625f
+        };
+    }
+    /* 0x8C0C53F6 emits the three bands on page 52 and the tail on 53.
+     * The first three advance by width minus one. The tail advances
+     * by its full width before the first band repeats. */
+    static const float v_start[] = {.99609375f, .7265625f, .453125f, .99609375f, .99609375f};
+    static const float v_end[] = {.7265625f, .453125f, .1796875f, .7265625f, .7265625f};
+    int left = -(scroll % (3 * 1024 + 896));
+    if (left * sx > left_edge) {
+        sprites[count++] = (vf3_stage_sky_sprite){
+            (left - 896) * sx, top, 896.0f * sx, 350.0f, .875f,
+            v_start[3], v_end[3], 1, true
+        };
+    }
+    for (unsigned band = 0; band < SDL_arraysize(v_start); ++band) {
+        const bool tail = band == 3;
+        const int pixels = tail ? 896 : 1024;
+        sprites[count++] = (vf3_stage_sky_sprite){
+            left * sx, top, pixels * sx, 350.0f, tail ? .875f : 1.0f,
+            v_start[band], v_end[band], tail ? 1 : 0, true
+        };
+        left += tail ? pixels : pixels - 1;
+        if (left * sx > right_edge)
+            break;
+    }
+    return count;
+}
+
+size_t vf3_stage_st0c_sky(const vf3_camera_filter *camera,
+                         vf3_stage_sky_sprite sprites[4])
+{
+    int yaw_scroll, shift;
+    if (!stage_sky_scroll(camera, 0, 0, &yaw_scroll, &shift))
+        return 0;
+    const int rows = shift >= 0 ? shift / 8 : (shift - 7) / 8;
+
+    /* Tile 0x421D at 0x8C11B85E is 992x320, with 8px top and bottom
+     * strips. 0x8C07B35C supplies the sprite scales and Y origin.
+     * Texture endpoints below are the truncated TA UV halfwords. */
+    const float width = 992.0f * 1.29f;
+    const float left = -(yaw_scroll % 992) * 1.29f;
+    const float top = 8.0f + 1.25f * shift;
+    size_t count = 0;
+    if (rows >= 0) {
+        const int top_rows = rows < 48 ? rows : 48;
+        sprites[count++] = (vf3_stage_sky_sprite){
+            0.0f, 0.0f, width, (top_rows + 2) * 10.0f,
+            0.96875f, 0.99609375f, 0.9921875f
+        };
+    }
+    if (rows + 40 < 48) {
+        const int bottom_rows = rows + 40 > 0 ? rows + 40 : 0;
+        sprites[count++] = (vf3_stage_sky_sprite){
+            0.0f, 8.0f + bottom_rows * 10.0f, width, (49 - bottom_rows) * 10.0f,
+            0.96875f, 0.6953125f, 0.6875f
+        };
+    }
+    sprites[count++] = (vf3_stage_sky_sprite){
+        left, top, width, 400.0f, 0.96875f, 0.99609375f, 0.6875f
+    };
+    sprites[count++] = (vf3_stage_sky_sprite){
+        left + 991.0f * 1.29f, top, width, 400.0f, 0.96484375f, 0.99609375f, 0.6875f
+    };
+    return count;
+}
+
+bool vf3_save_preview_png(SDL_Surface *surface, const char *path)
+{
+    if (!surface || !path)
+        return SDL_SetError("surface and capture path are required");
+    const char *extension = strrchr(path, '.');
+    if (!extension || SDL_strcasecmp(extension, ".png"))
+        return SDL_SetError("capture output must end with .png");
+    return SDL_SavePNG(surface, path);
+}
 
 void vf3_fighter_view_free(vf3_fighter_view *view)
 {
@@ -18,6 +164,11 @@ void vf3_fighter_view_free(vf3_fighter_view *view)
                 SDL_DestroyTexture(view->textures[i]);
     }
     free(view->textures);
+    if (view->cpu_textures)
+        for (uint32_t i = 0; i < view->texture_count; ++i)
+            free(view->cpu_textures[i].pixels);
+    free(view->cpu_textures);
+    free(view->vertex_depth);
     free(view->vertices);
     free(view->indices);
     free(view->depth_order);
@@ -25,9 +176,11 @@ void vf3_fighter_view_free(vf3_fighter_view *view)
     memset(view, 0, sizeof *view);
 }
 
-int vf3_fighter_view_init(SDL_Renderer *renderer,
+int vf3_fighter_view_init_linked(SDL_Renderer *renderer,
                           const void *pol_data, uint32_t pol_size,
                           const void *tex_data, size_t tex_size,
+                          vf3_fighter_raster *raster, const PolLinkNode *nodes,
+                          uint32_t node_count,
                           vf3_fighter_view *out)
 {
     PolHeader header;
@@ -48,9 +201,10 @@ int vf3_fighter_view_init(SDL_Renderer *renderer,
     view.textures = (SDL_Texture **)calloc(desc_count, sizeof *view.textures);
     if (!descs || !view.textures ||
         pol_textures(pol_data, pol_size, descs, desc_count, &desc_count) != 0 ||
-        pol_scene_parse(pol_data, pol_size, &view.scene) != 0)
+        pol_scene_parse_linked(pol_data, pol_size, nodes, node_count, &view.scene) != 0)
         goto done;
     view.texture_count = desc_count;
+    view.raster = raster;
     if (view.scene.vertex_count > (uint32_t)INT_MAX ||
         view.scene.index_count > (uint32_t)INT_MAX ||
         (uint64_t)view.scene.vertex_count * sizeof *view.vertices > SIZE_MAX ||
@@ -60,11 +214,16 @@ int vf3_fighter_view_init(SDL_Renderer *renderer,
                                          sizeof *view.vertices);
     view.indices = (int *)malloc((size_t)view.scene.index_count *
                                  sizeof *view.indices);
+    view.vertex_depth = malloc((size_t)view.scene.vertex_count * sizeof *view.vertex_depth);
     if (view.scene.mesh_count > SIZE_MAX / sizeof *view.depth_order)
         goto done;
     view.depth_order = (uint32_t *)malloc((size_t)view.scene.mesh_count *
                                           sizeof *view.depth_order);
-    if ((view.scene.vertex_count && !view.vertices) ||
+    if (raster) {
+        view.cpu_textures = calloc(desc_count, sizeof *view.cpu_textures);
+        if (!view.cpu_textures) goto done;
+    }
+    if ((view.scene.vertex_count && (!view.vertices || !view.vertex_depth)) ||
         (view.scene.index_count && !view.indices) ||
         (view.scene.mesh_count && !view.depth_order))
         goto done;
@@ -101,6 +260,10 @@ int vf3_fighter_view_init(SDL_Renderer *renderer,
             free(pixels);
             goto done;
         }
+        if (raster) {
+            view.cpu_textures[i] = (vf3_fighter_texture){ pixels, descs[i].width, descs[i].height };
+            continue;
+        }
         view.textures[i] = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
                                               SDL_TEXTUREACCESS_STATIC,
                                               descs[i].width, descs[i].height);
@@ -123,6 +286,82 @@ done:
     return result;
 }
 
+int vf3_fighter_view_init_raster(SDL_Renderer *renderer,
+    const void *pol_data, uint32_t pol_size, const void *tex_data, size_t tex_size,
+    vf3_fighter_raster *raster, vf3_fighter_view *out)
+{
+    return vf3_fighter_view_init_linked(renderer, pol_data, pol_size, tex_data,
+                                         tex_size, raster, NULL, 0, out);
+}
+
+int vf3_fighter_view_init(SDL_Renderer *renderer, const void *pol_data,
+    uint32_t pol_size, const void *tex_data, size_t tex_size, vf3_fighter_view *out)
+{
+    return vf3_fighter_view_init_raster(renderer, pol_data, pol_size, tex_data,
+                                         tex_size, NULL, out);
+}
+
+void vf3_fighter_raster_free(vf3_fighter_raster *raster)
+{
+    if (raster->texture) SDL_DestroyTexture(raster->texture);
+    free(raster->pixels);
+    free(raster->depth);
+    *raster = (vf3_fighter_raster){0};
+}
+
+int vf3_fighter_raster_init(SDL_Renderer *renderer, int width, int height,
+                            vf3_fighter_raster *raster)
+{
+    if (!renderer || !raster || width <= 0 || height <= 0 ||
+        width > INT_MAX / (int)sizeof(uint32_t) ||
+        (size_t)width > SIZE_MAX / (size_t)height / sizeof(float))
+        return -1;
+    const size_t count = (size_t)width * height;
+    raster->width = width;
+    raster->height = height;
+    raster->pixels = malloc(count * sizeof *raster->pixels);
+    raster->depth = malloc(count * sizeof *raster->depth);
+    raster->texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
+                                         SDL_TEXTUREACCESS_STREAMING, width, height);
+    if (!raster->pixels || !raster->depth || !raster->texture ||
+        !SDL_SetTextureBlendMode(raster->texture, SDL_BLENDMODE_BLEND)) {
+        vf3_fighter_raster_free(raster);
+        return -1;
+    }
+    return 0;
+}
+
+void vf3_fighter_raster_clear(vf3_fighter_raster *raster)
+{
+    const size_t count = (size_t)raster->width * raster->height;
+    memset(raster->pixels, 0, count * sizeof *raster->pixels);
+    for (size_t i = 0; i < count; ++i) raster->depth[i] = INFINITY;
+}
+
+bool vf3_fighter_raster_present(SDL_Renderer *renderer, vf3_fighter_raster *raster)
+{
+    return SDL_UpdateTexture(raster->texture, NULL, raster->pixels,
+                              raster->width * (int)sizeof *raster->pixels) &&
+           SDL_RenderTexture(renderer, raster->texture, NULL, NULL);
+}
+
+static void draw_mesh(SDL_Renderer *renderer, vf3_fighter_view *view,
+                      const PolMesh *mesh)
+{
+    SDL_Texture *texture = NULL;
+    if ((mesh->texture_index != POL_TEXTURE_NONE &&
+         mesh->texture_index >= view->texture_count) || mesh->index_count < 3u ||
+        mesh->first_index > view->scene.index_count ||
+        mesh->index_count > view->scene.index_count - mesh->first_index)
+        return;
+    if (mesh->texture_index != POL_TEXTURE_NONE)
+        texture = view->textures[mesh->texture_index];
+    SDL_RenderGeometry(renderer, texture,
+                       view->vertices, (int)view->scene.vertex_count,
+                       view->indices + mesh->first_index,
+                       (int)mesh->index_count);
+}
+
 static void draw_meshes(SDL_Renderer *renderer, vf3_fighter_view *view,
                         int filter_slot, uint32_t slot_index)
 {
@@ -131,18 +370,7 @@ static void draw_meshes(SDL_Renderer *renderer, vf3_fighter_view *view,
         const PolMesh *mesh = &view->scene.meshes[mesh_index];
         if (filter_slot && mesh->slot_index != slot_index)
             continue;
-        SDL_Texture *texture = NULL;
-        if ((mesh->texture_index != POL_TEXTURE_NONE &&
-             mesh->texture_index >= view->texture_count) || mesh->index_count < 3u ||
-            mesh->first_index > view->scene.index_count ||
-            mesh->index_count > view->scene.index_count - mesh->first_index)
-            continue;
-        if (mesh->texture_index != POL_TEXTURE_NONE)
-            texture = view->textures[mesh->texture_index];
-        SDL_RenderGeometry(renderer, texture,
-                           view->vertices, (int)view->scene.vertex_count,
-                           view->indices + mesh->first_index,
-                           (int)mesh->index_count);
+        draw_mesh(renderer, view, mesh);
     }
 }
 
@@ -269,6 +497,24 @@ static void transform_attachment_point(const float matrix[16],
     result[2] -= root_translation[2];
 }
 
+/* Draw the border of the current mesh in the adjacent attachment's frame. */
+static void attach_seam_vertex(const vf3_fighter_mesh_seam *seam,
+    const float target_matrix[16], const float origin[3], const float point[3],
+    float world[3])
+{
+    const float side = seam->mirror_z ? -1.0f : 1.0f;
+    for (size_t i = 0; i < seam->point_count; ++i) {
+        const vf3_fighter_seam_point *edge = &seam->points[i];
+        if (fabsf(point[0] - edge->source[0]) > 0.0001f ||
+            fabsf(point[1] - edge->source[1]) > 0.0001f ||
+            fabsf(point[2] * side - edge->source[2]) > 0.0001f)
+            continue;
+        const float anchor[3] = {edge->target[0], edge->target[1], edge->target[2] * side};
+        transform_attachment_point(target_matrix, origin, anchor, world);
+        return;
+    }
+}
+
 int vf3_fighter_view_attachment_mesh_depth(
     const vf3_fighter_view *view, uint32_t mesh_index,
     const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
@@ -293,12 +539,129 @@ int vf3_fighter_view_attachment_mesh_depth(
     return 0;
 }
 
+int vf3_fighter_view_queue_mesh(vf3_fighter_mesh_draw *draws,
+    size_t *count, size_t capacity, vf3_fighter_view *view,
+    uint32_t mesh_index, uint32_t attachment_index,
+    const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], const float scene_matrix[16])
+{
+    vf3_fighter_mesh_draw item = {view, mesh_index, attachment_index, 0};
+    if (*count >= capacity || vf3_fighter_view_attachment_mesh_depth(
+            view, mesh_index, matrices, scene_matrix, attachment_index, &item.depth) != 0)
+        return -1;
+    size_t at = *count;
+    while (at > 0 && draws[at - 1u].depth < item.depth) {
+        draws[at] = draws[at - 1u];
+        --at;
+    }
+    draws[at] = item;
+    ++*count;
+    return 0;
+}
+
+int vf3_fighter_view_queue_links(vf3_fighter_mesh_draw *draws,
+    size_t *count, size_t capacity, vf3_fighter_view *view,
+    const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], const float scene_matrix[16])
+{
+    for (uint32_t mesh = 0; mesh < view->scene.mesh_count; ++mesh) {
+        const PolMesh *linked = &view->scene.meshes[mesh];
+        if (linked->linked && vf3_fighter_view_queue_mesh(draws, count, capacity,
+                view, mesh, linked->attachment, matrices, scene_matrix) != 0)
+            return -1;
+    }
+    return 0;
+}
+
+int vf3_fighter_view_draw_queued(SDL_Renderer *renderer, const vf3_fighter_mesh_draw *draws,
+    size_t count, const vf3_native_fighter *fighter,
+    const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], const float scene_matrix[16],
+    const vf3_fighter_mesh_seam seams[VF3_NATIVE_ATTACHMENT_COUNT],
+    float center_x, float ground_y, float scale)
+{
+    for (size_t i = 0; i < count; ++i) {
+        const vf3_fighter_mesh_draw *item = &draws[i];
+        const PolMesh *mesh = &item->view->scene.meshes[item->mesh_index];
+        const vf3_fighter_mesh_seam *seam = seams && item->view->raster && !mesh->linked
+            ? &seams[item->attachment_index] : NULL;
+        if (vf3_fighter_view_draw_attachment_mesh(renderer, item->view, fighter,
+                item->mesh_index, matrices, scene_matrix, item->attachment_index,
+                seam, center_x, ground_y, scale) != 0)
+            return -4;
+    }
+    return 0;
+}
+
+static float triangle_edge(SDL_FPoint a, SDL_FPoint b, float x, float y)
+{
+    return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+}
+
+static uint32_t blend_fighter_pixel(uint32_t src, uint32_t dst)
+{
+    const uint32_t alpha = src >> 24;
+    const uint32_t dst_alpha = dst >> 24;
+    if (alpha == 255u || dst_alpha == 0u) return src;
+    const uint32_t src_weight = alpha * 255u;
+    const uint32_t dst_weight = dst_alpha * (255u - alpha);
+    const uint32_t weight = src_weight + dst_weight;
+    uint32_t pixel = ((weight + 127u) / 255u) << 24;
+    for (unsigned shift = 0; shift < 24; shift += 8) {
+        const uint32_t channel = ((src >> shift & 255u) * src_weight +
+                                  (dst >> shift & 255u) * dst_weight + weight / 2u) / weight;
+        pixel |= channel << shift;
+    }
+    return pixel;
+}
+
+static void raster_triangle(vf3_fighter_raster *raster, const vf3_fighter_texture *texture,
+    bool ignore_texture_alpha, const SDL_Vertex *a, const SDL_Vertex *b,
+    const SDL_Vertex *c, float za, float zb, float zc)
+{
+    const SDL_FPoint pa = a->position, pb = b->position, pc = c->position;
+    const float area = triangle_edge(pa, pb, pc.x, pc.y);
+    if (fabsf(area) < 0.001f) return;
+    const int x0 = (int)fmaxf(0.0f, floorf(fminf(pa.x, fminf(pb.x, pc.x))));
+    const int y0 = (int)fmaxf(0.0f, floorf(fminf(pa.y, fminf(pb.y, pc.y))));
+    const int x1 = (int)fminf(raster->width, ceilf(fmaxf(pa.x, fmaxf(pb.x, pc.x))));
+    const int y1 = (int)fminf(raster->height, ceilf(fmaxf(pa.y, fmaxf(pb.y, pc.y))));
+    const float inv_area = 1.0f / area;
+    const float inv_za = 1.0f / za, inv_zb = 1.0f / zb, inv_zc = 1.0f / zc;
+    for (int y = y0; y < y1; ++y) {
+        for (int x = x0; x < x1; ++x) {
+            const float wa = triangle_edge(pb, pc, x + 0.5f, y + 0.5f) * inv_area;
+            const float wb = triangle_edge(pc, pa, x + 0.5f, y + 0.5f) * inv_area;
+            const float wc = 1.0f - wa - wb;
+            if (wa < 0.0f || wb < 0.0f || wc < 0.0f) continue;
+            const size_t pixel = (size_t)y * raster->width + x;
+            const float qa = wa * inv_za, qb = wb * inv_zb, qc = wc * inv_zc;
+            const float depth = 1.0f / (qa + qb + qc);
+            if (depth >= raster->depth[pixel]) continue;
+            uint32_t color = 0xffffffffu;
+            if (texture) {
+                const float u = (qa * a->tex_coord.x + qb * b->tex_coord.x + qc * c->tex_coord.x) * depth;
+                const float v = (qa * a->tex_coord.y + qb * b->tex_coord.y + qc * c->tex_coord.y) * depth;
+                const uint32_t tx = (uint32_t)((u - floorf(u)) * texture->width) % texture->width;
+                const uint32_t ty = (uint32_t)((v - floorf(v)) * texture->height) % texture->height;
+                color = texture->pixels[(size_t)ty * texture->width + tx];
+                if (ignore_texture_alpha) color |= 0xff000000u;
+                if (!(color >> 24)) continue;
+            }
+            const float light = (qa * a->color.r + qb * b->color.r + qc * c->color.r) * depth;
+            const uint32_t r = (uint32_t)((color >> 16 & 255u) * light);
+            const uint32_t g = (uint32_t)((color >> 8 & 255u) * light);
+            const uint32_t blue = (uint32_t)((color & 255u) * light);
+            raster->depth[pixel] = depth;
+            const uint32_t shaded = (color & 0xff000000u) | (r << 16) | (g << 8) | blue;
+            raster->pixels[pixel] = blend_fighter_pixel(shaded, raster->pixels[pixel]);
+        }
+    }
+}
+
 int vf3_fighter_view_draw_attachment_mesh(
     SDL_Renderer *renderer, vf3_fighter_view *view,
     const vf3_native_fighter *fighter, uint32_t mesh_index,
     const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
     const float scene_matrix[16], uint32_t attachment_index,
-    float center_x, float ground_y, float scale)
+    const vf3_fighter_mesh_seam *seam, float center_x, float ground_y, float scale)
 {
     const PolMesh *mesh;
     float matrix[16], root_translation[3];
@@ -318,6 +681,14 @@ int vf3_fighter_view_draw_attachment_mesh(
         return -1;
 
     const float bob = fighter->action == VF3_NATIVE_IDLE ? 0.0f : 0.012f;
+    const bool attach_seam = seam && seam->point_count;
+    float link_matrices[VF3_NATIVE_ATTACHMENT_COUNT][16];
+    bool link_ready[VF3_NATIVE_ATTACHMENT_COUNT] = {false};
+    float seam_matrix[16];
+    if (attach_seam &&
+        (!seam->points || attachment_transform(matrices, scene_matrix,
+            seam->target_attachment, seam_matrix, root_translation) != 0))
+        return -1;
     for (uint32_t at = mesh->first_index;
          at < mesh->first_index + mesh->index_count; ++at) {
         const uint32_t vertex_index = view->scene.indices[at];
@@ -327,8 +698,51 @@ int vf3_fighter_view_draw_attachment_mesh(
         SDL_Vertex *target = &view->vertices[vertex_index];
         float world[3];
         const float point[3] = { source->x, source->y, source->z };
-        transform_attachment_point(matrix, root_translation, point, world);
-        if (scene_matrix) {
+        const float *transform = matrix;
+        if (mesh->linked) {
+            const uint32_t row = source->attachment;
+            if (row >= VF3_NATIVE_ATTACHMENT_COUNT)
+                return -1;
+            if (!link_ready[row]) {
+                if (attachment_transform(matrices, scene_matrix, row,
+                                         link_matrices[row], root_translation) != 0)
+                    return -1;
+                link_ready[row] = true;
+            }
+            transform = link_matrices[row];
+        }
+        transform_attachment_point(transform, root_translation, point, world);
+        if (attach_seam)
+            attach_seam_vertex(seam, seam_matrix, root_translation, point, world);
+        float light = 1.0f;
+        if (view->raster) {
+            const float normal_y = transform[1] * source->nx + transform[5] * source->ny + transform[9] * source->nz;
+            const float normal_z = transform[2] * source->nx + transform[6] * source->ny + transform[10] * source->nz;
+            light = 0.70f + 0.30f * fmaxf(0.0f, fminf(1.0f, 0.8f * normal_y - 0.6f * normal_z));
+            float offset[3];
+            const float x = world[0] * (float)fighter->facing;
+            const vf3_stage_camera *camera = view->raster->camera;
+            if (camera && camera->tracking) {
+                for (unsigned axis = 0; axis < 3; ++axis)
+                    offset[axis] = camera->view[axis] * x +
+                        camera->view[4 + axis] * (world[1] + bob) +
+                        camera->view[8 + axis] * world[2];
+                offset[2] = -offset[2];
+            } else {
+                stage_view_vector(x, world[1] + bob, world[2], offset);
+            }
+            const float anchor_depth = view->raster->actor_depth;
+            const float depth = fmaxf(stage_near,
+                anchor_depth + view->raster->actor_scale * offset[2]);
+            const float perspective = anchor_depth / depth;
+            view->vertex_depth[vertex_index] = depth;
+            /* The anchor is already projected. Scale its displacement from
+             * the camera center along with the local attachment offset. */
+            target->position.x = stage_center_x + (center_x - stage_center_x +
+                offset[0] * scale) * perspective;
+            target->position.y = stage_center_y + (ground_y - stage_center_y -
+                offset[1] * scale * (stage_focal_y / stage_focal_x)) * perspective;
+        } else if (scene_matrix) {
             const float camera_distance = 105.0f;
             const float depth = camera_distance - world[1] * 0.2182179f +
                                 world[2] * 0.9759001f;
@@ -346,12 +760,28 @@ int vf3_fighter_view_draw_attachment_mesh(
             target->position.y = ground_y -
                 (world[1] * 0.9759001f + world[2] * 0.2182179f + bob) * scale;
         }
-        target->color.r = 1.0f;
-        target->color.g = 1.0f;
-        target->color.b = 1.0f;
+        target->color.r = light;
+        target->color.g = light;
+        target->color.b = light;
         target->color.a = 1.0f;
         target->tex_coord.x = source->u;
-        target->tex_coord.y = -source->v;
+        target->tex_coord.y = view->raster ? source->v : -source->v;
+    }
+
+    if (view->raster) {
+        /* The mesh's texture/shading control word sets bit 19 for surfaces
+         * that use the texture's RGB channels independently of its alpha. */
+        const bool ignore_texture_alpha = (mesh->flags & (1u << 19)) != 0;
+        const vf3_fighter_texture *texture = mesh->texture_index == POL_TEXTURE_NONE
+            ? NULL : &view->cpu_textures[mesh->texture_index];
+        for (uint32_t i = 0; i + 2 < mesh->index_count; i += 3) {
+            const uint32_t *triangle = view->scene.indices + mesh->first_index + i;
+            const uint32_t a = triangle[0], b = triangle[1], c = triangle[2];
+            raster_triangle(view->raster, texture, ignore_texture_alpha,
+                &view->vertices[a], &view->vertices[b],
+                &view->vertices[c], view->vertex_depth[a], view->vertex_depth[b], view->vertex_depth[c]);
+        }
+        return 0;
     }
 
     SDL_Texture *texture = mesh->texture_index == POL_TEXTURE_NONE
@@ -381,38 +811,321 @@ void vf3_fighter_view_draw_model_attachment_scene(
                       center_x, ground_y, scale, &matrix, &root[12]);
 }
 
-void vf3_stage_view_draw(SDL_Renderer *renderer, vf3_fighter_view *view,
-                         float center_x, float ground_y, float scale)
+static float camera_ground_height(const void *terrain, float x, float z)
 {
-    /* ST01 coordinates put Y on the vertical axis and X/Z on the arena
-     * plane. Project them from a low camera looking along +Z. The previous
-     * affine projection treated the far edge exactly like the near edge,
-     * which made the arena read as a flat overhead disc. */
-    const float target_y = 4.5f;
-    const float camera_distance = 105.0f;
-    const float up_y = 0.9759001f;
-    const float up_z = 0.2182179f;
-    const float forward_y = -up_z;
-    const float forward_z = up_y;
-    if (!renderer || !view || !view->vertices || !view->scene.vertex_count)
-        return;
-    for (uint32_t i = 0; i < view->scene.vertex_count; ++i) {
-        const PolMeshVertex *source = &view->scene.vertices[i];
-        SDL_Vertex *target = &view->vertices[i];
-        const float relative_y = source->y - target_y;
-        const float depth = camera_distance + relative_y * forward_y +
-                            source->z * forward_z;
-        const float perspective = camera_distance / (depth > 1.0f ? depth : 1.0f);
-        const float projected_scale = scale * perspective;
-        const float camera_up = relative_y * up_y + source->z * up_z;
-        target->position.x = center_x + source->x * projected_scale;
-        target->position.y = ground_y - camera_up * projected_scale;
-        target->color.r = 1.0f;
-        target->color.g = 1.0f;
-        target->color.b = 1.0f;
-        target->color.a = 1.0f;
-        target->tex_coord.x = source->u;
-        target->tex_coord.y = -source->v;
+    return vf3_stage_height(terrain, x, z);
+}
+
+static void track_channel(vf3_camera_motion *channel, const float input[3],
+    const vf3_camera_motion_parameters *parameters, bool reset)
+{
+    if (reset) {
+        *channel = (vf3_camera_motion){0};
+        memcpy(channel->position, input, sizeof channel->position);
+    } else {
+        vf3_native_camera_motion(channel, input, parameters, 0);
     }
-    draw_meshes(renderer, view, 0, 0);
+}
+
+vf3_stage_camera vf3_stage_camera_track(vf3_stage_camera camera,
+    const vf3_stage_heightmap *terrain, const float anchors[2][3],
+    const uint8_t kinds[2], bool snap)
+{
+    vf3_camera_motion_parameters anchor_motion = {0, .32f, .8f, .128f, .24f, .96f};
+    const bool reset = snap || !camera.tracking;
+    if (reset) {
+        camera.filter = (vf3_camera_filter){ .lens = 8530u, .lens_ticks = 31 };
+        camera.profile = vf3_native_camera_normal_profile();
+        camera.profile_style = 0;
+    }
+    vf3_camera_framing framing = { .actor_kind = {kinds[0], kinds[1]}, .stage = terrain->stage,
+                                   .follow_both = true, .reset = reset };
+    for (unsigned i = 0; i < 2; ++i) {
+        framing.anchor[i][0] = anchors[i][0];
+        framing.anchor[i][1] = anchors[i][1];
+        framing.anchor[i][2] = anchors[i][2];
+        anchor_motion.radius = camera.profile.anchor_radius[i];
+        track_channel(&camera.anchors[i], framing.anchor[i], &anchor_motion, reset);
+        memcpy(framing.filtered_anchor[i], camera.anchors[i].position,
+               sizeof framing.filtered_anchor[i]);
+    }
+    const bool initializing_lens = camera.filter.lens_ticks > 0;
+    vf3_native_camera_orbit(&camera.orbit, framing.anchor,
+        initializing_lens ? camera.eye.position : camera.filter.eye,
+        initializing_lens ? camera.target.position : camera.filter.target, reset, &camera.profile);
+    framing.yaw = camera.orbit.yaw;
+    framing.reverse_orbit = camera.orbit.reverse;
+    float eye[3], target[3];
+    vf3_native_camera_frame(&framing, &camera.filter,
+                                &camera.profile,
+                                camera_ground_height, terrain, eye, target);
+    /* The standalone combat loop is the regular two-actor view. Retail
+     * applies the profile after framing and before advancing these channels. */
+    const vf3_camera_profile_actor actors[2] = {{0}};
+    vf3_native_camera_adjust_profile(&camera.profile, framing.stage, 0, 4u, actors, 0,
+                                     &camera.profile_style, .064f);
+    const vf3_camera_motion_parameters eye_motion =
+        {camera.profile.eye_radius, .32f, .88f, .128f, .24f, .96f};
+    const vf3_camera_motion_parameters target_motion =
+        {camera.profile.target_radius, .32f, .72f, .128f, .24f, .96f};
+    track_channel(&camera.eye, eye, &eye_motion, reset);
+    track_channel(&camera.target, target, &target_motion, reset);
+    vf3_camera_goal goal = {
+        .eye_gain = {-0.049999997f, 0.119999997f, 0.079999998f},
+        .target_gain = {-0.099999994f, 0.159999996f, 0.119999997f},
+        .lens_floor = 28.0f,
+        .lens_limit = 200.0f,
+        .lens_offset = 0.61746573f,
+        .lens_width = 21.956041f,
+        .lens_distance = 50.0f,
+        .snap = reset
+    };
+    memcpy(goal.eye, camera.eye.position, sizeof goal.eye);
+    memcpy(goal.target, camera.target.position, sizeof goal.target);
+    vf3_native_camera_filter(&camera.filter, &goal);
+    stage_camera_prepare(&camera);
+    camera.tracking = true;
+    return camera;
+}
+
+vf3_stage_camera vf3_stage_camera_blend(vf3_stage_camera previous,
+    vf3_stage_camera current, float alpha)
+{
+    for (unsigned i = 0; i < 3; ++i)
+        current.filter.eye[i] = previous.filter.eye[i] +
+            alpha * (current.filter.eye[i] - previous.filter.eye[i]);
+    const int16_t turn = (int16_t)(current.filter.yaw - previous.filter.yaw);
+    current.filter.yaw = (int16_t)(previous.filter.yaw + lroundf(alpha * turn));
+    current.filter.pitch = (int16_t)lroundf(previous.filter.pitch +
+        alpha * (current.filter.pitch - previous.filter.pitch));
+    current.filter.lens = (uint16_t)lroundf(previous.filter.lens +
+        alpha * (current.filter.lens - previous.filter.lens));
+    stage_camera_prepare(&current);
+    return current;
+}
+
+vf3_stage_projection vf3_stage_project(const vf3_stage_camera *camera,
+                                        float x, float y, float z)
+{
+    float view[3];
+    if (camera->tracking) {
+        const float point[3] = {x, y, z};
+        vf3_native_matrix_transform_point(camera->view, point, view);
+        view[2] = -view[2];
+    } else {
+        stage_view_vector(x - camera->x, y - camera->y, z - camera->z, view);
+        view[0] -= 0.0338732f;
+        view[1] -= 1.3834645f;
+        view[2] += camera->depth;
+    }
+    const float depth = view[2];
+    const float lens_scale = camera->tracking ? camera->lens_scale : 1.0f;
+    const float inverse_depth = lens_scale / fmaxf(depth, stage_near);
+    const float scale = stage_focal_x * inverse_depth;
+    return (vf3_stage_projection){
+        stage_center_x + view[0] * scale,
+        stage_center_y - view[1] * stage_focal_y * inverse_depth,
+        scale, depth
+    };
+}
+
+enum { HEIGHTMAP_SIDE = 128, HEIGHTMAP_BYTES = HEIGHTMAP_SIDE * HEIGHTMAP_SIDE * 4 };
+
+static uint32_t heightmap_word(const uint8_t *bytes)
+{
+    uint32_t word;
+    memcpy(&word, bytes, sizeof word);
+    return SDL_Swap32LE(word);
+}
+
+bool vf3_stage_heightmap_open(vf3_stage_heightmap *map, uint8_t stage,
+                              const void *data, size_t size)
+{
+    const uint8_t *bytes = data;
+    *map = (vf3_stage_heightmap){0};
+    if (!bytes || size < 0x18 || heightmap_word(bytes) != 0x18)
+        return false;
+    const uint32_t offset = heightmap_word(bytes + 4);
+    if (offset < 0x18 || (offset & 3u) || offset > size || size - offset < HEIGHTMAP_BYTES)
+        return false;
+    map->samples = bytes + offset;
+    map->stage = stage;
+    return true;
+}
+
+static float heightmap_sample(const vf3_stage_heightmap *map, unsigned index)
+{
+    /* ST0C fixups made by the CLI loader at 0x8C068C36. */
+    if (map->stage == 0x0cu) {
+        if (index == 0x288cu / 4u)
+            return 8.68574905f;
+        if (index == 0xd08cu / 4u)
+            return 9.70499992f;
+    }
+    const uint32_t word = heightmap_word(map->samples + 4u * index);
+    float height;
+    memcpy(&height, &word, sizeof height);
+    return height;
+}
+
+float vf3_stage_height(const vf3_stage_heightmap *map, float x, float z)
+{
+    if (map->stage == 0x0bu && map->platforms)
+        return vf3_st0b_terrain_height(map->samples, map->platforms, x, z);
+    /* The stage transform at 0x8C068D54 precedes the common grid path. */
+    x = vf3_native_terrain_axis(map->stage, x);
+    z = vf3_native_terrain_axis(map->stage, z);
+    const float gx = fmaf(5.0f, fminf(12.0f, fmaxf(-12.0f, x)), 64.0f);
+    const float gz = fmaf(5.0f, fminf(12.0f, fmaxf(-12.0f, z)), 64.0f);
+    const unsigned ix = (unsigned)gx, iz = (unsigned)gz;
+    const float u = gx - (float)ix, v = gz - (float)iz;
+    const unsigned index = iz * HEIGHTMAP_SIDE + ix;
+    const float a = heightmap_sample(map, index) * (1.0f - u) * (1.0f - v);
+    const float b = heightmap_sample(map, index + 1) * u * (1.0f - v);
+    const float c = heightmap_sample(map, index + HEIGHTMAP_SIDE) * (1.0f - u);
+    const float d = heightmap_sample(map, index + HEIGHTMAP_SIDE + 1) * u;
+    return fmaf(v, c, a) + fmaf(v, d, b);
+}
+
+void vf3_stage_fighter_position(const vf3_stage_heightmap *terrain,
+    const vf3_native_fighter *fighter, float position[3])
+{
+    const float x = (fighter->x - 0.5f) * VF3_NATIVE_RING_SCENE_WIDTH;
+    const float z = (0.5f - fighter->depth) * 15.8f;
+    position[0] = x;
+    position[1] = vf3_stage_height(terrain, x, z);
+    position[2] = z;
+}
+
+static SDL_Vertex near_plane_vertex(SDL_Vertex a, float da, SDL_Vertex b, float db)
+{
+    const float t = (stage_near - da) / (db - da);
+    const float wa = (1.0f - t) * fmaxf(da, stage_near) / stage_near;
+    const float wb = t * fmaxf(db, stage_near) / stage_near;
+    const float light = a.color.r + t * (b.color.r - a.color.r);
+    return (SDL_Vertex){
+        .position = {
+            stage_center_x + (a.position.x - stage_center_x) * wa +
+                             (b.position.x - stage_center_x) * wb,
+            stage_center_y + (a.position.y - stage_center_y) * wa +
+                             (b.position.y - stage_center_y) * wb
+        },
+        .color = {light, light, light, 1.0f},
+        .tex_coord = {
+            a.tex_coord.x + t * (b.tex_coord.x - a.tex_coord.x),
+            a.tex_coord.y + t * (b.tex_coord.y - a.tex_coord.y)
+        }
+    };
+}
+
+static void draw_stage_mesh(SDL_Renderer *renderer, vf3_fighter_view *view,
+                            const PolMesh *mesh)
+{
+    SDL_Texture *texture = mesh->texture_index == POL_TEXTURE_NONE
+        ? NULL : view->textures[mesh->texture_index];
+    int visible[768];
+    int count = 0;
+    for (uint32_t i = 0; i + 2 < mesh->index_count; i += 3) {
+        const int *triangle = view->indices + mesh->first_index + i;
+        float depth[3];
+        unsigned front = 0;
+        for (unsigned j = 0; j < 3; ++j) {
+            depth[j] = view->vertex_depth[triangle[j]];
+            front += depth[j] >= stage_near;
+        }
+        if (front == 3) {
+            for (unsigned j = 0; j < 3; ++j)
+                visible[count++] = triangle[j];
+            if (count == (int)SDL_arraysize(visible)) {
+                SDL_RenderGeometry(renderer, texture, view->vertices,
+                    (int)view->scene.vertex_count, visible, count);
+                count = 0;
+            }
+        } else if (front) {
+            SDL_Vertex clipped[4];
+            int vertices = 0;
+            for (unsigned a = 0, b = 2; a < 3; b = a++) {
+                const bool keep_a = depth[a] >= stage_near;
+                const bool keep_b = depth[b] >= stage_near;
+                if (keep_a != keep_b)
+                    clipped[vertices++] = near_plane_vertex(view->vertices[triangle[b]],
+                        depth[b], view->vertices[triangle[a]], depth[a]);
+                if (keep_a)
+                    clipped[vertices++] = view->vertices[triangle[a]];
+            }
+            static const int fan[] = {0, 1, 2, 0, 2, 3};
+            SDL_RenderGeometry(renderer, texture, clipped, vertices, fan,
+                               3 * (vertices - 2));
+        }
+    }
+    if (count)
+        SDL_RenderGeometry(renderer, texture, view->vertices,
+                           (int)view->scene.vertex_count, visible, count);
+}
+
+static void project_stage_vertex(vf3_fighter_view *view, uint32_t index,
+                                 const vf3_stage_camera *camera, const float matrix[16])
+{
+    const PolMeshVertex *source = &view->scene.vertices[index];
+    const float local[3] = {source->x, source->y, source->z};
+    float world[3] = {source->x, source->y, source->z};
+    if (matrix)
+        vf3_native_matrix_transform_point(matrix, local, world);
+    const vf3_stage_projection point = vf3_stage_project(camera, world[0], world[1], world[2]);
+    SDL_Vertex *target = &view->vertices[index];
+    target->position.x = point.x;
+    target->position.y = point.y;
+    view->vertex_depth[index] = point.depth;
+    const float ambient = 0.85f + 0.15f * fmaxf(0.0f, fminf(1.0f, source->ny));
+    target->color = (SDL_FColor){ambient, ambient, ambient, 1.0f};
+    target->tex_coord = (SDL_FPoint){source->u, source->v};
+}
+
+bool vf3_stage_view_draw_model(SDL_Renderer *renderer, vf3_fighter_view *view,
+    const vf3_stage_camera *camera, uint32_t slot, const float region_matrix[16])
+{
+    if (!renderer || !view || !view->vertices || !view->vertex_depth || !camera ||
+        !region_matrix)
+        return false;
+    const PolModel *model = NULL;
+    for (uint32_t i = 0; i < view->scene.model_count; ++i) {
+        if (view->scene.models[i].slot_index == slot) {
+            model = &view->scene.models[i];
+            break;
+        }
+    }
+    if (!model)
+        return false;
+
+    float draw_matrix[16];
+    memcpy(draw_matrix, region_matrix, sizeof draw_matrix);
+    /* 0x0C088178 negates only the translation Z of the region matrix. */
+    draw_matrix[14] = -draw_matrix[14];
+    for (uint32_t i = 0; i < model->mesh_count; ++i) {
+        const PolMesh *mesh = &view->scene.meshes[model->first_mesh + i];
+        /* POL references may share a vertex across slots. Project it with
+         * this model's matrix before submitting the mesh that uses it. */
+        for (uint32_t j = 0; j < mesh->index_count; ++j)
+            project_stage_vertex(view, view->scene.indices[mesh->first_index + j],
+                                 camera, draw_matrix);
+        draw_stage_mesh(renderer, view, mesh);
+    }
+    return true;
+}
+
+void vf3_stage_view_draw(SDL_Renderer *renderer, vf3_fighter_view *view,
+                         vf3_stage_camera camera)
+{
+    if (!renderer || !view || !view->vertices || !view->vertex_depth ||
+        !view->scene.vertex_count)
+        return;
+    for (uint32_t i = 0; i < view->scene.vertex_count; ++i)
+        project_stage_vertex(view, i, &camera, NULL);
+    /* Render the raised arena over scenery that extends beneath it. */
+    for (uint32_t i = 0; i < view->scene.mesh_count; ++i)
+        if (view->scene.meshes[i].slot_index != 0)
+            draw_stage_mesh(renderer, view, &view->scene.meshes[i]);
+    for (uint32_t i = 0; i < view->scene.mesh_count; ++i)
+        if (view->scene.meshes[i].slot_index == 0)
+            draw_stage_mesh(renderer, view, &view->scene.meshes[i]);
 }

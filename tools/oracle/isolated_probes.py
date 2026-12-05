@@ -6,9 +6,11 @@ invalid specimens remain excluded. Generated fixtures live under analysis.
 """
 import argparse
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -88,11 +90,17 @@ def main():
                     help='number of seed variants; each one points the arena '
                          'registers at a different page')
     ap.add_argument('--seed-mode', choices=('zero', 'open', 'one'), default='zero')
+    ap.add_argument('--fpscr', type=lambda s: int(s, 0),
+                    help='override the incoming FPSCR for every synthetic call')
+    ap.add_argument('--entry-patch', type=Path,
+                    help='use a prepared entry patch for a single selected watch root')
     ap.add_argument('--timeout', type=int, default=90,
                     help='seconds allowed per target, including both state runs')
     a = ap.parse_args()
     roots = [int(line.split()[1], 16) for line in a.watch.read_text().splitlines()
              if line.startswith('pc ')][a.start:a.start + a.limit]
+    if a.entry_patch and (len(roots) != 1 or not a.entry_patch.is_file()):
+        ap.error('--entry-patch requires a readable patch and exactly one selected root')
     a.out.mkdir(parents=True, exist_ok=True)
     rows = []
     for index, entry in enumerate(roots, a.start):
@@ -122,7 +130,9 @@ def main():
                 off = (addr | 0x80000000) - base
                 if 0 <= off <= len(image) - 4:
                     words[addr] = int.from_bytes(image[off:off+4], 'little')
-        if a.arena_seeds:
+        if a.entry_patch:
+            patch.write_bytes(a.entry_patch.read_bytes())
+        elif a.arena_seeds:
             # The probe runs with the game's live registers unless the patch
             # overrides them.  A live register that holds a bogus pointer
             # (a null-ish 0x11, say) makes the target dereference a device
@@ -137,6 +147,8 @@ def main():
                     lines.append('seed 0x%08x' % a.trigger)
                 lines += ['target 0x%08x 0x%08x' % (a.trigger, probe_target),
                           'reg 0x%08x pr 0x%08x' % (a.trigger, (a.trigger + 2) & 0x1fffffff)]
+                if a.fpscr is not None:
+                    lines.append('reg 0x%08x fpscr 0x%08x' % (a.trigger, a.fpscr))
                 for reg in range(15):
                     if reg in registers:
                         value = registers[reg]
@@ -166,6 +178,8 @@ def main():
                              f'target 0x{a.trigger:08x} 0x{entry & 0x1fffffff:08x}\n'
                              f'reg 0x{a.trigger:08x} pr 0x{(a.trigger + 2) & 0x1fffffff:08x}\n')
             with patch.open('a') as output:
+                if a.fpscr is not None:
+                    output.write(f'reg 0x{a.trigger:08x} fpscr 0x{a.fpscr:08x}\n')
                 for register, value in sorted(registers.items()):
                     output.write(f'reg 0x{a.trigger:08x} r{register} 0x{value:08x}\n')
                 for addr, value in sorted(words.items()):
@@ -177,23 +191,42 @@ def main():
                '--probe-ops', str(a.probe_ops)]
         if a.emulator:
             cmd += ['--emulator', str(a.emulator)]
+        if a.probe_ops > 100000:
             cmd += ['--observer-controls', str(a.observer_controls)]
         for state in a.states.split(','):
             run = f's{state}:tools/emu/flycast-build/data/vf3_{state}.state::{a.frames}'
             if a.ram_patch:
                 run += f':{a.ram_patch}'
             cmd += ['--run', run]
-        with (directory / 'capture.log').open('w') as log:
-            process = subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=log)
+        # Flycast stages the requested state over its default state and can
+        # write NVRAM. Preserve both even when a probe fails or times out.
+        data = (a.emulator.resolve().parent if a.emulator else
+                ROOT / 'tools/emu/flycast-build') / 'data'
+        protected = [data / 'vf3.state', data / 'dc_nvmem.bin']
+        with tempfile.TemporaryDirectory(prefix='vf3_probe_') as tmp:
+            backups = []
+            for i, path in enumerate(protected):
+                backup = Path(tmp) / str(i)
+                existed = path.is_file()
+                if existed:
+                    shutil.copy2(path, backup)
+                backups.append((path, backup, existed))
             try:
-                returncode = process.wait(timeout=a.timeout)
-            except subprocess.TimeoutExpired:
-                # The emulator is a descendant of this capture process. Stop
-                # that owned tree so a stalled guest cannot block the sweep.
-                subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
-                               stdout=log, stderr=log)
-                process.wait()
-                returncode = 124
+                with (directory / 'capture.log').open('w') as log:
+                    process = subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=log)
+                    try:
+                        returncode = process.wait(timeout=a.timeout)
+                    except subprocess.TimeoutExpired:
+                        subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
+                                       stdout=log, stderr=log)
+                        process.wait()
+                        returncode = 124
+            finally:
+                for path, backup, existed in backups:
+                    if existed:
+                        shutil.copy2(backup, path)
+                    elif path.is_file():
+                        path.unlink()
         count = 0
         if (directory / 'capsule_manifest.json').is_file():
             count = len(json.loads((directory / 'capsule_manifest.json').read_text())['entries'].get(hex(entry), []))

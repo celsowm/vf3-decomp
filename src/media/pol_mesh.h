@@ -13,6 +13,7 @@ typedef struct {
     float x, y, z;
     float nx, ny, nz;
     float u, v;
+    uint8_t attachment;
 } PolMeshVertex;
 
 typedef struct {
@@ -24,7 +25,18 @@ typedef struct {
     float center[3];
     float radius;
     float color[3];
+    uint8_t linked;
+    uint8_t attachment;
 } PolMesh;
+
+/* One node of a fighter's first display pass. A negative strip index can
+ * refer to vertices from a previous node in this sequence. */
+typedef struct {
+    uint32_t node_offset;
+    uint8_t attachment;
+    /* Both sides of a joint can start at the same queue position. */
+    uint8_t reuse_previous_base;
+} PolLinkNode;
 
 /* One tagged POL slot payload. Keep this boundary after decoding: fighter
  * packages contain several independently indexed model payloads, and flattening
@@ -53,6 +65,9 @@ typedef struct {
  * Returns 0 on success, -1 for bad arguments, -2 for malformed data, -3 for
  * allocation failure, and -4 for an unresolved backward vertex reference. */
 int pol_scene_parse(const void *data, uint32_t size, PolScene *out);
+int pol_scene_parse_linked(const void *data, uint32_t size,
+                           const PolLinkNode *nodes, uint32_t node_count,
+                           PolScene *out);
 void pol_scene_free(PolScene *scene);
 
 #endif

@@ -1,0 +1,4 @@
+[
+  {"name":"dot_add_to_subtract", "subs":[["j == 0 ? term : sum + term", "j == 0 ? term : sum - term"]]},
+  {"name":"dot_wrong_row", "subs":[["m[row + 4 * j]", "m[(row + 1) % 4 + 4 * j]"]]}
+]

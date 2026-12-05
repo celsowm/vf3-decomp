@@ -1,0 +1,11 @@
+[
+  {"name":"positive_descriptor", "subs":[["(int32_t)R(0) > 0", "(int32_t)R(0) >= 0"]]},
+  {"name":"end_sign", "subs":[["(int32_t)R(0) >= 0", "(int32_t)R(0) > 0"]]},
+  {"name":"store_cursor", "subs":[["vf3_aim_set_u32(a, R(10) + R(0), R(5));", "vf3_aim_set_u32(a, R(10) + R(0), 0);"]]},
+  {"name":"rounding", "subs":[["(a->fpscr & 3u) == 1u", "(a->fpscr & 3u) == 3u"]]},
+  {"name":"header_fog", "subs":[["((R(0) & 64u) >> 5)", "((R(0) & 64u) >> 4)"]]},
+  {"name":"header_blend", "subs":[["((R(1) & 3u) << 27)", "((R(1) & 1u) << 27)"]]},
+  {"name":"strip_select", "subs":[["if (R(0) & 8u) { target = 0x8C049B80u;", "if (!(R(0) & 8u)) { target = 0x8C049B80u;"]]},
+  {"name":"beyond_polygon", "subs":[["target = 0x8C049C20u;", "target = 0x8C049AE0u;"]]},
+  {"name":"beyond_triangle", "subs":[["target = 0x8C04A000u;", "target = 0x8C049B80u;"]]}
+]

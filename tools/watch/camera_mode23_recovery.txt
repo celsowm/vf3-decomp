@@ -1,0 +1,2 @@
+# Mode 23 from the retail camera dispatch table at 0x0C0F25B8.
+pc 0x0c0c8640

@@ -9,12 +9,12 @@
  *
  *   vf3nativemotionpreview --assets build/vf3_assets.vfa \
  *       --fighter akira --mt MTAKIAKI.BIN --motion 0x63e --cycle 50 \
- *       --frames 0 6 --out build/motion_frame_%02u.bmp
+ *       --frames 0 6 --out build/motion_frame_%02u.png
  */
 #include "asset_pack.h"
 #include "akira_parts.h"
 #include "fighter_view.h"
-#include "jacky_parts.h"
+#include "wolf_parts.h"
 #include "matrix.h"
 #include "motion_pose.h"
 
@@ -88,9 +88,9 @@ static int parse_u32(const char *text, uint32_t *out)
 int main(int argc, char **argv)
 {
     const char *asset_path = "build/vf3_assets.vfa";
-    const char *fighter_name = "jacky";
+    const char *fighter_name = "wolf";
     const char *mt_asset = "MTJACJAC.BIN";
-    const char *output_fmt = "build/motion_frame_%02u.bmp";
+    const char *output_fmt = "build/motion_frame_%02u.png";
     uint32_t motion_id = 0x63e;
     uint32_t cycle = 60;
     uint32_t start_frame = 0, frame_count = 8;
@@ -121,8 +121,9 @@ int main(int argc, char **argv)
         else if (strcmp(argv[i], "--fighter") == 0 && i + 1 < argc) {
             fighter_name = argv[++i];
             if (strcmp(fighter_name, "akira") != 0 &&
+                strcmp(fighter_name, "wolf") != 0 &&
                 strcmp(fighter_name, "jacky") != 0) {
-                fprintf(stderr, "fighter must be akira or jacky\n");
+                fprintf(stderr, "fighter must be akira or wolf\n");
                 return 2;
             }
             is_akira = strcmp(fighter_name, "akira") == 0;
@@ -174,7 +175,7 @@ int main(int argc, char **argv)
                 return 2;
         } else if (strcmp(argv[i], "--help") == 0) {
             printf("usage: vf3nativemotionpreview [--assets VFA] "
-                   "[--fighter akira|jacky] [--mt MT*.BIN] [--motion ID] "
+                   "[--fighter akira|wolf] [--mt MT*.BIN] [--motion ID] "
                    "[--cycle N] [--frames START COUNT] [--out FMT] "
                    "[--row0 --yaw N --pos X,Y,Z --mode N --flags N "
                    "--pose-flags N --global-flags N --arg N "
@@ -219,7 +220,7 @@ int main(int argc, char **argv)
     if (load_view(renderer, &pack, mkao_stem, &base) != 0 ||
         load_view(renderer, &pack, rob_stem, &rob) != 0) {
         fprintf(stderr, "cannot load %s POL/TEX assets\n",
-                is_akira ? "Akira" : "Jacky");
+                is_akira ? "Akira" : "Wolf");
         goto done;
     }
     fighter.facing = 1;
@@ -278,7 +279,7 @@ int main(int argc, char **argv)
         status = is_akira
             ? vf3_native_akira_draw(renderer, &base, &rob, &fighter, matrices,
                                     NULL, 480.0f, 320.0f, 300.0f)
-            : vf3_native_jacky_draw(renderer, &base, &rob, &fighter, matrices,
+            : vf3_native_wolf_draw(renderer, &base, &rob, &fighter, matrices,
                                     NULL, 480.0f, 320.0f, 300.0f);
         if (status != 0) {
             fprintf(stderr, "%s draw failed at frame %u\n", fighter_name,
@@ -286,7 +287,7 @@ int main(int argc, char **argv)
             goto done;
         }
         SDL_RenderPresent(renderer);
-        if (!SDL_SaveBMP(surface, output)) {
+        if (!vf3_save_preview_png(surface, output)) {
             fprintf(stderr, "could not save %s: %s\n", output, SDL_GetError());
             goto done;
         }
