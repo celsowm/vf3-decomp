@@ -13,4 +13,7 @@
  * docs/re/native_terrain_wrap.md. */
 void vf3_native_terrain_wrap(vf3_native_aim *a);
 
+/* World-space coordinate transform used by the standalone height query. */
+float vf3_native_terrain_axis(uint8_t stage, float coordinate);
+
 #endif /* VF3_NATIVE_TERRAIN_WRAP_H */

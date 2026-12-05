@@ -25,7 +25,17 @@ static int run_case(const vf3_case*c,vf3_harness_mem*m,char*err,size_t len) {
     state.budget=4000000;
     memcpy(state.v,c->in,sizeof(c->in));
     if(!vf3h_sidecars_load(&sc,c,&state,&m->ram,err,len)) return 0;
-    if(!vf3_matrix_family(entry,&state,&m->ram)) { snprintf(err,len,"unsupported helper/state at %08x PC %08x (%u OOB)",entry,state.failed_pc?state.failed_pc:state.lost_pc,m->ram.oob); return 0; }
+    /* The round resolver's original corpora executed through the low mirror.
+     * New exports carry the executed PC independently of the capsule header. */
+    uint32_t captured_entry = entry;
+    if ((entry & 0x1fffffffu) == 0x0c098c62u) {
+        if (sc.executed_entry && ((sc.executed_entry ^ entry) & 0x1fffffffu)) {
+            snprintf(err,len,"executed PC %08x does not match entry %08x",sc.executed_entry,entry);
+            return 0;
+        }
+        captured_entry = sc.executed_entry ? sc.executed_entry : 0x0c098c62u;
+    }
+    if(!vf3_matrix_family(captured_entry,&state,&m->ram)) { snprintf(err,len,"unsupported helper/state at %08x PC %08x (%u OOB)",entry,state.failed_pc?state.failed_pc:state.lost_pc,m->ram.oob); return 0; }
     if(!vf3h_sidecars_devices_ok(&sc,err,len)) return 0;
     if(!vf3h_regs_ok(c,state.v,err,len)) return 0;
     for(unsigned i=0;i<16;++i) if(state.v[37+i]!=sc.wantxf[i]) { snprintf(err,len,"XF%u: %08x != %08x",i,state.v[37+i],sc.wantxf[i]); return 0; }

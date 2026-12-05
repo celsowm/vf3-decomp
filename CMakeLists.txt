@@ -223,6 +223,8 @@ add_library(vf3core STATIC
     src/fight/actor_table_literal.c
     src/fight/small_ram_callbacks.c
     src/fight/matrix_adapters.c
+    src/fight/display_clip_recovery_adapter.c
+    src/fight/display_light_recovery_adapter.c
     src/fight/fight_adapters.c
     src/fight/fight_adapters_0.c
     src/fight/fight_adapters_1.c
@@ -399,6 +401,8 @@ add_library(vf3core STATIC
     src/fight/vf3_c82_adapter.c
     src/fight/vf3_c90_adapter.c
     src/fight/vf3_c90b_adapter.c
+    src/fight/camera_dispatch_recovery_adapter.c
+    src/fight/camera_mode23_recovery_adapter.c
     src/fight/vf3_c90d_adapter.c
     src/fight/vf3_c90e_adapter.c
     src/fight/vf3_c90f_adapter.c
@@ -6518,6 +6522,8 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
       src/fight/vf3_c82_adapter.c
       src/fight/vf3_c90_adapter.c
       src/fight/vf3_c90b_adapter.c
+      src/fight/camera_dispatch_recovery_adapter.c
+      src/fight/camera_mode23_recovery_adapter.c
       src/fight/vf3_c90d_adapter.c
       src/fight/vf3_c90e_adapter.c
       src/fight/vf3_c90f_adapter.c
@@ -6594,7 +6600,7 @@ endif()
 option(VF3_SDL3 "Build the guest-based SDL3 research host (vf3sdl)" OFF)
 option(VF3_NATIVE_PORT "Build the standalone native fight port (vf3port)" OFF)
 if (VF3_SDL3 OR VF3_NATIVE_PORT)
-    find_package(SDL3 CONFIG QUIET)
+    find_package(SDL3 3.4 CONFIG QUIET)
     if (NOT SDL3_FOUND)
         # No CMake package config: find the headers and the import library
         # directly (MSYS2's ucrt64 SDL3, or a plain install).
@@ -6604,7 +6610,7 @@ if (VF3_SDL3 OR VF3_NATIVE_PORT)
                      HINTS "$ENV{MSYS2_ROOT}/ucrt64/lib" "C:/msys64/ucrt64/lib")
         if (NOT SDL3_INCLUDE_DIR OR NOT SDL3_LIBRARY)
             message(FATAL_ERROR
-                    "SDL3 not found. Install it (MSYS2: pacman -S mingw-w64-ucrt-x86_64-sdl3) "
+                    "SDL3 3.4 or newer required. Install it (MSYS2: pacman -S mingw-w64-ucrt-x86_64-sdl3) "
                     "or point SDL3_INCLUDE_DIR and SDL3_LIBRARY at it.")
         endif()
         add_library(SDL3::SDL3 UNKNOWN IMPORTED)
@@ -6718,8 +6724,9 @@ add_executable(vf3nativematrix tests/native_matrix_replay.c src/native/matrix.c)
 target_include_directories(vf3nativematrix PRIVATE src/native)
 add_library(vf3nativeview STATIC
     src/native/fighter_view.c
+    src/native/fight_camera.c
     src/native/akira_parts.c
-    src/native/jacky_parts.c
+    src/native/wolf_parts.c
     src/native/aim_math.c
     src/native/motion_aim.c
     src/native/motion_pose.c
@@ -6747,6 +6754,11 @@ add_library(vf3nativeview STATIC
     src/native/bone_pose.c
     src/native/submit_object.c
     src/native/tri_strip.c
+    src/native/display_list.c
+    src/native/poly_clip_walk.c
+    src/native/triangle_clip_walk.c
+    src/native/display_node_m3.c
+    src/native/display_node_m2.c
     src/native/point_wrap.c
     src/native/pose_post.c
     src/native/capsule_chain.c
@@ -6927,7 +6939,18 @@ add_library(vf3nativeview STATIC
     src/native/render_callback_stub.c
     src/native/unit_triple.c
     src/native/sphere.c)
-target_include_directories(vf3nativeview PUBLIC src/native src/media)
+target_include_directories(vf3nativeview PUBLIC src/native src/media PRIVATE src)
+add_library(vf3nativedisplay STATIC
+    src/native/aim_math.c
+    src/native/display_list.c
+    src/native/display_bridge.c
+    src/native/poly_clip_walk.c
+    src/native/triangle_clip_walk.c
+    src/native/display_node_m2.c
+    src/native/display_node_m3.c)
+target_include_directories(vf3nativedisplay PRIVATE src src/native)
+target_link_libraries(vf3nativedisplay PRIVATE vf3nativegame)
+target_link_libraries(vf3core PRIVATE vf3nativedisplay)
 if (VF3_NATIVE_PORT)
     target_link_libraries(vf3nativeview PUBLIC vf3nativegame SDL3::SDL3-static)
 else()
@@ -7008,6 +7031,44 @@ target_include_directories(vf3nativebonepose PRIVATE src/fight src/native)
 add_executable(vf3nativesubmitobject tests/submit_object_native_replay.c)
 target_link_libraries(vf3nativesubmitobject PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativesubmitobject PRIVATE src/fight src/native)
+add_executable(vf3nativedisplaylist tests/display_list_native_replay.c)
+target_link_libraries(vf3nativedisplaylist PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3nativedisplaylist PRIVATE src/fight src/native)
+add_executable(vf3nativedisplayftrv tests/display_ftrv_replay.c)
+target_link_libraries(vf3nativedisplayftrv PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3nativedisplayftrv PRIVATE src src/fight src/native)
+add_executable(vf3nativedisplaybridge tests/display_list_native_replay.c)
+target_compile_definitions(vf3nativedisplaybridge PRIVATE VF3_DISPLAY_BRIDGE_TEST)
+target_link_libraries(vf3nativedisplaybridge PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3nativedisplaybridge PRIVATE src src/fight src/native)
+add_executable(vf3nativedisplaytick tests/display_list_native_replay.c)
+target_compile_definitions(vf3nativedisplaytick PRIVATE VF3_DISPLAY_BRIDGE_TEST VF3_DISPLAY_TICK_TEST)
+target_link_libraries(vf3nativedisplaytick PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3nativedisplaytick PRIVATE src src/fight src/native)
+add_executable(vf3nativedisplayreal tests/display_real_replay.c)
+target_link_libraries(vf3nativedisplayreal PRIVATE vf3core)
+target_include_directories(vf3nativedisplayreal PRIVATE src)
+add_executable(vf3nativetickdisplayab tests/tick_display_ab.c)
+target_link_libraries(vf3nativetickdisplayab PRIVATE vf3core)
+target_include_directories(vf3nativetickdisplayab PRIVATE src)
+add_executable(vf3nativepolyclipwalk tests/poly_clip_walk_native_replay.c)
+target_link_libraries(vf3nativepolyclipwalk PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3nativepolyclipwalk PRIVATE src/fight src/native)
+add_executable(vf3nativepolyclipreal tests/poly_clip_real_replay.c)
+target_link_libraries(vf3nativepolyclipreal PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3nativepolyclipreal PRIVATE src src/fight src/native)
+add_executable(vf3nativetriangleclipwalk tests/triangle_clip_walk_native_replay.c)
+target_link_libraries(vf3nativetriangleclipwalk PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3nativetriangleclipwalk PRIVATE src/fight src/native)
+add_executable(vf3nativedisplaynodem3 tests/display_node_m3_native_replay.c)
+target_link_libraries(vf3nativedisplaynodem3 PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3nativedisplaynodem3 PRIVATE src/fight src/native)
+add_executable(vf3nativedisplaynodem2 tests/display_node_m2_native_replay.c)
+target_link_libraries(vf3nativedisplaynodem2 PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3nativedisplaynodem2 PRIVATE src/fight src/native)
+add_executable(vf3nativedisplaynodeoracle tests/display_node_oracle_replay.c)
+target_link_libraries(vf3nativedisplaynodeoracle PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3nativedisplaynodeoracle PRIVATE src)
 add_executable(vf3nativetristrip tests/tri_strip_native_replay.c)
 target_link_libraries(vf3nativetristrip PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativetristrip PRIVATE src/fight src/native)
@@ -7611,14 +7672,19 @@ endif()
 # Standalone native port.  Its only runtime inputs are SDL and the offline
 # asset archive; keep it disjoint from vf3sdl and vf3core above.
 if (VF3_NATIVE_PORT)
-    add_executable(vf3port src/host/native_port_sdl3.c)
+    add_executable(vf3port src/host/native_port_sdl3.c src/host/native_port_audio.c
+        src/host/native_port_hud.c)
     target_link_libraries(vf3port PRIVATE vf3nativeview vf3assetpack)
+    add_executable(vf3nativeaudiotest tests/native_port_audio_replay.c src/host/native_port_audio.c)
+    target_include_directories(vf3nativeaudiotest PRIVATE src/host)
+    target_link_libraries(vf3nativeaudiotest PRIVATE vf3nativeview vf3assetpack)
     add_executable(vf3nativeattachmentpreview tools/native_attachment_preview.c)
     add_executable(vf3nativemotionpreview tools/native_motion_preview.c)
     target_link_libraries(vf3nativemotionpreview PRIVATE vf3nativeview vf3assetpack)
     target_link_libraries(vf3nativeattachmentpreview PRIVATE vf3nativeview vf3assetpack)
     if (TARGET vf3_asset_bundle)
         add_dependencies(vf3port vf3_asset_bundle)
+        add_dependencies(vf3nativeaudiotest vf3_asset_bundle)
         add_dependencies(vf3nativeattachmentpreview vf3_asset_bundle)
         add_dependencies(vf3nativemotionpreview vf3_asset_bundle)
     endif()

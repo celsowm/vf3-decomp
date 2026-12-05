@@ -33,6 +33,7 @@ static void wire_fixture(void)
     ops[0] = 1;
     ops[2] = 2;
     ops[3] = 3;
+    ops[4] = 1;
     counts[0] = counts[1] = 1;
     times[0] = times[1] = 4;
     write_float(tuples + 0, 7.5f);
@@ -45,6 +46,7 @@ static void wire_fixture(void)
     write_float(tuples + 28, 9.0f);
     write_float(tuples + 32, 0.0f);
     write_float(tuples + 36, 0.0f);
+    write_float(tuples + 44, 42.5f);
     write_u32le(ram_blob + 0, RAM_BASE + 76u);
     write_u32le(ram_blob + 4, RAM_BASE + 78u);
     write_u32le(ram_blob + 8, RAM_BASE + 80u);
@@ -74,7 +76,8 @@ static int compare_case(const char *name, uint16_t cycle, int32_t phase)
     if (vf3_native_motion_eval(&stream, phase, native_values) != 0 ||
         vf3_mt_eval_frame(&guest, phase, &guest_cursor) != 0 ||
         guest_cursor != guest_values + VF3_NATIVE_MOTION_CHANNELS ||
-        memcmp(native_values, guest_values, sizeof native_values) != 0) {
+        memcmp(native_values, guest_values, sizeof native_values) != 0 ||
+        (ram_blob[12 + 4] == 1 && native_values[4] != 42.5f)) {
         fprintf(stderr, "native_motion_replay: %s differs from MT port\n", name);
         for (size_t i = 0; i < VF3_NATIVE_MOTION_CHANNELS; ++i) {
             if (memcmp(&native_values[i], &guest_values[i], sizeof(float)) != 0)
@@ -102,6 +105,7 @@ int main(void)
     wire_fixture();
     ram_blob[76] = 0;
     ram_blob[12 + 3] = 0;
+    ram_blob[12 + 4] = 0;
     ok &= compare_case("zero-key-cycle", 8, 0x200);
 
     wire_fixture();
@@ -128,6 +132,7 @@ int main(void)
     ram_blob[12] = 0;
     ram_blob[13] = 0;
     ram_blob[14] = 1;
+    ram_blob[16] = 0;
     write_u32le(ram_blob + 80, 0x7fc12345u);
     ok &= compare_case("NaN-payload-sign-flip", 0, 0x200);
 

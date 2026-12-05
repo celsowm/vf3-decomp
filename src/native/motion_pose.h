@@ -15,7 +15,7 @@ typedef enum {
 } vf3_native_motion_rig;
 
 /* Fold one evaluated MT motion at a Q8 phase into the 18 native attachment
- * matrices that vf3_native_akira_draw() / vf3_native_jacky_draw() consume.
+ * matrices that vf3_native_akira_draw() / vf3_native_wolf_draw() consume.
  * Row 0 stays the actor origin (the pelvis centre).  The field->row mapping
  * and the bind mannequins are a documented, tunable inference (see
  * motion_pose.c): the 42 pose fields group as 14 (z,y,x) turn triples that
@@ -41,6 +41,44 @@ int vf3_native_motion_pose_fields(
     vf3_native_motion_rig rig,
     float matrices[VF3_NATIVE_ATTACHMENT_COUNT]
                   [VF3_NATIVE_ATTACHMENT_MATRIX_FLOATS]);
+
+/* Authored stance and action poses for the standalone preview. */
+int vf3_native_preview_pose(const vf3_native_fighter *fighter,
+    float clock, float *height, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16]);
+
+/* Scratch memory for the recovered pose builder. A pair of fighters can
+ * share it when their poses are evaluated sequentially. */
+typedef struct vf3_native_pose_workspace vf3_native_pose_workspace;
+vf3_native_pose_workspace *vf3_native_pose_workspace_create(void);
+void vf3_native_pose_workspace_destroy(vf3_native_pose_workspace *workspace);
+
+/* Clip streams borrow bytes from the MT file and their own views. Keep both
+ * in place until the player and renderer finish using them. */
+typedef struct {
+    MtMotionView views[VF3_NATIVE_POSE_COUNT];
+    vf3_native_motion_stream streams[VF3_NATIVE_POSE_COUNT];
+    uint8_t strike_keys[VF3_NATIVE_POSE_COUNT];
+} vf3_native_motion_bank;
+
+typedef struct {
+    float previous[VF3_NATIVE_MOTION_CHANNELS];
+    float current[VF3_NATIVE_MOTION_CHANNELS];
+    float transition_from[VF3_NATIVE_MOTION_CHANNELS];
+    vf3_native_pose_state pose;
+    uint32_t pose_frame;
+    unsigned blend_tick;
+    int initialized;
+} vf3_native_motion_player;
+
+int vf3_native_motion_bank_load(vf3_native_motion_bank *bank, const MtFile *file,
+                                uint8_t kind);
+int vf3_native_motion_player_step(vf3_native_motion_player *player,
+    const vf3_native_motion_bank *bank, const vf3_native_fighter *fighter);
+
+/* Solve the transforms and optionally return the unfitted camera references. */
+int vf3_native_fight_motion_pose(vf3_native_pose_workspace *workspace,
+    const vf3_native_fighter *fighter, const vf3_native_motion_player *player, float fraction,
+    float *height, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], vf3_camera_actor *camera_actor);
 
 /* The external actor state the recovered row-0 chain reads.  The pose fields
  * themselves come from the evaluated motion; these are the actor words the

@@ -1,0 +1,11 @@
+[
+  {
+    "name": "discard_second_strip",
+    "subs": [["if (br) goto L8ee;", "if (br) goto L940;"]]
+  },
+  {
+    "name": "use_even_case6_for_odd_vertex",
+    "subs": [["if (T()) {                                                  /* even index */",
+              "if (R(11)) {                                                /* even index */"]]
+  }
+]

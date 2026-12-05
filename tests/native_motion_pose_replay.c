@@ -6,7 +6,7 @@
  *     6/0 (group 6) and 9/8 (group 8), recovered with zero orientation
  *     error by tools/native_attachment_parent_fit.py on the state-47
  *     timeline and reproduced independently for Akira;
- *   - the provisional wrap links: rows 14/0 (group 11) and 17/0 (group 13);
+ *   - the shoes follow the shins through an ankle pivot;
  *   - each link's row actually moves when its own group moves, and a row
  *     outside that row's subtree does not;
  *   - argument validation.
@@ -46,6 +46,19 @@ static int matrix_all_finite(const float m[16])
     return 1;
 }
 
+static int shoe_at_ankle(const float shin[16], const float shoe[16],
+                         float mesh_shift)
+{
+    /* The displayed shin includes a local mesh shift. The pivot uses the
+     * unshifted shin origin plus the observed 0.44-unit bone length. */
+    for (size_t i = 0; i < 3; ++i) {
+        const float expected = shin[12 + i] + (0.44f - mesh_shift) * shin[i];
+        if (fabsf(shoe[12 + i] - expected) > 1e-5f)
+            return 0;
+    }
+    return 1;
+}
+
 int main(void)
 {
     static float base[VF3_NATIVE_ATTACHMENT_COUNT]
@@ -70,7 +83,12 @@ int main(void)
             check(matrix_all_finite(base[row]), name);
         }
 
-        /* The measured and provisional links: row <- (parent, group). */
+        const float shin_shift = rig == 0 ? -0.023f : -0.051f;
+        check(shoe_at_ankle(base[13], base[14], shin_shift) &&
+              shoe_at_ankle(base[16], base[17], shin_shift),
+              "both shoes connect at the ankle at bind");
+
+        /* Row <- pose group, including groups inherited through the shin. */
         static const struct { uint8_t row; uint8_t triple; } links[] = {
             { 2, 3 }, { 5, 5 }, { 6, 6 }, { 9, 8 }, { 14, 11 }, { 17, 13 }
         };
@@ -94,6 +112,24 @@ int main(void)
                      links[link].triple);
             check(!rotation_differs(moved[1], base[1]), name);
         }
+
+        vf3_native_fighter fighter = { .fighter_kind = rig == 0 ? 0 : 7 };
+        float height = 0.0f;
+        check(vf3_native_preview_pose(&fighter, 0.0f, &height, base) == 0,
+              "preview stance builds");
+        check(base[4][13] < base[3][13] && base[8][13] < base[7][13],
+              "both elbows drop out of the T pose");
+        fighter.pose = VF3_NATIVE_POSE_PUNCH;
+        fighter.pose_frame = 9;
+        check(vf3_native_preview_pose(&fighter, 0.0f, &height, moved) == 0 &&
+              rotation_differs(base[4], moved[4]), "punch moves the lead forearm");
+        fighter.pose = VF3_NATIVE_POSE_KICK;
+        fighter.pose_frame = 16;
+        check(vf3_native_preview_pose(&fighter, 0.0f, &height, moved) == 0 &&
+              moved[13][13] > base[13][13], "kick raises the lead shin");
+        check(shoe_at_ankle(moved[13], moved[14], shin_shift) &&
+              shoe_at_ankle(moved[16], moved[17], shin_shift),
+              "both shoes stay on the ankles during a kick");
     }
 
     /* The stream entry point rejects bad arguments. */

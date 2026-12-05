@@ -159,7 +159,9 @@ int vf3_native_motion_eval(const vf3_native_motion_stream *stream,
                         + (float)relative_time * (t - 1.0f) * (1.0f / 256.0f)
                           * (t * z0 + (t - 1.0f) * y0)
                         + t * (t * (2.0f * t - 3.0f)) * (v0x - v1x);
-                    tuple_cursor += ((size_t)count * 3u + 2u) * 4u;
+                    /* Both cubic paths skip the terminal value and its
+                     * padding, including the two words after the last key. */
+                    tuple_cursor += ((size_t)count * 3u + 4u) * 4u;
                 }
             }
         }

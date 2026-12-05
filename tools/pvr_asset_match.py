@@ -127,10 +127,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pvr_dump", type=Path,
                         help="PVR2 dump: u32 register bytes, u32 VRAM bytes, then both spans")
-    parser.add_argument("--pol", type=Path, action="append", required=True,
+    parser.add_argument("--pol", type=Path, action="append", default=[],
                         help="POL package; repeat for package variants")
-    parser.add_argument("--tex", type=Path, action="append", required=True,
+    parser.add_argument("--tex", type=Path, action="append", default=[],
                         help="companion TEX file, in the same order as --pol")
+    parser.add_argument("--raw", type=Path, action="append", default=[],
+                        help="standalone texture payload to match byte for byte")
     parser.add_argument("--address", type=number, action="append", default=[],
                         help="live PVR texture address in bytes; repeatable")
     parser.add_argument("--json", action="store_true",
@@ -138,6 +140,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if len(args.pol) != len(args.tex):
         parser.error("supply one --tex for each --pol, in the same order")
+    if not args.pol and not args.raw:
+        parser.error("supply a POL/TEX pair or a raw texture payload")
     if any(address >= 0x00800000 for address in args.address):
         parser.error("--address must be inside the 8 MiB PVR2 VRAM")
 
@@ -145,6 +149,8 @@ def main(argv: list[str] | None = None) -> int:
         vram, register_size, vram_size = pvr_vram(args.pvr_dump)
         reports = [inspect_package(vram, pol, tex, args.address)
                    for pol, tex in zip(args.pol, args.tex)]
+        raw = {str(path): [f"0x{offset:06x}" for offset in all_offsets(vram, path.read_bytes())]
+               for path in args.raw}
         report = {
             "diagnostic_only": True,
             "pvr_dump": str(args.pvr_dump),
@@ -152,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
             "vram_bytes": vram_size,
             "queried_addresses": [f"0x{address:06x}" for address in args.address],
             "packages": reports,
+            "raw": raw,
             "limitations": [
                 "Exact matches link bytes, not a gameplay asset-selection rule.",
                 "A missing match can reflect a different capture or upload path.",
@@ -162,6 +169,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(report, indent=2) + "\n", end="")
         else:
             print(f"{args.pvr_dump}: registers={register_size} VRAM={vram_size}")
+            for path, offsets in raw.items():
+                print(f"  {path}: addresses={','.join(offsets) or '-'}")
             for package in reports:
                 print(f"  {Path(str(package['pol'])).name} + "
                       f"{Path(str(package['tex'])).name}:")

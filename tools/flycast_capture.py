@@ -80,14 +80,20 @@ def main(argv: list[str] | None = None) -> int:
                         help=f"disc image or GDI descriptor (default: {DEFAULT_ROM})")
     parser.add_argument("--state", type=Path,
                         help="optional source savestate; it is copied into the isolated data directory")
-    parser.add_argument("--play", type=Path, required=True,
+    parser.add_argument("--play", type=Path,
                         help="frame-clock input script containing exactly one EXITF")
     parser.add_argument("--out", type=Path, required=True,
                         help="new isolated output directory under extract/analysis")
     parser.add_argument("--timeout", type=int, default=900,
                         help="maximum run time in seconds (default: 900)")
+    parser.add_argument("--reference-frame", type=int,
+                        help="capture TA and PVR state at this frame in the reference build")
     parser.add_argument("--trace-instructions", action="store_true",
                         help="record every guest PC/opcode and print a histogram")
+    parser.add_argument("--watch", type=Path,
+                        help="record the PC and memory events configured in this watch file")
+    parser.add_argument("--ram-pairs", type=int,
+                        help="maximum number of entry/exit RAM pairs per watched PC")
     parser.add_argument("--trace-top", type=int, default=30,
                         help="number of histogram rows to keep (default: 30)")
     parser.add_argument("--trace-pc", type=lambda value: int(value, 0),
@@ -97,18 +103,23 @@ def main(argv: list[str] | None = None) -> int:
 
     emulator = repo_path(args.emulator)
     rom = repo_path(args.rom)
-    play = repo_path(args.play)
+    play = repo_path(args.play) if args.play else None
     state = repo_path(args.state) if args.state else None
+    watch = repo_path(args.watch) if args.watch else None
     out = repo_path(args.out)
     try:
         if not emulator.is_file():
             raise ValueError(f"emulator does not exist: {emulator}")
         if not rom.is_file():
             raise ValueError(f"disc image does not exist: {rom}")
-        if not play.is_file():
+        if play is not None and not play.is_file():
             raise ValueError(f"play script does not exist: {play}")
         if state is not None and not state.is_file():
             raise ValueError(f"savestate does not exist: {state}")
+        if watch is not None and not watch.is_file():
+            raise ValueError(f"watch file does not exist: {watch}")
+        if args.ram_pairs is not None and (watch is None or args.ram_pairs < 1):
+            raise ValueError("--ram-pairs requires --watch and a positive count")
         if args.timeout <= 0:
             raise ValueError("--timeout must be positive")
         try:
@@ -117,13 +128,24 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("--out must be inside extract/analysis") from exc
         if out.exists():
             raise ValueError(f"refusing to replace existing output directory: {out}")
-        trace_frames = validate_play(play)
+        if args.reference_frame is not None:
+            if not state or args.reference_frame <= 0:
+                raise ValueError("--reference-frame requires a state and a positive frame number")
+            if play or watch or args.trace_instructions or args.ram_pairs:
+                raise ValueError("reference builds use TA and PVR capture without observer options")
+            trace_frames = 0
+        else:
+            if not play:
+                raise ValueError("the observer requires --play")
+            trace_frames = validate_play(play)
         if args.trace_top <= 0:
             raise ValueError("--trace-top must be positive")
         if any(not 0 <= pc <= 0xFFFFFFFF for pc in args.trace_pc):
             raise ValueError("--trace-pc values must fit in 32 bits")
         if args.trace_pc and not args.trace_instructions:
             raise ValueError("--trace-pc requires --trace-instructions")
+        if watch and args.trace_pc:
+            raise ValueError("use flycast_trace_events.py to inspect mixed traces")
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
 
@@ -136,17 +158,28 @@ def main(argv: list[str] | None = None) -> int:
 
     env = {key: value for key, value in os.environ.items()
            if not key.upper().startswith("VF3_")}
-    env["VF3_PLAY"] = str(play)
-    if state is not None:
-        env["VF3_STATE"] = str(state)
+    if args.reference_frame is not None:
+        # The reference executable uses Flycast's standard state autoload.
+        shutil.copy2(state, out / "data/vf3.state")
+        env["VF3_TA_DUMP"] = str(out / "reference_ta.bin")
+        env["VF3_PVR_DUMP"] = str(out / "reference_pvr.bin")
+        env["VF3_PVR_DUMP_FRAME"] = str(args.reference_frame)
+    else:
+        env["VF3_PLAY"] = str(play)
+        if state is not None:
+            env["VF3_STATE"] = str(state)
     trace_path = out / "instruction_trace.bin"
     summary_path = out / "instruction_trace_summary.txt"
-    if args.trace_instructions:
+    if args.trace_instructions or watch:
         env["VF3_INTERPRETER"] = "1"
         env["VF3_FULL"] = "1"
         env["VF3_TRACE"] = str(trace_path)
-        env["VF3_INSTR"] = "1"
+        env["VF3_INSTR"] = "1" if args.trace_instructions else "0"
         env["VF3_TRACE_FRAMES"] = str(trace_frames)
+    if watch:
+        env["VF3_WATCH"] = str(watch)
+    if args.ram_pairs:
+        env["VF3_RAMN"] = env["VF3_RAMNEXIT"] = str(args.ram_pairs)
 
     log_path = out / "run.log"
     try:
@@ -155,6 +188,13 @@ def main(argv: list[str] | None = None) -> int:
                                     env=env, stdout=log, stderr=subprocess.STDOUT,
                                     timeout=args.timeout, check=False)
     except subprocess.TimeoutExpired:
+        if args.reference_frame is not None:
+            ta = out / "reference_ta.bin"
+            pvr = out / "reference_pvr.bin"
+            if ta.is_file() and ta.stat().st_size > 32 and pvr.is_file() and pvr.stat().st_size == 8421384:
+                print(f"reference TA: {ta}")
+                print(f"reference PVR: {pvr}")
+                return 0
         print(f"flycast_capture: timed out after {args.timeout}s; log={log_path}",
               file=sys.stderr)
         return 2
@@ -172,7 +212,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {saved_state} ({saved_state.stat().st_size} bytes)")
     if not saved_states:
         print("  (none)")
-    if args.trace_instructions:
+    if watch:
+        print(f"trace events: {trace_path}")
+    elif args.trace_instructions:
         trace_tool = ROOT / "tools" / "trace_bin_sum.py"
         trace_command = [sys.executable, str(trace_tool), str(trace_path),
                          "--top", str(args.trace_top)]

@@ -84,6 +84,24 @@ mesh center/radius and color fields are retained; their remaining runtime
 meaning is still open. ROB_WO2 has 64 tagged slots and 122 meshes in the
 offline inventory, including ten untextured meshes using the all-ones marker.
 
+## Fighter first display pass
+
+`ROB_AKI.POL` and `ROB_WO2.POL` slot 0 point to linked nodes at file offsets
+`0x0c18` and `0x0ce0`, respectively.
+The node word at +4 identifies a record with vertex offset, vertex count,
+and command offset at +4, +8, and +12. The vertices are six floats each,
+with position followed by normal. Eight bytes before the root command
+stream are the offset and count of its material table. Command `0x09`
+identifies the active entry in this table. Each entry is 12 bytes and
+starts with the POL texture descriptor index.
+
+The textured strip command `0x11` contains a strip count at +4 followed
+by strips with a signed length and three signed halfwords per corner.
+The first halfword indexes the transformed vertex buffer relative to the
+current record. Negative indices use the vertices already in the buffer.
+The remaining halfwords supply U and V, scaled by the reciprocal of the
+divisor from command `0x0b`. See the [Akira](../re/native_decomp_port.md#akiras-torso-and-waist) and [Wolf](../re/native_decomp_port.md#wolfs-torso-and-waist) comparisons.
+
 ## Texture descriptors
 
 Each descriptor is 16 bytes at `model_block_offset`:

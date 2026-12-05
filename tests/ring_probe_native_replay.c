@@ -20,6 +20,7 @@ int vf3_ring_probe_entry(vf3_matrix_state *s, const vf3_ram_map *ram);
 #include "aim_math.h"
 
 #include <stdio.h>
+#include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -189,8 +190,105 @@ static int run(int mode, uint32_t fpscr, float rx, float ry, int variant)
     return bad || rbad;
 }
 
+static int read_capture(const char *directory, const char *suffix, void *data, size_t size)
+{
+    char path[1024];
+    const int length = snprintf(path, sizeof path, "%s/f_0c0ca6c6.%s", directory, suffix);
+    if (length < 0 || (size_t)length >= sizeof path)
+        return 0;
+    FILE *file = fopen(path, "rb");
+    if (!file) {
+        fprintf(stderr, "cannot open %s\n", path);
+        return 0;
+    }
+    const int ok = fread(data, 1, size, file) == size && fgetc(file) == EOF;
+    fclose(file);
+    return ok;
+}
+
+static int replay_st0c(const char *directory)
+{
+    enum { actor_base = 0x0c1fefe4, actor_bytes = 0x4800, cli_base = 0x0c260000 };
+    unsigned char *ram = calloc(1, SIZE);
+    if (!ram)
+        return 2;
+    unsigned char expected[actor_bytes];
+    const char *cli_name = "extract/gamedata/ST0C.CLI";
+    FILE *cli = fopen(cli_name, "rb");
+    FILE *image = fopen(image_path, "rb");
+    const size_t capacity = SIZE - (cli_base - BASE);
+    const size_t size = cli ? fread(ram + cli_base - BASE, 1, capacity, cli) : 0;
+    const size_t image_bytes = image ? fread(ram, 1, IMAGE_SIZE, image) : 0;
+    if (cli) fclose(cli);
+    if (image) fclose(image);
+    vf3_native_aim aim = {.ram = (float *)ram, .ram_base = BASE, .ram_bytes = SIZE};
+    const uint32_t grid = vf3_aim_u32(&aim, cli_base);
+    if (image_bytes != IMAGE_SIZE || size == capacity || size < 4 + 4096 || grid != 0x18) {
+        fprintf(stderr, "cannot load the retail image and %s\n", cli_name);
+        free(ram);
+        return 2;
+    }
+    p32(ram, 0x0c113a0cu, cli_base);
+    p32(ram, GRID_ADDR, cli_base + grid);
+    ram[MODE_ADDR - BASE] = 12;
+
+    char path[1024];
+    const int length = snprintf(path, sizeof path, "%s/f_0c0ca6c6.txt", directory);
+    FILE *registers = length > 0 && (size_t)length < sizeof path ? fopen(path, "r") : NULL;
+    if (!registers) {
+        fprintf(stderr, "cannot open the Flycast register capture in %s\n", directory);
+        free(ram);
+        return 2;
+    }
+
+    int result = 0;
+    unsigned sample = 0;
+    uint32_t words[74];
+    int field;
+    while ((field = fscanf(registers, "%" SCNx32, &words[0])) == 1) {
+        size_t i = 1;
+        for (; i < sizeof words / sizeof words[0]; ++i)
+            if (fscanf(registers, "%" SCNx32, &words[i]) != 1)
+                break;
+        char before[32], after[32];
+        snprintf(before, sizeof before, "ram%u.bin", sample);
+        snprintf(after, sizeof after, "exitram%u.bin", sample);
+        const uint32_t actor = words[4];
+        if (i != sizeof words / sizeof words[0] || actor < actor_base ||
+            actor - actor_base > actor_bytes - 0x2258 ||
+            !read_capture(directory, before, ram + actor_base - BASE, actor_bytes) ||
+            !read_capture(directory, after, expected, actor_bytes)) {
+            fprintf(stderr, "incomplete Flycast ring sample %u\n", sample);
+            result = 2;
+            break;
+        }
+        memcpy(aim.r, words, sizeof aim.r);
+        aim.r[15] = SP0;
+        aim.pr = words[16];
+        aim.sr = words[17];
+        aim.fpscr = words[18];
+        for (unsigned j = 0; j < 16; ++j)
+            aim.fr[j] = vf3_aim_fbits(words[21 + j]);
+        vf3_native_ring_probe(&aim);
+        const int different = memcmp(ram + actor_base - BASE, expected, actor_bytes) != 0;
+        printf("ST0C Flycast ring probe actor %08" PRIx32 ": %s\n", actor,
+               different ? "FAIL" : "match");
+        result |= different;
+        ++sample;
+    }
+    if (field == 0 || ferror(registers)) {
+        fprintf(stderr, "invalid register capture in %s\n", directory);
+        result = 2;
+    }
+    fclose(registers);
+    free(ram);
+    return sample ? result : 2;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 3 && !strcmp(argv[1], "--st0c"))
+        return replay_st0c(argv[2]);
     if (argc > 1) image_path = argv[1];
     static const int modes[] = { 15, 4, 1, 0, 3, 7 };
     static const float recs[][2] = { { 0.5f, -1.25f }, { 9.0f, 6.5f }, { -13.5f, 2.0f } };

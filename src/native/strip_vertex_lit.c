@@ -45,6 +45,10 @@ enum {
 static float fbits(uint32_t u) { return vf3_aim_fbits(u); }
 static uint32_t ubits(float f) { return vf3_aim_ubits(f); }
 static void set_t(vf3_native_aim *a, int c) { a->sr = (a->sr & ~1u) | (c ? 1u : 0u); }
+static void pref_sq(vf3_native_aim *a, uint32_t addr)
+{
+    if ((addr & 0xfc000000u) == 0xe0000000u) vf3_aim_pref(a, addr);
+}
 
 /* dot: the guest's ftrv/fipr accumulate the four products in a volatile
  * double, exactly like sh4_fpu.c's `dot` (the accumulate, not each term, is
@@ -126,14 +130,14 @@ static void fld_post14(vf3_native_aim *a, int n)
 static void fst_pre6(vf3_native_aim *a, int n)
 {
     R(6) -= 8;
-    vf3_aim_set_u32(a, R(6), ubits(F(n)));
-    vf3_aim_set_u32(a, R(6) + 4, ubits(F(n + 1)));
+    vf3_aim_store32(a, R(6), ubits(F(n)));
+    vf3_aim_store32(a, R(6) + 4, ubits(F(n + 1)));
 }
 
 static void push6(vf3_native_aim *a, uint32_t v)
 {
     R(6) -= 4;
-    vf3_aim_set_u32(a, R(6), v);
+    vf3_aim_store32(a, R(6), v);
 }
 
 /* The ladder slot r8 selects: the multiplies its chain of branches runs
@@ -217,11 +221,13 @@ tail_w:
     F(7) = fdiv(a, F(7), F(4));                  /* bf/s delay slot */
     if (!(a->sr & 1u)) goto next_inline;
     R(4) += 8;                                   /* the next record is out of line */
+    pref_sq(a, R(4));
     {
         const int lit = F(3) > F(11);            /* GT(11,3): FR3 > FR11 */
         R(14) += R(4);
         a->fpul = ubits(F(15));
         F(11) = fipr(a, &F(0), &F(8));           /* F11 = FV0 . FV8 (cosine) */
+        pref_sq(a, R(14));
         F(2) = fbits(a->fpul);
         if (lit) F(2) = fadd(a, F(2), F(3));     /* FADD(2,3) */
     }
@@ -232,6 +238,7 @@ next_inline:
     R(4) += 32;
     {
         const int lit = F(3) > F(11);            /* GT(11,3): FR3 > FR11 */
+        pref_sq(a, R(4));
         F(11) = fipr(a, &F(0), &F(8));           /* F11 = FV0 . FV8 (cosine) */
         a->fpul = ubits(F(15));
         F(2) = fbits(a->fpul);
@@ -267,16 +274,18 @@ emit:
     fst_pre6(a, 6);                              /* store FR6,FR7 pair */
     fst_pre6(a, 4);                              /* bt/s delay slot: FR4,FR5 pair */
     if (!(a->sr & 1u)) {
-        vf3_aim_set_u32(a, R(6), R(6));
+        vf3_aim_store32(a, R(6), R(6));
+        pref_sq(a, R(6));
         fld_post14(a, 4);                        /* bf/s delay slot */
         if (--steps < 0) return 0;
         goto load_z;
     }
 
     R(1) = 0xFFFFFFFFu;                          /* 8C049010 */
-    vf3_aim_set_u32(a, R(6), R(1));
+    vf3_aim_store32(a, R(6), R(1));
     R(9) -= 1;
     set_t(a, R(9) == 0);
+    pref_sq(a, R(6));
     if (a->sr & 1u) {
         R(4) -= 32;
         R(6) += 32;

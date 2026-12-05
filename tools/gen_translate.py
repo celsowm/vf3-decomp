@@ -69,6 +69,13 @@ def main() -> int:
         watch_rel = watch.as_posix()
 
     print("python tools/oracle/translate_adapters.py \\")
+    if not dirs:
+        # The translator accepts an empty capture directory as the seed for a
+        # static walk from the watch roots, but still requires one positional
+        # capture argument.
+        empty = ANALYSIS / "_empty_caps"
+        empty.mkdir(parents=True, exist_ok=True)
+        dirs.append(empty.relative_to(REPO).as_posix())
     for d in dirs:
         print("  %s \\" % d)
     print("  --watch %s \\" % watch_rel)

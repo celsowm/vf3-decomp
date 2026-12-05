@@ -7,7 +7,7 @@
 #include "asset_pack.h"
 #include "akira_parts.h"
 #include "fighter_view.h"
-#include "jacky_parts.h"
+#include "wolf_parts.h"
 
 #include <errno.h>
 #include <math.h>
@@ -61,7 +61,7 @@ static void release_blob(blob *asset)
 }
 
 static int load_view(SDL_Renderer *renderer, vf3_asset_pack *pack,
-                     const char *stem, vf3_fighter_view *view)
+                     const char *stem, bool linked, vf3_fighter_view *view)
 {
     char pol_name[96], tex_name[96];
     blob pol = { 0 }, tex = { 0 };
@@ -72,8 +72,15 @@ static int load_view(SDL_Renderer *renderer, vf3_asset_pack *pack,
     if (load_asset(pack, pol_name, &pol) != 0 ||
         load_asset(pack, tex_name, &tex) != 0 || pol.size > UINT32_MAX)
         goto done;
-    result = vf3_fighter_view_init(renderer, pol.data, (uint32_t)pol.size,
-                                   tex.data, tex.size, view);
+    if (linked && strcmp(stem, "ROB_AKI") == 0)
+        result = vf3_native_akira_body_init(renderer, pol.data, (uint32_t)pol.size,
+                                            tex.data, tex.size, NULL, view);
+    else if (linked && strcmp(stem, "ROB_WO2") == 0)
+        result = vf3_native_wolf_body_init(renderer, pol.data, (uint32_t)pol.size,
+                                           tex.data, tex.size, NULL, view);
+    else
+        result = vf3_fighter_view_init(renderer, pol.data, (uint32_t)pol.size,
+                                        tex.data, tex.size, view);
 done:
     release_blob(&tex);
     release_blob(&pol);
@@ -196,20 +203,20 @@ static void usage(FILE *stream)
 {
     fprintf(stream,
             "usage: vf3nativeattachmentpreview --matrix-bin FILE "
-            "[--fighter akira|jacky] "
+            "[--fighter akira|wolf] [--tagged-only] "
             "[--scene-matrix-bin FILE] [--assets VFA] [--output BMP] [--base-slot N] "
             "[--base-entry N | --base-at-root] "
             "[--scale N] [--ground-y N] [--attachment ENTRY:SLOT ...]\n"
-            "Default fighter: Jacky. Attachments default to the recovered selector map.\n");
+            "Default fighter: Wolf. Attachments default to the recovered selector map.\n");
 }
 
 int main(int argc, char **argv)
 {
     const char *asset_path = "build/vf3_assets.vfa";
-    const char *fighter_name = "jacky";
+    const char *fighter_name = "wolf";
     const char *matrix_path = NULL;
     const char *scene_matrix_path = NULL;
-    const char *output_path = "build/vf3_native_attachment_preview.bmp";
+    const char *output_path = "build/vf3_native_attachment_preview.png";
     attachment_draw draws[DRAW_CAPACITY];
     preview_selector selectors[18] = { 0 };
     size_t draw_count = 0;
@@ -230,6 +237,7 @@ int main(int argc, char **argv)
     int pack_open = 0;
     int custom_draws = 0;
     int is_akira = 0;
+    bool tagged_only = false;
     int base_root = 0;
     int base_entry_set = 0;
     int result = 1;
@@ -238,13 +246,16 @@ int main(int argc, char **argv)
         if (strcmp(argv[i], "--fighter") == 0 && i + 1 < argc) {
             fighter_name = argv[++i];
             if (strcmp(fighter_name, "akira") != 0 &&
+                strcmp(fighter_name, "wolf") != 0 &&
                 strcmp(fighter_name, "jacky") != 0) {
-                fprintf(stderr, "vf3nativeattachmentpreview: fighter must be akira or jacky\n");
+                fprintf(stderr, "vf3nativeattachmentpreview: fighter must be akira or wolf\n");
                 return 2;
             }
             is_akira = strcmp(fighter_name, "akira") == 0;
         } else if (strcmp(argv[i], "--assets") == 0 && i + 1 < argc) {
             asset_path = argv[++i];
+        } else if (strcmp(argv[i], "--tagged-only") == 0) {
+            tagged_only = true;
         } else if (strcmp(argv[i], "--matrix-bin") == 0 && i + 1 < argc) {
             matrix_path = argv[++i];
         } else if (strcmp(argv[i], "--scene-matrix-bin") == 0 && i + 1 < argc) {
@@ -315,12 +326,12 @@ int main(int argc, char **argv)
             selectors[i].slot = map[i].slot;
         }
     } else {
-        const vf3_native_jacky_selector_entry *map =
-            vf3_native_jacky_selector_map(&selector_count);
+        const vf3_native_wolf_selector_entry *map =
+            vf3_native_wolf_selector_map(&selector_count);
         for (size_t i = 0; i < selector_count; ++i) {
-            selectors[i].source = map[i].source == VF3_NATIVE_JACKY_PART_MKAO_WO2
+            selectors[i].source = map[i].source == VF3_NATIVE_WOLF_PART_MKAO_WO2
                 ? PREVIEW_SOURCE_MKAO :
-                  map[i].source == VF3_NATIVE_JACKY_PART_ROB_WO2
+                  map[i].source == VF3_NATIVE_WOLF_PART_ROB_WO2
                     ? PREVIEW_SOURCE_ROB : UINT8_MAX;
             selectors[i].slot = map[i].slot;
         }
@@ -373,10 +384,10 @@ int main(int argc, char **argv)
                                     SDL_TEXTURE_ADDRESS_WRAP);
     const char *mkao_stem = is_akira ? "MKAO_AKI" : "MKAO_WO2";
     const char *rob_stem = is_akira ? "ROB_AKI" : "ROB_WO2";
-    if (load_view(renderer, &pack, mkao_stem, &base) != 0 ||
-        load_view(renderer, &pack, rob_stem, &attachments) != 0) {
+    if (load_view(renderer, &pack, mkao_stem, false, &base) != 0 ||
+        load_view(renderer, &pack, rob_stem, !tagged_only, &attachments) != 0) {
         fprintf(stderr, "vf3nativeattachmentpreview: could not load %s POL/TEX assets: %s\n",
-                is_akira ? "Akira" : "Jacky",
+                is_akira ? "Akira" : "Wolf",
                 SDL_GetError());
         goto done;
     }
@@ -407,13 +418,13 @@ int main(int argc, char **argv)
                                     matrices,
                                     has_scene_matrix ? scene_matrix : NULL,
                                     480.0f, ground_y, scale)
-            : vf3_native_jacky_draw(renderer, &base, &attachments, &fighter,
+            : vf3_native_wolf_draw(renderer, &base, &attachments, &fighter,
                                     matrices,
                                     has_scene_matrix ? scene_matrix : NULL,
                                     480.0f, ground_y, scale);
         if (draw_status != 0) {
             fprintf(stderr, "vf3nativeattachmentpreview: invalid %s selector assets\n",
-                    is_akira ? "Akira" : "Jacky");
+                    is_akira ? "Akira" : "Wolf");
             goto done;
         }
     } else {
@@ -442,7 +453,7 @@ int main(int argc, char **argv)
         }
     }
     SDL_RenderPresent(renderer);
-    if (!SDL_SaveBMP(surface, output_path)) {
+    if (!vf3_save_preview_png(surface, output_path)) {
         fprintf(stderr, "vf3nativeattachmentpreview: could not save %s: %s\n",
                 output_path, SDL_GetError());
         goto done;

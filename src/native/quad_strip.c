@@ -55,6 +55,10 @@ enum { BODY_POS = 0, BODY_NORMAL = 12, BODY_W1 = 24, BODY_W2 = 28 };
 
 static float fbits(uint32_t u) { return vf3_aim_fbits(u); }
 static uint32_t ubits(float f) { return vf3_aim_ubits(f); }
+static void flush(vf3_native_aim *a, uint32_t addr)
+{
+    if ((addr & 0xfc000000u) == 0xe0000000u) vf3_aim_pref(a, addr);
+}
 
 /* ---- round-toward-zero + FTZ wrappers (as project_verts.c) ---- */
 static inline float flz(vf3_native_aim *a, float f)
@@ -213,13 +217,13 @@ static int project(vf3_native_aim *a, uint32_t record, screen_vertex *v)
 /* the first 24 bytes of a slot, in the order the routine writes them */
 static void emit_position(vf3_native_aim *a, uint32_t slot, const screen_vertex *v, uint32_t control)
 {
-    vf3_aim_set_u32(a, slot + SLOT_W1, v->w1);
-    vf3_aim_set_u32(a, slot + SLOT_W2, v->w2);
-    vf3_aim_set_u32(a, slot + SLOT_Z, ubits(v->z_scaled));
-    vf3_aim_set_u32(a, slot + SLOT_INV, ubits(v->inv));
-    vf3_aim_set_u32(a, slot + SLOT_CTRL, ubits(v->depth));
-    vf3_aim_set_u32(a, slot + SLOT_Y, ubits(v->y_scaled));
-    vf3_aim_set_u32(a, slot + SLOT_CTRL, control);
+    vf3_aim_store32(a, slot + SLOT_W1, v->w1);
+    vf3_aim_store32(a, slot + SLOT_W2, v->w2);
+    vf3_aim_store32(a, slot + SLOT_Z, ubits(v->z_scaled));
+    vf3_aim_store32(a, slot + SLOT_INV, ubits(v->inv));
+    vf3_aim_store32(a, slot + SLOT_CTRL, ubits(v->depth));
+    vf3_aim_store32(a, slot + SLOT_Y, ubits(v->y_scaled));
+    vf3_aim_store32(a, slot + SLOT_CTRL, control);
 }
 
 int vf3_native_quad_strip(vf3_native_aim *a)
@@ -244,22 +248,24 @@ int vf3_native_quad_strip(vf3_native_aim *a)
         w1 = lit.w1;
         w2 = lit.w2;
 
-        vf3_aim_set_u32(a, slot - 8u, ubits(lit.intensity));
-        vf3_aim_set_u32(a, slot - 4u, ubits(lit.specular));
-        vf3_aim_set_u32(a, slot + SLOT_DIFFUSE, ubits(lit.intensity));
-        vf3_aim_set_u32(a, slot + SLOT_SPECULAR, ubits(lit.specular));
-        vf3_aim_set_u32(a, slot + SLOT_W2, lit.w2);
-        vf3_aim_set_u32(a, slot + SLOT_W1, lit.w1);
-        vf3_aim_set_u32(a, slot + SLOT_Z, ubits(z0));
-        vf3_aim_set_u32(a, slot + SLOT_INV, ubits(lit.inv_depth));
-        vf3_aim_set_u32(a, slot + SLOT_CTRL, lit.depth);
-        vf3_aim_set_u32(a, slot + SLOT_Y, ubits(y0));
-        vf3_aim_set_u32(a, slot + SLOT_CTRL, slot);
+        vf3_aim_store32(a, slot - 8u, ubits(lit.intensity));
+        vf3_aim_store32(a, slot - 4u, ubits(lit.specular));
+        vf3_aim_store32(a, slot + SLOT_DIFFUSE, ubits(lit.intensity));
+        vf3_aim_store32(a, slot + SLOT_SPECULAR, ubits(lit.specular));
+        vf3_aim_store32(a, slot + SLOT_W2, lit.w2);
+        vf3_aim_store32(a, slot + SLOT_W1, lit.w1);
+        vf3_aim_store32(a, slot + SLOT_Z, ubits(z0));
+        vf3_aim_store32(a, slot + SLOT_INV, ubits(lit.inv_depth));
+        vf3_aim_store32(a, slot + SLOT_CTRL, lit.depth);
+        vf3_aim_store32(a, slot + SLOT_Y, ubits(y0));
+        vf3_aim_store32(a, slot + SLOT_CTRL, slot);
+        flush(a, slot);
 
         screen_vertex v1, v2, v3;
         const uint32_t rec3 = group + 3u * RECORD_SIZE;
         if (project(a, group + RECORD_SIZE, &v1) != 0) return 0;
         emit_position(a, slot + SLOT_SIZE, &v1, slot + SLOT_SIZE);
+        flush(a, slot + SLOT_SIZE);
         if (project(a, group + 2u * RECORD_SIZE, &v2) != 0) return 0;
         emit_position(a, slot + 2u * SLOT_SIZE, &v2, slot + 2u * SLOT_SIZE);
 
@@ -272,16 +278,19 @@ int vf3_native_quad_strip(vf3_native_aim *a)
 
         units -= GROUP_UNITS;
         if (quad) {
+            flush(a, slot + 2u * SLOT_SIZE);
             if (project(a, rec3, &v3) != 0) return 0;
             const uint32_t slot3 = slot + 3u * SLOT_SIZE;
             r0 = (uint32_t)((int32_t)(slot3 + 24u) >> 1);
             emit_position(a, slot3, &v3, r0);
             r5 += 2u * 64u;
+            flush(a, slot3);
             slot += 4u * SLOT_SIZE;
         } else {
             r0 = rec3 + 16u;
             w1 = PCW_VERTEX_EOS;
-            vf3_aim_set_u32(a, slot + 2u * SLOT_SIZE, PCW_VERTEX_EOS);
+            vf3_aim_store32(a, slot + 2u * SLOT_SIZE, PCW_VERTEX_EOS);
+            flush(a, slot + 2u * SLOT_SIZE);
         }
         group += GROUP_RECORDS * RECORD_SIZE;
         if (units == 0) break;

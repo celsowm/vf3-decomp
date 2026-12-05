@@ -136,8 +136,7 @@ int mt_motion_view(const MtFile *f, uint32_t motion_id, MtMotionView *out)
         else if (op == 2u)
             tuple_bytes += ((uint64_t)count + 2u) * 4u;
         else if (op >= 3u)
-            /* The exact-key branch advances by 12*count+16 bytes; the
-             * interpolation branch advances by 12*count+8. Bound for either. */
+            /* Both exact-key and interpolated cubic channels consume this span. */
             tuple_bytes += (uint64_t)count * 12u + 16u;
         if (time_bytes > SIZE_MAX || tuple_bytes > SIZE_MAX)
             return -3;

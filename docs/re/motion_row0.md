@@ -59,7 +59,7 @@ build/vf3nativemotionpreview.exe --assets build/vf3_assets.vfa \
     --fighter akira --mt MTAKIJAC.BIN --motion 0x41A --cycle 60 \
     --frames 0 2 --row0 --yaw -16064 --pos -4.31287,8.99,-3.22019 \
     --mode 11 --flags 0x400000 --pose-flags 0x400000 --global-flags 0x8 \
-    --out build/row0_%02u.bmp
+    --out build/row0_%02u.png
 ```
 
 Supplying the actor inputs from the native fight state (and recovering the

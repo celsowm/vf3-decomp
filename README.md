@@ -11,12 +11,14 @@ runtime. The standalone executable does not need `rom/`,
 
 ## Current state
 
-The standalone runtime can open its VFA asset pack, parse the Akira, Jacky,
-and ST01 stage POL/TEX data in native C, render their extracted meshes and
-textures, and run a basic Akira-versus-Jacky match loop. The asset readers and
-native match shell are an early vertical slice, not yet a minimum playable
-port. Character motion is not wired to the fighter models, combat values are
-still blockout rules, and game audio is not connected.
+The standalone runtime plays a fixed Akira-versus-Wolf preview on ST01, ST02,
+ST04 through ST09, or ST0C through ST0F. The combat camera follows both fighters
+over the stage mesh. Motion clips from
+`MTAKIWOL.BIN` feed the recovered pose solver, which builds all 18 attachment
+matrices. The preview selects clips for movement, guard, attacks and reactions
+from their decoded trajectories and blends between them. Combat rules are
+tuned, effects and music are
+synthesized, and voices use candidate samples from the fighters' packages.
 
 The minimum playable target is a full one-player-versus-CPU best-of-three
 match, with working movement, attacks, guard, hit reactions, extracted fighter
@@ -25,7 +27,7 @@ remaining gates are tracked in [the native port plan](docs/re/native_decomp_port
 
 ## Build and run the native port
 
-SDL3 and the previously extracted asset files are required to build. CMake
+SDL 3.4 or newer and the previously extracted asset files are required to build. CMake
 packs `extract/gamedata/` into an asset-only VFA archive; this step reads the
 extracted files and does not access the disc.
 
@@ -33,12 +35,17 @@ extracted files and does not access the disc.
 cmake -S . -B build -DVF3_NATIVE_PORT=ON
 cmake --build build --target vf3port
 build\vf3port.exe
+build\vf3port.exe --stage ST0C
 ```
 
 By default, `vf3port` looks for `vf3_assets.vfa` beside the executable, then
 in the current directory and `build/`. Pass an archive path as the first
 argument to select a different VFA file. This lets the executable and archive
 run together from any working directory.
+
+Use `--stage ST02`, for example, to select a different arena. The selectable
+arenas use extracted models and CLI height maps. Scene-specific backgrounds,
+cinematic transitions, and round rules are still being ported.
 
 Keyboard controls: arrows move, Z punches, X kicks, V throws, C guards, Enter
 advances between rounds or starts a rematch, and R restarts a match. Gamepad
@@ -50,6 +57,18 @@ To create the archive separately from the build, run:
 ```powershell
 python tools\pack_assets.py --source extract\gamedata --output build\vf3_assets.vfa
 ```
+
+Use `--audio-dir <directory>` with the packer to add optional WAV tracks and
+cues. The host uses the following archive names.
+
+- Music loop `FIGHT_MUSIC.WAV`
+- Contacts `FIGHT_PUNCH.WAV`, `FIGHT_KICK.WAV`, `FIGHT_THROW.WAV`, `FIGHT_BLOCK.WAV`
+- Round cues `FIGHT_START.WAV`, `FIGHT_END.WAV`, `FIGHT_RINGOUT.WAV`
+- Fighter voices `FIGHT_AKIRA.WAV`, `FIGHT_WOLF.WAV`
+
+`vf3port --frames 120 --capture build/fight.png` exits after 120 simulation
+ticks and saves the final frame. Set `SDL_VIDEODRIVER=dummy` and
+`SDL_AUDIODRIVER=dummy` to run the capture without a window or speakers.
 
 ## Decompilation and research tools
 

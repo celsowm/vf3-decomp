@@ -17,7 +17,9 @@
 #include "fight/readable.h"
 #include "state_resolve.h"
 #include "aim_math.h"
+#include "fight_camera.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -87,6 +89,13 @@ static void p16(unsigned char *g, uint32_t a, uint16_t v)
 static void pf(unsigned char *g, uint32_t a, float f)
 {
     uint32_t u; memcpy(&u, &f, 4); p32(g, a, u);
+}
+
+static float gf(const unsigned char *g, uint32_t address)
+{
+    float value;
+    memcpy(&value, g + (address - BASE), sizeof value);
+    return value;
 }
 
 static void load_image(unsigned char *buf)
@@ -222,10 +231,253 @@ static int run(const struct scenario *c)
             }
         }
     }
+    vf3_camera_actor actors[2] = {
+        {.flags = c->a_flags, .traits = c->a_6340, .state = c->a_count,
+         .correction_angle = (int16_t)A_H5268},
+        {.flags = c->b_flags, .traits = c->b_6340, .state = c->b_count,
+         .correction_angle = (int16_t)B_H5268}
+    };
+    const float (*sources[])[3] = {A_SRC, B_SRC};
+    for (unsigned actor = 0; actor < 2; ++actor) {
+        memcpy(actors[actor].position, sources[actor][0], sizeof actors[actor].position);
+        memcpy(actors[actor].attachment_10, sources[actor][1], sizeof actors[actor].attachment_10);
+        memcpy(actors[actor].attachment_1, sources[actor][2], sizeof actors[actor].attachment_1);
+    }
+    if (c->out_flags & 0x40u)
+        actors[1] = actors[0];
+    else if (c->out_flags & 0x180u)
+        actors[0] = actors[1];
+    float anchors[2][3];
+    vf3_native_camera_anchors(actors, c->out_flags, anchors);
+    for (unsigned actor = 0; actor < 2; ++actor) {
+        for (unsigned axis = 0; axis < 3; ++axis) {
+            const float expected = gf(g, OUT + 0x7cu + actor * 0x48u + axis * 4u);
+            if (fabsf(anchors[actor][axis] - expected) > 0.000003f) {
+                fprintf(stderr, "  %s: anchor %u axis %u got %.9g expected %.9g\n",
+                        c->name, actor, axis, anchors[actor][axis], expected);
+                ++bad;
+            }
+        }
+    }
     free(g); free(n);
     if (bad) { printf("%s: FAIL (%d)\n", c->name, bad); return 1; }
     printf("%s: match\n", c->name);
     return 0;
+}
+
+static int check_profiles(void)
+{
+    unsigned char *g = calloc(1, SIZE);
+    if (!g)
+        return 1;
+    load_image(g);
+    vf3_ram_win w = {.base = BASE, .len = SIZE, .data = g};
+    vf3_ram_map m = {.wins = &w, .n = 1};
+    static const unsigned fields[] = {
+        0xa0, 0xe8, 0x130, 0x178, 0x1b4, 0x1c0, 0x21c, 0x224, 0x228
+    };
+    const float weight = .064f;
+    unsigned cases = 0;
+    for (unsigned stage = 0; stage < 16; ++stage) {
+        for (unsigned bank = 0; bank < 3; ++bank) {
+            for (unsigned requested = 0; requested < 4; ++requested) {
+                const uint32_t camera_flags = bank == 1 ? 16u : 0u;
+                const uint32_t common = bank == 2 ? 0u : 4u;
+                const vf3_camera_profile_actor actors[2] = {
+                    {.flags = requested ? 0x2000u : 0u, .frame = 80, .previous_frame = 16},
+                    {0}
+                };
+                p32(g, 0x0c29b880u, stage);
+                p32(g, OUT + 0x30u, camera_flags);
+                p32(g, OUT + 0x34u, common);
+                p32(g, OUT + 0x38u, common);
+                p32(g, OUT + 0x3cu, actors[0].flags);
+                p16(g, OUT + 0x54u, actors[0].frame);
+                p16(g, OUT + 0x56u, actors[0].previous_frame);
+                p32(g, OUT + 0x1d4u, requested ? requested : 3u);
+                p32(g, OUT + 0x1d8u, actors[0].previous_flags);
+                p32(g, OUT + 0x1dcu, 0);
+                pf(g, OUT + 0x1e0u, weight);
+                for (unsigned j = 0; j < sizeof fields / sizeof fields[0]; ++j)
+                    pf(g, OUT + fields[j], .25f);
+                vf3_matrix_state guest = {0};
+                guest.v[4] = OUT;
+                guest.v[15] = STACK_TOP;
+                guest.v[16] = RETURN_PC;
+                guest.v[18] = FPSCR;
+                guest.budget = 4000000u;
+                m.oob = 0;
+                if (!vf3_matrix_family(0x0c0906b6u, &guest, &m) || m.oob || guest.pc != RETURN_PC) {
+                    fprintf(stderr, "camera profile guest run failed at %08x\n", guest.pc);
+                    free(g);
+                    return 1;
+                }
+                vf3_camera_profile profile = {{.25f,.25f}, .25f,.25f,.25f,.25f,.25f,.25f,.25f};
+                unsigned style = requested ? requested : 3u;
+                vf3_native_camera_adjust_profile(&profile, (uint8_t)stage,
+                    camera_flags, common, actors, 0, &style, weight);
+                const float actual[] = {
+                    profile.anchor_radius[0], profile.anchor_radius[1], profile.eye_radius,
+                    profile.target_radius, profile.orbit_deadband, profile.orbit_speed_scale,
+                    profile.eye_height_offset, profile.height_base, profile.minimum_distance
+                };
+                uint32_t guest_style;
+                memcpy(&guest_style, g + (OUT - BASE + 0x1d4u), sizeof guest_style);
+                for (unsigned j = 0; j < sizeof fields / sizeof fields[0]; ++j) {
+                    if (style != guest_style || fabsf(actual[j] - gf(g, OUT + fields[j])) > 0.000001f) {
+                        fprintf(stderr, "camera profile stage %u bank %u style %u/%u field %x got %.9g expected %.9g\n",
+                                stage, bank, style, guest_style, fields[j], actual[j], gf(g, OUT + fields[j]));
+                        free(g);
+                        return 1;
+                    }
+                }
+                ++cases;
+            }
+        }
+    }
+    free(g);
+    printf("camera profile: all match (%u cases)\n", cases);
+    return 0;
+}
+
+static int check_mode23(unsigned char *g, vf3_ram_map *ram)
+{
+    const uint32_t scene_base = 0x0c29b864u;
+    const uint32_t boundary_points = REC_A + 0x1600;
+    const float motion_eye[3] = {5.28f, 14.83f, 3.58f};
+    const vf3_cinematic_actor actors[2] = {
+        {.attachment_10 = {3.19006658f, 4.79876804f, .149438173f}, .heading = 20831, .side = 1},
+        {.attachment_10 = {1.29416227f, 5.96600389f, 1.01065731f}}
+    };
+    static const struct { uint32_t flags, side_flags; uint8_t scene, presentation, phase; } cases[] = {
+        {0, 0, 7, 0, 3},               /* Hold the orbit phase. */
+        {0, 0x2000000u, 7, 0, 2},      /* Advance into the orbit. */
+        {0, 0x2000000u, 7, 0, 3},      /* Exit the orbit to mode 2. */
+        {0, 0x2000000u, 7, 11, 3},     /* Presentation inhibits advance. */
+        {1, 0x2000000u, 7, 0, 3},      /* Scene flags inhibit the whole update. */
+        {0, 0x2000000u, 8, 0, 3},      /* Wrong scene inhibits the whole update. */
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        const vf3_cinematic_scene scene = {.flags = cases[i].flags, .side_flags = cases[i].side_flags,
+            .scene = cases[i].scene, .presentation = cases[i].presentation};
+        vf3_cinematic_camera director = {.flags = 0x120001u, .mode = 23, .phase = cases[i].phase};
+        vf3_camera_filter camera = {.eye = {5.25555182f, 14.6930752f, -3.44130325f},
+            .target = {1.97532153f, 5.65441561f, -.60712409f}, .lens = 6603};
+        memset(g + (OUT - BASE), 0, 0xb00);
+        p32(g, OUT, director.flags);
+        p32(g, OUT + 0xa2c, REC_A);
+        p32(g, OUT + 0xa30, REC_B);
+        p32(g, 0x0c29bba4, OUT);
+        p32(g, REC_A + 0x138c, boundary_points);
+        p16(g, OUT + 0x8a2, camera.lens);
+        g[OUT + 0x450 - BASE] = director.mode;
+        g[OUT + 0xa28 - BASE] = director.phase;
+        g[REC_A + 4 - BASE] = actors[0].side;
+        p16(g, REC_A + 0x6a, actors[0].heading);
+        p32(g, 0x0c29bcc0, scene.flags);
+        g[scene_base + 8 - BASE] = scene.scene;
+        g[scene_base + 9 - BASE] = scene.presentation;
+        p32(g, scene_base + 0x13c, scene.side_flags);
+        for (unsigned axis = 0; axis < 3; ++axis) {
+            pf(g, REC_A + 0x430 + 4 * axis, actors[0].attachment_10[axis]);
+            pf(g, REC_B + 0x430 + 4 * axis, actors[1].attachment_10[axis]);
+            pf(g, OUT + 0x10 + 4 * axis, camera.eye[axis]);
+            pf(g, OUT + 0xa34 + 4 * axis, camera.target[axis]);
+            pf(g, boundary_points + 0x18 + 4 * axis, motion_eye[axis]);
+        }
+        vf3_matrix_state guest = {0};
+        guest.v[4] = OUT;
+        guest.v[15] = STACK_TOP;
+        guest.v[16] = RETURN_PC;
+        guest.v[18] = FPSCR;
+        guest.budget = 4000000;
+        vf3_native_camera_mode23(&camera, &director, &scene, actors, motion_eye, NULL);
+        if (!vf3_matrix_family(0x0c0c8640, &guest, ram) || guest.pc != RETURN_PC || ram->oob ||
+            director.mode != g[OUT + 0x450 - BASE] || director.phase != g[OUT + 0xa28 - BASE] ||
+            director.flags != vf3_matrix_read(ram, OUT, 4) ||
+            camera.lens != vf3_matrix_read(ram, OUT + 0x8a2, 2) ||
+            (uint8_t)camera.lens_ticks != g[OUT + 0xa29 - BASE] ||
+            (uint16_t)camera.pitch != vf3_matrix_read(ram, OUT + 0x1c, 2) ||
+            (uint16_t)camera.yaw != vf3_matrix_read(ram, OUT + 0x1e, 2)) {
+            fprintf(stderr, "cinematic mode 23 case %u: exit %08x failed %08x lost %08x oob %u\n",
+                    i, guest.pc, guest.failed_pc, guest.lost_pc, ram->oob);
+            return 1;
+        }
+        for (unsigned axis = 0; axis < 3; ++axis)
+            if (fabsf(camera.eye[axis] - gf(g, OUT + 0x10 + 4 * axis)) > 2e-6f ||
+                fabsf(camera.target[axis] - gf(g, OUT + 0xa34 + 4 * axis)) > 2e-6f) {
+                fprintf(stderr, "cinematic mode 23 coordinates differ in case %u\n", i);
+                return 1;
+            }
+    }
+    printf("cinematic mode 23: all match (%zu cases)\n", sizeof cases / sizeof cases[0]);
+    return 0;
+}
+
+static int check_cinematic_director(void)
+{
+    const uint32_t scene_base = 0x0c29b864u, round_base = 0x0c29bcc4u;
+    const uint32_t slots[2] = {REC_A, REC_B};
+    unsigned char *g = calloc(SIZE, 1);
+    if (!g) return 1;
+    load_image(g);
+    vf3_ram_win window = {.base = BASE, .len = SIZE, .data = g};
+    vf3_ram_map ram = {.wins = &window, .n = 1};
+    p32(g, V_TABLE + 16, REC_A);
+    p32(g, V_TABLE + 20, REC_B);
+    g[REC_B + 4 - BASE] = 1;
+    unsigned tested = 0;
+    for (unsigned scenario = 0; scenario < 256; ++scenario) {
+        const vf3_cinematic_scene scene = {
+            .round_flags = scenario & 4 ? 0x40000u : 0,
+            .side_flags = ((scenario >> 5) & 3) << 24,
+            .presentation = scenario & 8 ? 11 : 0,
+            .result = scenario & 3,
+            .wait = (scenario & 16) != 0,
+        };
+        vf3_cinematic_camera director = {.flags = 0x10000u, .mode = 3, .phase = 2};
+        if (scenario & 128) director.flags |= 0x100000u;
+        uint8_t pair[2] = {1, 0};
+        p32(g, OUT, director.flags);
+        p32(g, OUT + 0xa2c, slots[pair[0]]);
+        p32(g, OUT + 0xa30, slots[pair[1]]);
+        g[OUT + 0x450 - BASE] = director.mode;
+        g[OUT + 0xa28 - BASE] = director.phase;
+        p32(g, round_base + 8, scene.round_flags);
+        g[round_base + 41 - BASE] = scene.result;
+        g[scene_base + 9 - BASE] = scene.presentation;
+        g[scene_base + 12 - BASE] = scene.wait;
+        p32(g, scene_base + 0x13c, scene.side_flags);
+
+        vf3_matrix_state guest = {0};
+        guest.v[4] = OUT;
+        guest.v[15] = STACK_TOP;
+        guest.v[16] = RETURN_PC;
+        guest.v[18] = FPSCR;
+        guest.budget = 1000;
+        vf3_native_camera_order(&director, pair, &scene);
+        if (!vf3_matrix_family(0x0c0c8c5cu, &guest, &ram) || guest.pc != RETURN_PC ||
+            director.flags != vf3_matrix_read(&ram, OUT, 4) ||
+            slots[pair[0]] != vf3_matrix_read(&ram, OUT + 0xa2c, 4) ||
+            slots[pair[1]] != vf3_matrix_read(&ram, OUT + 0xa30, 4)) {
+            fprintf(stderr, "cinematic actor ordering failed in case %u at %08x\n", scenario, guest.pc);
+            free(g);
+            return 1;
+        }
+        guest.v[4] = OUT;
+        vf3_native_camera_direct(&director, &scene, pair[0]);
+        if (!vf3_matrix_family(0x0c0c8ca4u, &guest, &ram) || guest.pc != RETURN_PC || ram.oob ||
+            director.mode != g[OUT + 0x450 - BASE] || director.phase != g[OUT + 0xa28 - BASE]) {
+            fprintf(stderr, "cinematic mode selection failed in case %u at %08x\n", scenario, guest.pc);
+            free(g);
+            return 1;
+        }
+        ++tested;
+    }
+    printf("cinematic director: all match (%u cases)\n", tested);
+    const int result = check_mode23(g, &ram);
+    free(g);
+    return result;
 }
 
 #define BASE_SC .a_6340 = 0x00010004u, .b_6340 = 0x00020008u
@@ -259,5 +511,5 @@ int main(void)
     for (size_t i = 0; i < n; ++i) fails += run(&cases[i]);
     if (fails) { printf("state_resolve: %d/%zu failed\n", fails, n); return 1; }
     printf("state_resolve: all match (%zu cases)\n", n);
-    return 0;
+    return check_profiles() || check_cinematic_director();
 }

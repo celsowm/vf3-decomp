@@ -23,7 +23,7 @@ VERSION = 1
 HEADER = struct.Struct("<8sIIQQ")
 ENTRY = struct.Struct("<64sQQ32s")
 ALIGNMENT = 16
-ASSET_EXTENSIONS = {".BIN", ".POL", ".TEX", ".CLI", ".ASC", ".SFD", ".BMS"}
+ASSET_EXTENSIONS = {".BIN", ".POL", ".TEX", ".CLI", ".ASC", ".SFD", ".BMS", ".WAV"}
 NON_ASSET_FILES = {
     "1ST_READ.BIN", "VF3TBE3.BIN", "SNDDRV.BIN", "RELOAD.BIN",
 }
@@ -50,14 +50,19 @@ def hash_file(path: Path) -> bytes:
     return h.digest()
 
 
-def collect_assets(source: Path) -> tuple[list[Asset], list[str]]:
+def collect_assets(source: Path, audio_dir: Path | None = None) -> tuple[list[Asset], list[str]]:
     if not source.is_dir():
         raise ValueError(f"asset source directory does not exist: {source}")
+    paths = list(source.iterdir())
+    if audio_dir is not None:
+        if not audio_dir.is_dir():
+            raise ValueError(f"audio directory does not exist: {audio_dir}")
+        paths.extend(path for path in audio_dir.iterdir() if path.suffix.upper() == ".WAV")
 
     assets: list[Asset] = []
     excluded: list[str] = []
     names: set[str] = set()
-    for path in sorted(source.iterdir(), key=lambda p: p.name.upper()):
+    for path in sorted(paths, key=lambda p: p.name.upper()):
         if not path.is_file():
             continue
         name = path.name.upper()
@@ -85,7 +90,8 @@ def collect_assets(source: Path) -> tuple[list[Asset], list[str]]:
     return assets, excluded
 
 
-def pack_assets(source: Path, output: Path, manifest: Path | None = None) -> dict:
+def pack_assets(source: Path, output: Path, manifest: Path | None = None,
+                audio_dir: Path | None = None) -> dict:
     source = source.resolve()
     output = output.resolve()
     if output == source or source in output.parents:
@@ -95,7 +101,9 @@ def pack_assets(source: Path, output: Path, manifest: Path | None = None) -> dic
         raise ValueError("manifest and archive must use different paths")
     if manifest_path == source or source in manifest_path.parents:
         raise ValueError("manifest must be outside the extracted source directory")
-    assets, excluded = collect_assets(source)
+    assets, excluded = collect_assets(source, audio_dir)
+    if any(asset.path.resolve() in (output, manifest_path) for asset in assets):
+        raise ValueError("archive or manifest would overwrite an input asset")
     output.parent.mkdir(parents=True, exist_ok=True)
 
     index_offset = HEADER.size
@@ -188,9 +196,11 @@ def main() -> int:
                         help="standalone asset archive (outside --source)")
     parser.add_argument("--manifest", type=Path,
                         help="manifest path (default: <output>.json)")
+    parser.add_argument("--audio-dir", type=Path,
+                        help="optional directory of WAV cues to add to the archive")
     args = parser.parse_args()
     try:
-        manifest = pack_assets(args.source, args.output, args.manifest)
+        manifest = pack_assets(args.source, args.output, args.manifest, args.audio_dir)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     print(f"packed {manifest['asset_count']} assets ({manifest['asset_bytes']:,} bytes) -> {args.output}")

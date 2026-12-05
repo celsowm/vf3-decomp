@@ -201,6 +201,17 @@ def find_evidence(symbol: str, name: str, entry_fn: str, address: str,
         ):
             corpora = sorted(set(re.findall(r"[\w/\\.-]+\.cases", body)))
             oracle.append({"file": path.name, "corpora": corpora})
+    # Full-RAM captures are supplied to this test on its command line, rather
+    # than appearing as .cases literals in its source. Record the evidence only
+    # while the captured file and the dedicated replay are both present.
+    real_clip = ROOT / "extract/analysis/golden_clip_real_boundary_vf3_7.bin"
+    if (name == "poly_clip_walk" and real_clip.is_file() and real_clip.stat().st_size
+            and (ROOT / "tests/poly_clip_real_replay.c").is_file()):
+        oracle.append({"file": "poly_clip_real_replay.c", "corpora": [real_clip.relative_to(ROOT).as_posix()]})
+    real_display = ROOT / "extract/analysis/golden_display_real_vf3_7.bin"
+    if (name == "display_list" and real_display.is_file() and real_display.stat().st_size
+            and (ROOT / "tests/display_real_replay.c").is_file()):
+        oracle.append({"file": "display_real_replay.c", "corpora": [real_display.relative_to(ROOT).as_posix()]})
     # A mutation file belongs to this definition only when its file stem names
     # the entry AND its 'old' strings occur in the native source.  Counting an
     # incidental shared line from an unrelated mutation file is not evidence.
@@ -308,6 +319,8 @@ def main() -> None:
             limitations.append("No captured oracle leg for this entry.")
         if not integrations:
             limitations.append("No runtime call site; integration unverified.")
+        if symbol == "vf3_native_display_list":
+            limitations.append("Fight-tick call site is opt-in via VF3_NATIVE_DISPLAY_LIST; full-fight integration remains unverified.")
         work = plan.get(row["address"])
         before = prior.get((row["address"], row["name"]), {})
         row_out = {
