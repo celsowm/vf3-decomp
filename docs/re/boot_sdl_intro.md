@@ -756,8 +756,20 @@ registers are not a valid hardware comparison. With the AICA clocked, the
 native helper times out with `r0=0xffffff00`; at the measured interval its ARM7
 is at PC `0x09a0`, while Flycast's captured ARM7 is at `0x11e4`. The bounded
 reference ARM trace contains 113,494 bus records and 629 queue accesses. The
-selector remains on its adapter route until the ARM7 service path and the
-helper's RAM writes match the retail state.
+reference ARM reads the command pointer `0x18a0` from ARAM `0x454` twice at
+PCs `0x668` and `0x674`, then clears that slot at `0x688`. The native ARM7
+remains in its `0x988..0x9a0` slot scan and never reaches the corresponding
+queue consumer. The selector remains on its adapter route until the ARM7
+service path and the helper's RAM writes match the retail state.
+
+The native replay does publish `0x18a0` at ARAM `0x454`; a post-run read of
+the shared AICA RAM confirms the pointer is present, but the ARM leaves it
+there and stays at `0x09a0`. The entry serializer also records `irqEnable=1`
+and `fiqEnable=1` separately from CPSR. Reconstructing those enables into the
+native CPSR did not change the outcome: the ARM PC, instruction count, and
+226-byte main-RAM mismatch were unchanged. This rules out a missing SH-4 queue
+write and the initial sound-RAM seed; the remaining gap is in the ARM event or
+interrupt path. No readable selector route is promoted from this replay.
 
 ```powershell
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
