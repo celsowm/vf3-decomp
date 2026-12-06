@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "fight/native_tick.h"
+#include "sys/aica_arm.h"
 #include "sys/aica_model.h"
 #include "sys/arm7.h"
 
@@ -60,19 +61,49 @@ int main(int argc, char **argv)
     vf3_native_aica_live_seed(p, 64);
     first_budget = 50000000u; have_budget = 1; sound_samples = 0;
     vf3_native_aica_set_sync(sync_sound_bus);
+    vf3_aica_arm_trace_begin(200000u);
     vf3_native_set_budget_hook(stop_budget); vf3_native_set_budget(50000000u);
     vf3_native_set_stop(0x0c0c621cu);
     vf3_native_tick_result result;
     const int ok = vf3_native_tick_run(ram, regs, 0x0c0406b2u, 0x0c16b880u, &result);
+    vf3_aica_arm_trace_end();
     vf3_native_set_stop(0); vf3_native_set_budget(0); vf3_native_set_budget_hook(NULL);
     vf3_native_aica_set_sync(NULL);
     unsigned instructions, halted, channel_writes, reg_writes, fiq; uint64_t cycles; uint32_t pc;
     vf3_native_aica_arm_stats(&instructions, &cycles, &halted, &channel_writes, &reg_writes, &pc, &fiq);
     const vf3_aica_model *model = vf3_native_aica_model();
+    {
+        const uint32_t count = vf3_aica_arm_trace_count();
+        const uint64_t *trace = vf3_aica_arm_trace_get();
+        FILE *file = fopen("build/intro_aica_native_writes.bin", "wb");
+        if (file) {
+            fwrite(trace, sizeof(*trace), (size_t)count * 5u, file);
+            fclose(file);
+            fprintf(stderr, "native ARM wrote %u entries to build/intro_aica_native_writes.bin\n", count);
+        }
+    }
     unsigned reg_diffs = 0;
-    for (unsigned i = 0; i < 37; ++i) reg_diffs += result.regs[i] != expected_regs[i];
+    for (unsigned i = 0; i < 37; ++i) {
+        if (result.regs[i] == expected_regs[i]) continue;
+        ++reg_diffs;
+        fprintf(stderr, "  reg[%u] got=%08x want=%08x\n", i, result.regs[i], expected_regs[i]);
+    }
     unsigned ram_diffs = 0;
-    for (unsigned i = 0; i < VF3_NATIVE_RAM_LEN; ++i) ram_diffs += ram[i] != expected_ram[i];
+    unsigned shown_ram_diffs = 0;
+    for (unsigned i = 0; i < VF3_NATIVE_RAM_LEN; ++i) {
+        if (ram[i] == expected_ram[i]) continue;
+        ++ram_diffs;
+        if (shown_ram_diffs++ < 32)
+            fprintf(stderr, "  ram[%08x] got=%02x want=%02x\n", 0x0c000000u + i, ram[i], expected_ram[i]);
+    }
+    for (unsigned i = 0, ranges = 0; i < VF3_NATIVE_RAM_LEN && ranges < 32;) {
+        if (ram[i] == expected_ram[i]) { ++i; continue; }
+        const unsigned first = i;
+        do { ++i; } while (i < VF3_NATIVE_RAM_LEN && ram[i] != expected_ram[i]);
+        fprintf(stderr, "  ram range %08x..%08x (%u bytes)\n",
+                0x0c000000u + first, 0x0c000000u + i, i - first);
+        ++ranges;
+    }
     fprintf(stderr, "tick=%d pc=%08x r0=%08x arm=%08x ins=%u cycles=%llu fiq=%u samples=%llu regdiff=%u ramdiff=%u\n",
             ok, result.pc, result.regs[0], pc, instructions, (unsigned long long)cycles, fiq,
             (unsigned long long)sound_samples, reg_diffs, ram_diffs);
