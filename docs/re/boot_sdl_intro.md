@@ -904,3 +904,25 @@ cmake --build build --target vf3introaicadispatch
     extract/analysis/intro_audio_helper_pair/reference_state.bin.0c0406b4 `
     extract/analysis/intro_audio_helper_pair/reference_state.bin.0c0c621e
 ```
+
+### Runtime-loaded sound-driver code
+
+The helper at `0x0c0406b2` is copied into RAM at runtime and is absent from
+the identity image. `tools/state_sh4dump.py` disassembles such code from a
+captured RAM pair using the shared SH-4 decoder:
+
+```powershell
+python tools/state_sh4dump.py `
+    extract/analysis/intro_aica_queue_burst_pair/reference_state.bin.0c0406b4 `
+    0x0c04013c --count 12
+```
+
+That helper reads AICA status at `0xa0800098` and returns its nonzero test in
+`r0`. `vf3_audio_dma_busy_c` is the readable mirror, dispatched at
+`0x0c04013c`. Replaying the paired burst capture after this route change still
+returns at `0x0c0c621c` with all 37 SH-4 register words equal to Flycast. The
+full 16 MiB RAM comparison remains at 216 differing bytes, mostly in the
+sound-driver and AICA work areas; this helper port alone does not close that
+gap. The larger helper at `0x0c0400c0` submits DMA through AICA registers and
+retries the `0x002000a0` command, while `0x0c040154` validates a channel and
+checks the available AICA memory. Those calls remain generated-adapter work.
