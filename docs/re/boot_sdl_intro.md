@@ -825,16 +825,18 @@ and late ARM-event mismatch, not proof of full intro parity.
 
 The outer helper at `0x0c0406b2` still runs through its generated adapter. Its
 runtime-loaded channel validator at `0x0c040154`, DMA submitter at
-`0x0c0400c0`, and DMA-busy poll at `0x0c04013c` now have readable C mirrors.
-The validator checks the four-byte descriptor tag, channel slot, AICA
-free-memory limit, and shared busy flag while preserving its 32-byte guest
-stack frame. The submitter programs the three AICA DMA registers and retries
-the command queue with the retail `0x00400000` limit. The whole captured tick
-still returns with 37/37 registers equal and 216 RAM bytes different; the ARM
-trace still diverges after 105,975 ordered writes. These leaf ports therefore
-do not resolve the outstanding ARM schedule or main-RAM mismatch. The channel
-setup helper at `0x0c040222` remains generated-adapter work. Keep the
-trace-bracketed cursor correction confined to the replay fixture.
+`0x0c0400c0`, DMA-busy poll at `0x0c04013c`, and channel setup at
+`0x0c040222` now have readable C mirrors. The validator checks the four-byte
+descriptor tag, channel slot, AICA free-memory limit, and shared busy flag
+while preserving its 32-byte guest stack frame. The submitter programs the
+three AICA DMA registers and retries the command queue with the retail
+`0x00400000` limit. Channel setup updates the sound-memory allocator and
+per-channel tables, programs the selected AICA register, and returns the
+allocated start and size. The whole captured tick still returns with 37/37
+registers equal and 216 RAM bytes different; the ARM trace still diverges
+after 105,975 ordered writes. These leaf ports therefore do not resolve the
+outstanding ARM schedule or main-RAM mismatch. Keep the trace-bracketed cursor
+correction confined to the replay fixture.
 
 The producer capture and native replay used for this check are reproducible
 with:
@@ -935,7 +937,10 @@ set. It preserves the runtime's 32-byte guest stack frame. Replaying the
 paired burst capture with both readable routes returns at `0x0c0c621c` with
 all 37 SH-4 register words equal to Flycast, but the full 16 MiB RAM comparison
 remains at 216 differing bytes and the ordered ARM trace still diverges after
-105,975 writes. The submitter at `0x0c0400c0` now has a readable C mirror as
-well: it programs the AICA source, size, and control registers, then retries
-the `0x002000a0` queue command up to the observed counter limit. The larger
-channel setup helper at `0x0c040222` remains generated-adapter work.
+105,975 writes. The submitter at `0x0c0400c0` programs the AICA source, size,
+and control registers, then retries the `0x002000a0` queue command up to the
+observed counter limit. The setup helper at `0x0c040222` now mirrors the
+runtime's allocator: it updates `0x0c19e228`, selects a start from the active
+channel tables at `0x0c19e310/314/318` (or the base at `0x0c19e21c`), advances
+later channel offsets, writes `0xa0800060 + channel*4`, and returns the start
+while storing the accumulated size through `r7`.

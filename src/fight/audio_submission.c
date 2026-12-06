@@ -310,3 +310,179 @@ int vf3_audio_dma_submit_c(vf3_matrix_state *s,const vf3_ram_map *ram)
     RUNTIME_STEP(0x040114); s->pc=R(16);
     return ram->oob==0;
 }
+
+/* Runtime-loaded channel allocator at 0x0c040222. It accounts for the new
+ * buffer, selects the preceding active channel's end (or the driver's base),
+ * shifts later active channel offsets, programs the channel register, and
+ * returns the allocated start while writing the final size through r7. */
+int vf3_audio_channel_setup_c(vf3_matrix_state *s,const vf3_ram_map *ram)
+{
+    RUNTIME_STEP(0x040222); R(15)-=28;
+    RUNTIME_STEP(0x040224); vf3_matrix_write(ram,R(15)+24,R(4),4);
+    RUNTIME_STEP(0x040226); vf3_matrix_write(ram,R(15)+20,R(5),4);
+    RUNTIME_STEP(0x040228); vf3_matrix_write(ram,R(15)+16,R(6),4);
+    RUNTIME_STEP(0x04022a); vf3_matrix_write(ram,R(15)+12,R(7),4);
+    RUNTIME_STEP(0x04022c); R(3)=0x0c19e228;
+    RUNTIME_STEP(0x04022e); R(2)=vf3_matrix_read(ram,R(15)+16,4);
+    RUNTIME_STEP(0x040230); R(1)=vf3_matrix_read(ram,R(3),4);
+    RUNTIME_STEP(0x040232); R(1)+=R(2);
+    RUNTIME_STEP(0x040234); vf3_matrix_write(ram,R(3),R(1),4);
+
+    RUNTIME_STEP(0x040236); R(3)=vf3_matrix_read(ram,R(15)+24,4);
+    RUNTIME_STEP(0x040238); R(0)=R(3);
+    RUNTIME_STEP(0x04023a);
+    RUNTIME_STEP(0x04023c); R(3)<<=1;
+    RUNTIME_STEP(0x04023e); R(3)+=R(0);
+    RUNTIME_STEP(0x040240); R(3)<<=2;
+    RUNTIME_STEP(0x040242); R(3)=(uint32_t)(int32_t)(int8_t)R(3);
+    RUNTIME_STEP(0x040244); R(2)=vf3_matrix_read(ram,R(15)+20,4);
+    RUNTIME_STEP(0x040246); R(0)=0x0c19e310;
+    RUNTIME_STEP(0x040248); vf3_matrix_write(ram,R(0)+R(3),R(2),4);
+    RUNTIME_STEP(0x04024a); R(3)=vf3_matrix_read(ram,R(15)+24,4);
+    RUNTIME_STEP(0x04024c); R(2)=R(3);
+    RUNTIME_STEP(0x04024e); R(3)<<=1;
+    RUNTIME_STEP(0x040250); R(3)+=R(2);
+    RUNTIME_STEP(0x040252); R(3)<<=2;
+    RUNTIME_STEP(0x040254); R(3)=(uint32_t)(int32_t)(int8_t)R(3);
+    RUNTIME_STEP(0x040256); R(1)=vf3_matrix_read(ram,R(15)+16,4);
+    RUNTIME_STEP(0x040258); R(0)=0x0c19e318;
+    RUNTIME_STEP(0x04025a); vf3_matrix_write(ram,R(0)+R(3),R(1),4);
+    RUNTIME_STEP(0x04025c); R(3)=vf3_matrix_read(ram,R(15)+24,4);
+    RUNTIME_STEP(0x04025e); R(3)<<=2;
+    RUNTIME_STEP(0x040260); R(2)=0xa0800060;
+    RUNTIME_STEP(0x040262); R(3)+=R(2);
+    RUNTIME_STEP(0x040264); R(1)=vf3_matrix_read(ram,R(15)+20,4);
+    RUNTIME_STEP(0x040266); vf3_matrix_write(ram,R(3),R(1),4);
+    RUNTIME_STEP(0x040268); R(3)=0;
+    RUNTIME_STEP(0x04026a); vf3_matrix_write(ram,R(15)+8,R(3),4);
+    RUNTIME_STEP(0x04026c); vf3_matrix_write(ram,R(15),R(3),4);
+    RUNTIME_STEP(0x04026e); R(1)=vf3_matrix_read(ram,R(15)+24,4);
+    RUNTIME_STEP(0x040270); R(1)-=1;
+    RUNTIME_STEP(0x040272); vf3_matrix_write(ram,R(15)+4,R(1),4);
+    RUNTIME_STEP(0x040274);
+    RUNTIME_STEP(0x040276);
+
+    for (;;) {
+        RUNTIME_STEP(0x040288); R(0)=(uint32_t)(int32_t)(int8_t)vf3_matrix_read(ram,R(15)+4,1);
+        RUNTIME_STEP(0x04028a); R(3)=R(0);
+        RUNTIME_STEP(0x04028c); R(0)<<=1;
+        RUNTIME_STEP(0x04028e); R(0)+=R(3);
+        RUNTIME_STEP(0x040290); R(0)<<=2;
+        RUNTIME_STEP(0x040292); R(0)=(uint32_t)(int32_t)(int8_t)R(0);
+        RUNTIME_STEP(0x040294); R(1)=0x0c19e310;
+        RUNTIME_STEP(0x040296); R(0)=vf3_matrix_read(ram,R(1)+R(0),4);
+        RUNTIME_STEP(0x040298); condition(s,R(0)==0xffffffffu);
+        RUNTIME_STEP(0x04029a);
+        RUNTIME_STEP(0x04029c); R(2)=vf3_matrix_read(ram,R(15)+4,4);
+        if (R(17)&1u) {
+            RUNTIME_STEP(0x0402c6); R(1)=vf3_matrix_read(ram,R(15)+4,4);
+            RUNTIME_STEP(0x0402c8); R(1)-=1;
+            RUNTIME_STEP(0x0402ca); vf3_matrix_write(ram,R(15)+4,R(1),4);
+            RUNTIME_STEP(0x0402cc); R(3)=vf3_matrix_read(ram,R(15)+4,4);
+            RUNTIME_STEP(0x0402ce); condition(s,(int32_t)R(3)>=0);
+            RUNTIME_STEP(0x0402d0);
+            if (R(17)&1u) {
+                RUNTIME_STEP(0x0402d2); R(1)=vf3_matrix_read(ram,R(15),4);
+                continue;
+            }
+            break;
+        }
+        RUNTIME_STEP(0x04029e); R(3)=R(2);
+        RUNTIME_STEP(0x0402a0); R(2)<<=1;
+        RUNTIME_STEP(0x0402a2); R(2)+=R(3);
+        RUNTIME_STEP(0x0402a4); R(2)<<=2;
+        RUNTIME_STEP(0x0402a6); R(2)=(uint32_t)(int32_t)(int8_t)R(2);
+        RUNTIME_STEP(0x0402a8); R(0)=vf3_matrix_read(ram,R(15)+4,4);
+        RUNTIME_STEP(0x0402aa); R(3)=R(0);
+        RUNTIME_STEP(0x0402ac); R(0)<<=1;
+        RUNTIME_STEP(0x0402ae); R(0)+=R(3);
+        RUNTIME_STEP(0x0402b0); R(0)<<=2;
+        RUNTIME_STEP(0x0402b2); R(0)=(uint32_t)(int32_t)(int8_t)R(0);
+        RUNTIME_STEP(0x0402b4); R(3)=R(1);
+        RUNTIME_STEP(0x0402b6); R(0)+=R(3);
+        RUNTIME_STEP(0x0402b8); R(3)=vf3_matrix_read(ram,R(0)+8,4);
+        RUNTIME_STEP(0x0402ba); R(0)=0x0c19e314;
+        RUNTIME_STEP(0x0402bc); R(2)=vf3_matrix_read(ram,R(0)+R(2),4);
+        RUNTIME_STEP(0x0402be); R(2)+=R(3);
+        RUNTIME_STEP(0x0402c0); vf3_matrix_write(ram,R(15),R(2),4);
+        RUNTIME_STEP(0x0402c2);
+        RUNTIME_STEP(0x0402c4);
+        break;
+    }
+
+    RUNTIME_STEP(0x0402d2); R(1)=vf3_matrix_read(ram,R(15),4);
+    RUNTIME_STEP(0x0402d4); condition(s,R(1)==0);
+    RUNTIME_STEP(0x0402d6);
+    RUNTIME_STEP(0x0402d8); R(1)=0x0c19e21c;
+    if (R(17)&1u) {
+        RUNTIME_STEP(0x0402da); R(2)=vf3_matrix_read(ram,R(1),4);
+        RUNTIME_STEP(0x0402dc); vf3_matrix_write(ram,R(15),R(2),4);
+    }
+    RUNTIME_STEP(0x0402de); R(3)=vf3_matrix_read(ram,R(15)+24,4);
+    RUNTIME_STEP(0x0402e0); R(2)=R(3);
+    RUNTIME_STEP(0x0402e2); R(3)<<=1;
+    RUNTIME_STEP(0x0402e4); R(3)+=R(2);
+    RUNTIME_STEP(0x0402e6); R(3)<<=2;
+    RUNTIME_STEP(0x0402e8); R(3)=(uint32_t)(int32_t)(int8_t)R(3);
+    RUNTIME_STEP(0x0402ea); R(1)=vf3_matrix_read(ram,R(15),4);
+    RUNTIME_STEP(0x0402ec); R(0)=0x0c19e314;
+    RUNTIME_STEP(0x0402ee); vf3_matrix_write(ram,R(0)+R(3),R(1),4);
+    RUNTIME_STEP(0x0402f0); R(3)=vf3_matrix_read(ram,R(15)+24,4);
+    RUNTIME_STEP(0x0402f2); R(3)+=1;
+    RUNTIME_STEP(0x0402f4); vf3_matrix_write(ram,R(15)+4,R(3),4);
+    RUNTIME_STEP(0x0402f6);
+    RUNTIME_STEP(0x0402f8);
+
+    for (;;) {
+        RUNTIME_STEP(0x04034e); R(3)=8;
+        RUNTIME_STEP(0x040350); R(1)=vf3_matrix_read(ram,R(15)+4,4);
+        RUNTIME_STEP(0x040352); condition(s,(int32_t)R(1)>=(int32_t)R(3));
+        RUNTIME_STEP(0x040354);
+        RUNTIME_STEP(0x040356); R(3)=vf3_matrix_read(ram,R(15)+12,4);
+        if (R(17)&1u) break;
+        RUNTIME_STEP(0x040308); R(0)=(uint32_t)(int32_t)(int8_t)vf3_matrix_read(ram,R(15)+4,1);
+        RUNTIME_STEP(0x04030a); R(3)=R(0);
+        RUNTIME_STEP(0x04030c); R(0)<<=1;
+        RUNTIME_STEP(0x04030e); R(0)+=R(3);
+        RUNTIME_STEP(0x040310); R(0)<<=2;
+        RUNTIME_STEP(0x040312); R(0)=(uint32_t)(int32_t)(int8_t)R(0);
+        RUNTIME_STEP(0x040314); R(1)=0x0c19e310;
+        RUNTIME_STEP(0x040316); R(0)=vf3_matrix_read(ram,R(1)+R(0),4);
+        RUNTIME_STEP(0x040318); condition(s,R(0)==0xffffffffu);
+        RUNTIME_STEP(0x04031a);
+        RUNTIME_STEP(0x04031c); R(2)=vf3_matrix_read(ram,R(15)+4,4);
+        if (!(R(17)&1u)) {
+            RUNTIME_STEP(0x04031e); R(3)=R(2);
+            RUNTIME_STEP(0x040320); R(2)<<=1;
+            RUNTIME_STEP(0x040322); R(2)+=R(3);
+            RUNTIME_STEP(0x040324); R(2)<<=2;
+            RUNTIME_STEP(0x040326); R(2)=(uint32_t)(int32_t)(int8_t)R(2);
+            RUNTIME_STEP(0x040328); R(0)=0x0c19e318;
+            RUNTIME_STEP(0x04032a); R(3)=vf3_matrix_read(ram,R(0)+R(2),4);
+            RUNTIME_STEP(0x04032c); R(0)=vf3_matrix_read(ram,R(15)+8,4);
+            RUNTIME_STEP(0x04032e); R(0)+=R(3);
+            RUNTIME_STEP(0x040330); vf3_matrix_write(ram,R(15)+8,R(0),4);
+            RUNTIME_STEP(0x040332); R(2)=vf3_matrix_read(ram,R(15)+4,4);
+            RUNTIME_STEP(0x040334); R(3)=R(2);
+            RUNTIME_STEP(0x040336); R(2)<<=1;
+            RUNTIME_STEP(0x040338); R(2)+=R(3);
+            RUNTIME_STEP(0x04033a); R(2)<<=2;
+            RUNTIME_STEP(0x04033c); R(2)=(uint32_t)(int32_t)(int8_t)R(2);
+            RUNTIME_STEP(0x04033e); R(0)=0x0c19e314;
+            RUNTIME_STEP(0x040340); R(3)=vf3_matrix_read(ram,R(15)+16,4);
+            RUNTIME_STEP(0x040342); R(1)=vf3_matrix_read(ram,R(0)+R(2),4);
+            RUNTIME_STEP(0x040344); R(1)+=R(3);
+            RUNTIME_STEP(0x040346); vf3_matrix_write(ram,R(0)+R(2),R(1),4);
+        }
+        RUNTIME_STEP(0x040348); R(2)=vf3_matrix_read(ram,R(15)+4,4);
+        RUNTIME_STEP(0x04034a); R(2)+=1;
+        RUNTIME_STEP(0x04034c); vf3_matrix_write(ram,R(15)+4,R(2),4);
+    }
+
+    RUNTIME_STEP(0x040358); R(2)=vf3_matrix_read(ram,R(15)+8,4);
+    RUNTIME_STEP(0x04035a); vf3_matrix_write(ram,R(3),R(2),4);
+    RUNTIME_STEP(0x04035c); R(0)=vf3_matrix_read(ram,R(15),4);
+    RUNTIME_STEP(0x04035e); R(15)+=28;
+    RUNTIME_STEP(0x040360); s->pc=R(16);
+    return ram->oob==0;
+}
