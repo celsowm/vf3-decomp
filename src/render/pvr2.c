@@ -37,12 +37,16 @@
 #define REG_FB_R_CTRL       0x44u
 #define REG_FB_W_CTRL       0x48u
 #define REG_FB_W_LINESTRIDE 0x4Cu
+#define REG_FB_R_SOF1       0x50u
+#define REG_FB_R_SOF2       0x54u
+#define REG_FB_R_SIZE       0x5Cu
 #define REG_FB_W_SOF1       0x60u
 #define REG_FB_X_CLIP       0x68u
 #define REG_FB_Y_CLIP       0x6Cu
 #define REG_FPU_SHAD_SCALE  0x74u
 #define REG_ISP_BACKGND_D   0x88u
 #define REG_ISP_BACKGND_T   0x8Cu
+#define REG_SPG_CONTROL     0xD0u
 #define REG_PT_ALPHA_REF    0x11Cu
 #define REG_TA_OL_BASE      0x124u
 #define REG_TA_ISP_BASE     0x128u
@@ -302,11 +306,12 @@ static uint8_t float_to_u8(float v)
     return (uint8_t)(v * 255.0f);
 }
 
-/* Dithered output is already biased for the RGB565 writeback's bit shifts.
- * Keep the existing nearest-level conversion for the non-dithered path. */
+/* The reference dithers the fragment before blending, stores the blended
+ * color in the 8-bit render target, then shifts its channels for RGB565. */
 static uint16_t pack565(float r, float g, float b, int truncate)
 {
-    const uint32_t r8 = float_to_u8(r), g8 = float_to_u8(g), b8 = float_to_u8(b);
+    const float bias = truncate ? 0.5f / 255.0f : 0.0f;
+    const uint32_t r8 = float_to_u8(r + bias), g8 = float_to_u8(g + bias), b8 = float_to_u8(b + bias);
     const uint32_t r5 = truncate ? r8 >> 3 : (r8 * 31u + 127u) / 255u;
     const uint32_t g6 = truncate ? g8 >> 2 : (g8 * 63u + 127u) / 255u;
     const uint32_t b5 = truncate ? b8 >> 3 : (b8 * 31u + 127u) / 255u;
@@ -568,12 +573,18 @@ static uint32_t texel_at(const vf3_pvr2 *p, const texinfo *t, int x, int y)
 
 /* The texture at (u, v).  Point sampling takes the texel the coordinate
  * lands in; the bilinear filters weigh the four texels around it. */
-static uint32_t sample_filtered(const vf3_pvr2 *p, const texinfo *t, float u, float v)
+static void sample_filtered(const vf3_pvr2 *p, const texinfo *t, float u, float v,
+                            float rgba[4])
 {
     const float fu = u * (float)t->width;
     const float fv = v * (float)t->height;
-    if (t->filter == 0)
-        return texel_at(p, t, (int)floorf(fu), (int)floorf(fv));
+    static const unsigned shift[] = {16u, 8u, 0u, 24u};
+    if (t->filter == 0) {
+        const uint32_t texel = texel_at(p, t, (int)floorf(fu), (int)floorf(fv));
+        for (unsigned channel = 0; channel < 4; ++channel)
+            rgba[channel] = (float)((texel >> shift[channel]) & 0xFFu) / 255.0f;
+        return;
+    }
     const float bu = fu - 0.5f, bv = fv - 0.5f;
     const int x0 = (int)floorf(bu), y0 = (int)floorf(bv);
     const float ax = bu - (float)x0, ay = bv - (float)y0;
@@ -582,13 +593,12 @@ static uint32_t sample_filtered(const vf3_pvr2 *p, const texinfo *t, float u, fl
         texel_at(p, t, x0, y0 + 1), texel_at(p, t, x0 + 1, y0 + 1)
     };
     const float wgt[4] = {(1 - ax) * (1 - ay), ax * (1 - ay), (1 - ax) * ay, ax * ay};
-    uint32_t out = 0;
-    for (int sh = 0; sh < 32; sh += 8) {
+    for (unsigned channel = 0; channel < 4; ++channel) {
         float acc = 0.0f;
-        for (int k = 0; k < 4; ++k) acc += wgt[k] * (float)((c[k] >> sh) & 0xFFu);
-        out |= (uint32_t)(acc + 0.5f) << sh;
+        for (unsigned k = 0; k < 4; ++k)
+            acc += wgt[k] * (float)((c[k] >> shift[channel]) & 0xFFu);
+        rgba[channel] = acc / 255.0f;
     }
-    return out;
 }
 
 /* The primitive's own settings, taken out of the parameter block once. */
@@ -844,14 +854,13 @@ static void draw_triangle(vf3_pvr2 *p, const rvertex *a, const rvertex *b,
                 const float zz = z != 0.0f ? z : 1.0f;
                 const float u = (l0 * a->u * a->z + l1 * b->u * b->z + l2 * c->u * c->z) / zz;
                 const float v = (l0 * a->v * a->z + l1 * b->v * b->z + l2 * c->v * c->z) / zz;
-                const uint32_t texel = sample_filtered(p, t, u, v);
+                float texel[4];
+                sample_filtered(p, t, u, v, texel);
                 static int raw_cache = -1;
                 if (raw_cache < 0) raw_cache = getenv("VF3_PVR_RAWTEX") != NULL;
                 const int raw = raw_cache;
-                const float tr = (float)((texel >> 16) & 0xFFu) / 255.0f;
-                const float tg = (float)((texel >> 8) & 0xFFu) / 255.0f;
-                const float tb = (float)(texel & 0xFFu) / 255.0f;
-                const float ta = s->ignore_alpha ? 1.0f : (float)((texel >> 24) & 0xFFu) / 255.0f;
+                const float tr = texel[0], tg = texel[1], tb = texel[2];
+                const float ta = s->ignore_alpha ? 1.0f : texel[3];
                 switch (raw ? 0u : s->shad_instr) {
                 case 0:                 /* the texture replaces the colour */
                     cr = tr; cg = tg; cb = tb; ca = ta;
@@ -1114,6 +1123,32 @@ unsigned vf3_pvr2_frame_end(vf3_pvr2 *p)
 const uint16_t *vf3_pvr2_framebuffer(const vf3_pvr2 *p)
 {
     return p->fb;
+}
+
+void vf3_pvr2_scanout_size(const vf3_pvr2 *p, unsigned *width, unsigned *height)
+{
+    *width = VF3_PVR2_WIDTH;
+    *height = VF3_PVR2_HEIGHT;
+    const uint32_t control = reg32(p, REG_FB_R_CTRL);
+    if (!(control & 1u) || ((control >> 2) & 3u) != 1u) return;
+
+    const uint32_t size = reg32(p, REG_FB_R_SIZE);
+    const unsigned w = ((size & 0x3ffu) + 1u) * 2u;
+    unsigned h = ((size >> 10) & 0x3ffu) + 1u;
+    const unsigned modulus = (size >> 20) & 0x3ffu;
+    if (reg32(p, REG_SPG_CONTROL) & 0x10u) {
+        /* An interleaved pair starts the odd field one RGB565 row later.
+         * The renderer's combined surface contains both fields in order. */
+        if (modulus != w / 2u + 1u ||
+            reg32(p, REG_FB_R_SOF2) != reg32(p, REG_FB_R_SOF1) + w * 2u)
+            return;
+        h *= 2u;
+    } else if (!(control & 0x800000u) && h > 240u) {
+        h = 240u;
+    }
+    if (w > VF3_PVR2_WIDTH || h > VF3_PVR2_HEIGHT) return;
+    *width = w;
+    *height = h;
 }
 
 /* One pixel as the host wants it: 0xAARRGGBB, out of the framebuffer's 5-6-5. */

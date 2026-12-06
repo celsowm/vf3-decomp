@@ -4,7 +4,8 @@
 The instrument (tools/refemu/vf3dump.c) writes every 32-byte TA block the
 reference received, and at every TA_LIST_INIT a marker block whose first word
 is 0xDEADBE01 and whose second word is the marker index. Frame N is the run of
-blocks between markers N-1 and N. New captures include the SH-4 cycles in
+blocks between markers N-1 and N. Match its starting scene to the title log's
+TA index N-1. New captures include the SH-4 cycles in
 words 2 and 3, and the captured PCM sample cursor in words 4 and 5.
 
   python tools/ta_split.py ref_ta.bin 299 300 --out-dir frames/   # ta_fr299.bin ...
