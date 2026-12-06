@@ -52,6 +52,28 @@ O método encontrado em `object+52`, `0x0c0350de`, agora inicializa o registro d
 
 O enumerador `0x0c04379c` também tem agora port C em `src/fight/scene_object_enumerate.c`. Ele lê a contagem e chave do método `0x0c04360a`, varre registros de `0x2c` bytes e chama os parsers `0x0c04356e`/`0x0c043592`. O replay do checkpoint `intro_event_object_method_pair` passou com todos os 37 registradores e os 16 MiB de RAM iguais ao adapter gerado. A divergência inicial foi um argumento de chamada: o retail restaura `R4=R11` antes de cada parser, pois o parser avança R4 ao ler o registro. As mutações testam esse argumento e o stride. Os dois parsers filhos continuam traduzidos por adapter gerado; portanto o próximo trecho legível a portar começa neles.
 
+O método de cena `0x0c03513a`, selecionado pelo slot `object+56`, também está em C (`src/fight/scene_object_method_enumerate.c`). A captura de entrada do Flycast traz 36 snapshots completos; o 37º arquivo é truncado. `event-method-enumerate-native` executa cada snapshot pelo tick nativo duas vezes: com o método C e com a entrada raiz forçada ao adapter gerado. Ambos usam o mesmo mapa de hardware e os mesmos serviços filhos; os 36 casos passam com todos os 37 registradores, PC, contadores OOB e os 16 MiB de RAM iguais. O mirror preserva também o resultado de `MUL.L` em MACL, o stride de 80 bytes, o contador/flag dos objetos e o retorno pelo ramo ativo (R0 recebe o objeto no slot de branch delay). As mutações específicas ficam em `tests/scene_object_method_enumerate_mutations.json`. O método filho do slot `object+24` ainda é encaminhado ao adapter; este port não fecha o callback pai.
+
+Reprodução da captura e dos gates:
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc-series 0x0c0a7f5a:1:0:0 `
+    --reference-state-pc-series 0x0c03513a:1:0:0 `
+    --reference-title --timeout 120 --out extract/analysis/intro_scene_object_method_pair
+cmake --build build --target vf3introdispatch
+.\build\vf3introdispatch.exe `
+    extract/analysis/intro_scene_object_method_pair/reference_state.bin.0c03513c.000000 `
+    unused event-method-enumerate-native
+python tools/mutate.py --port src/fight/scene_object_method_enumerate.c `
+    --exe build/vf3introdispatch.exe `
+    --mutations tests/scene_object_method_enumerate_mutations.json `
+    --target vf3introdispatch --timeout 300 `
+    --test-arg extract/analysis/intro_scene_object_method_pair/reference_state.bin.0c03513c.000000 `
+    --test-arg unused --test-arg event-method-enumerate-native
+```
+
 Os parsers `0x0c043592` e `0x0c04356e` foram reescritos em `src/fight/scene_object_string_match.c`. O primeiro compara strings ASCII sem distinção de caixa; o segundo exige igualdade de bytes. Ambos preservam os registradores temporários, flags e ponteiros observáveis. A captura `intro_event_parser_child_pair` tem 116 checkpoints de entrada e 115 saídas completas; o último arquivo de saída está vazio porque a captura terminou durante aquela chamada. `event-parser-scan` compara as 115 saídas do parser `0x0c043592` contra o adapter gerado e o Flycast, incluindo registradores e RAM, e exercita as duas rotinas em dez casos sintéticos, cobrindo caixa, mismatch e strings vazias. A captura da intro não alcançou `0x0c04356e`; a prova dessa variante vem do adapter gerado e dos casos sintéticos, não de uma chamada observada no jogo.
 
 ```powershell

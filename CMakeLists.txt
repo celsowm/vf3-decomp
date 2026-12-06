@@ -343,6 +343,7 @@ add_library(vf3core STATIC
     src/fight/scene_event_dispatch.c
     src/fight/scene_object_dispatch.c
     src/fight/scene_object_current_set.c
+    src/fight/scene_object_method_enumerate.c
     src/fight/scene_object_enumerate.c
     src/fight/scene_object_string_match.c
     src/fight/scene_object_initialize.c
