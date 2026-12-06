@@ -16,6 +16,7 @@ int vf3_scene_object_dispatch_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_scene_object_method_dispatch_c(vf3_matrix_state *, const vf3_ram_map *, uint32_t);
 int vf3_scene_object_enumerate_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_scene_object_string_match_c(vf3_matrix_state *, const vf3_ram_map *, uint32_t);
+int vf3_scene_object_initialize_c(vf3_matrix_state *, const vf3_ram_map *);
 
 static vf3_matrix_state observed;
 static int reached;
@@ -257,6 +258,111 @@ static int parser_capture_scan(const char *first_entry_path)
     return passed ? 0 : 1;
 }
 
+static int method_init_replay(const char *entry_path, const char *exit_path,
+                              unsigned specimen, int verbose)
+{
+    uint32_t input_regs[37], expected_regs[37];
+    uint8_t *ram = NULL, *reference = NULL;
+    if (!vf3_native_load_snapshot(entry_path, 0, input_regs, &ram) ||
+        !vf3_native_load_snapshot(exit_path, 0, expected_regs, &reference)) {
+        free(ram); free(reference);
+        return 2;
+    }
+    uint8_t *generated_ram = malloc(VF3_NATIVE_RAM_LEN);
+    if (!generated_ram) { free(ram); free(reference); return 2; }
+    memcpy(generated_ram, ram, VF3_NATIVE_RAM_LEN);
+    vf3_ram_win window = {.data = ram, .base = VF3_NATIVE_RAM_BASE,
+                          .len = VF3_NATIVE_RAM_LEN};
+    vf3_ram_win generated_window = {.data = generated_ram,
+                                    .base = VF3_NATIVE_RAM_BASE,
+                                    .len = VF3_NATIVE_RAM_LEN};
+    vf3_ram_map map = {.wins = &window, .n = 1};
+    vf3_ram_map generated_map = {.wins = &generated_window, .n = 1};
+    vf3_matrix_state state = {0}, generated = {0};
+    memcpy(state.v, input_regs, sizeof input_regs);
+    state.budget = 4000000;
+    state.gbr = 0x0c16b880u;
+    state.gbr_known = 1;
+    generated = state;
+    const int generated_ok = vf3_next_adapter(0x0c0350deu, &generated,
+                                               &generated_map);
+    const int readable_ok = vf3_scene_object_initialize_c(&state, &map);
+    int failed = !generated_ok || !readable_ok || map.oob != generated_map.oob ||
+                 state.pc != generated.pc || state.failed_pc != generated.failed_pc ||
+                 state.lost_pc != generated.lost_pc;
+    for (unsigned i = 0; i < 37; ++i) {
+        if (state.v[i] != generated.v[i] || state.v[i] != expected_regs[i]) {
+            fprintf(stderr, "sample %u r%u readable=%08x generated=%08x oracle=%08x\n",
+                    specimen, i, state.v[i], generated.v[i], expected_regs[i]);
+            failed = 1;
+        }
+    }
+    if (memcmp(ram, generated_ram, VF3_NATIVE_RAM_LEN)) {
+        fprintf(stderr, "sample %u readable/generated RAM mismatch\n", specimen);
+        (void)compare_ram_range(ram, generated_ram, VF3_NATIVE_RAM_BASE,
+                                VF3_NATIVE_RAM_LEN);
+        failed = 1;
+    }
+    /* The method's stores are all within the object at R4, offsets 0..77.
+     * The Flycast observer can sample a separate frame-side write at
+     * 0x0c00e000 between this method's RTS and the next captured PC; the
+     * generated execution has no such write either. Compare the object's
+     * complete write span to the oracle and keep the full-RAM C/generated
+     * comparison above strict. */
+    if (compare_ram_range(ram, reference, input_regs[4], 78)) {
+        fprintf(stderr, "sample %u object write span differs from Flycast\n", specimen);
+        failed = 1;
+    }
+    if (verbose) {
+        fprintf(stderr, "sample=%u object=%08x active=%04x result=%08x pc=%08x\n",
+                specimen, input_regs[4],
+                (unsigned)vf3_matrix_read(&map, input_regs[4] + 72u, 2),
+                state.v[0], state.pc);
+        printf("intro scene-object initializer C/generated/oracle replay: %s\n",
+               failed ? "FAIL" : "PASS");
+    }
+    free(ram); free(reference); free(generated_ram);
+    return failed ? 1 : 0;
+}
+
+static int method_init_capture_scan(const char *first_entry_path)
+{
+    const char *slash = strrchr(first_entry_path, '\\');
+    const char *forward = strrchr(first_entry_path, '/');
+    if (!slash || (forward && forward > slash)) slash = forward;
+    if (!slash) return 2;
+    const size_t dir_len = (size_t)(slash - first_entry_path) + 1;
+    char entry_path[1024], exit_path[1024];
+    unsigned passed = 0;
+    for (unsigned specimen = 0;; ++specimen) {
+        if (snprintf(entry_path, sizeof entry_path,
+                     "%.*sreference_state.bin.0c0350e0.%06u",
+                     (int)dir_len, first_entry_path, specimen) >= (int)sizeof entry_path ||
+            snprintf(exit_path, sizeof exit_path,
+                     "%.*sreference_state.bin.0c03519a.%06u",
+                     (int)dir_len, first_entry_path, specimen) >= (int)sizeof exit_path)
+            return 2;
+        FILE *entry_file = fopen(entry_path, "rb");
+        FILE *exit_file = fopen(exit_path, "rb");
+        if (!entry_file || !exit_file) {
+            if (entry_file) fclose(entry_file);
+            if (exit_file) fclose(exit_file);
+            break;
+        }
+        fclose(entry_file);
+        fclose(exit_file);
+        const int result = method_init_replay(entry_path, exit_path, specimen, 0);
+        if (result) {
+            fprintf(stderr, "scene-object initializer mismatch at sample %u\n", specimen);
+            return result;
+        }
+        ++passed;
+    }
+    printf("intro scene-object initializer C/generated/oracle replay: %u specimens PASS\n",
+           passed);
+    return passed ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 4 || (strcmp(argv[3], "dispatch") && strcmp(argv[3], "logo") &&
@@ -268,12 +374,16 @@ int main(int argc, char **argv)
                       strcmp(argv[3], "event-parser-child") &&
                       strcmp(argv[3], "event-parser-scan") &&
                       strcmp(argv[3], "event-object-enumerate") &&
-                      strcmp(argv[3], "event-method52-dispatch"))) {
-        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child|event-parser-scan|event-object-enumerate|event-method52-dispatch>\n", argv[0]);
+                      strcmp(argv[3], "event-method52-dispatch") &&
+                      strcmp(argv[3], "event-method-init") &&
+                      strcmp(argv[3], "event-method-init-scan"))) {
+        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child|event-parser-scan|event-object-enumerate|event-method52-dispatch|event-method-init|event-method-init-scan>\n", argv[0]);
         return 2;
     }
     if (!strcmp(argv[3], "event-parser-scan"))
         return parser_capture_scan(argv[1]);
+    if (!strcmp(argv[3], "event-method-init-scan"))
+        return method_init_capture_scan(argv[1]);
     if (!strcmp(argv[3], "event-target-native")) {
         uint32_t input_regs[37], expected_regs[37], ignored_regs[37];
         uint8_t *ram = NULL, *reference = NULL, *reference_entry = NULL;
@@ -363,6 +473,43 @@ int main(int argc, char **argv)
         free(ram);
         free(reference);
         printf("intro scene-object slot-52 C/generated replay: %s\n",
+               failed ? "FAIL" : "PASS");
+        return failed;
+    }
+    if (!strcmp(argv[3], "event-method-init")) {
+        vf3_matrix_state generated = state;
+        uint8_t *generated_ram = malloc(VF3_NATIVE_RAM_LEN);
+        if (!generated_ram) return 2;
+        memcpy(generated_ram, ram, VF3_NATIVE_RAM_LEN);
+        vf3_ram_win generated_window = {.data = generated_ram,
+                                        .base = VF3_NATIVE_RAM_BASE,
+                                        .len = VF3_NATIVE_RAM_LEN};
+        vf3_ram_map generated_map = {.wins = &generated_window, .n = 1};
+        const int generated_ok = vf3_next_adapter(0x0c0350deu, &generated,
+                                                   &generated_map);
+        const int readable_ok = vf3_scene_object_initialize_c(&state, &map);
+        int failed = !generated_ok || !readable_ok || map.oob != generated_map.oob ||
+                     state.pc != generated.pc || state.failed_pc != generated.failed_pc ||
+                     state.lost_pc != generated.lost_pc;
+        for (unsigned i = 0; i < 37; ++i) {
+            if (state.v[i] != generated.v[i]) {
+                fprintf(stderr, "register %u: readable %08x generated %08x\n",
+                        i, state.v[i], generated.v[i]);
+                failed = 1;
+            }
+        }
+        if (memcmp(ram, generated_ram, VF3_NATIVE_RAM_LEN)) {
+            (void)compare_ram_range(ram, generated_ram, VF3_NATIVE_RAM_BASE,
+                                    VF3_NATIVE_RAM_LEN);
+            failed = 1;
+        }
+        fprintf(stderr, "object=%08x active=%04x result=%08x pc=%08x\n",
+                input[4], (unsigned)vf3_matrix_read(&map, input[4] + 72u, 2),
+                state.v[0], state.pc);
+        free(generated_ram);
+        free(ram);
+        free(reference);
+        printf("intro scene-object initializer C/generated replay: %s\n",
                failed ? "FAIL" : "PASS");
         return failed;
     }
