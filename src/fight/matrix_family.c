@@ -368,6 +368,7 @@ int vf3_intro_actor_activate_c(vf3_matrix_state *,const vf3_ram_map *);
 int vf3_intro_demo_loop_c(vf3_matrix_state *,const vf3_ram_map *);
 int vf3_scene_event_dispatch_c(vf3_matrix_state *,const vf3_ram_map *);
 int vf3_scene_object_dispatch_c(vf3_matrix_state *,const vf3_ram_map *);
+int vf3_scene_object_method_dispatch_c(vf3_matrix_state *,const vf3_ram_map *,uint32_t);
 int vf3_scene_object_enumerate_c(vf3_matrix_state *,const vf3_ram_map *);
 int vf3_scene_object_string_match_c(vf3_matrix_state *,const vf3_ram_map *,uint32_t);
 int vf3_round_retire_c(vf3_matrix_state *,const vf3_ram_map *);
@@ -1591,6 +1592,7 @@ static int vf3_matrix_family_core(uint32_t entry,vf3_matrix_state*s,const vf3_ra
     if(entry==0x0c097040u) return vf3_intro_demo_loop_c(s,ram);
     if(entry==0x0c0c61a8u) return vf3_scene_event_dispatch_c(s,ram);
     if(entry==0x0c035c60u) return vf3_scene_object_dispatch_c(s,ram);
+    if(entry==0x0c035bf2u) return vf3_scene_object_method_dispatch_c(s,ram,52);
     if(entry==0x0c04379cu) return vf3_scene_object_enumerate_c(s,ram);
     if(entry==0x0c043592u || entry==0x0c04356eu) return vf3_scene_object_string_match_c(s,ram,entry);
     if(entry==0x0c09705eu) return vf3_round_retire_c(s,ram);
