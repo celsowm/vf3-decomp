@@ -14,17 +14,17 @@
  *     [r12'+10] = float(s16 @ src+0x0E) * scale    (x, -> FR2)
  *     [r12'+18] = FR15, [r12'+1C] = 0
  *
- * with r12' = r12 + 0x20 on return; r0 = 0, r8 is unchanged.  Tail transfer
- * to pr (untouched).
+ * The previous store-queue slot is flushed before writing the new one.
+ * On return r12' = r12 + 0x20, r0 = 0, r8 is unchanged and pr is untouched.
  *
  * The float pipeline uses the same round-toward-zero + FTZ wrappers (fmul)
  * the other FP native ports use, so the stored floats match the guest bit
  * for bit.  See docs/re/native_push_offset.md. */
 #include "push_offset.h"
+#include "aim_math.h"
 
 #include <fenv.h>
 #include <stdint.h>
-#include <string.h>
 
 #define R(n) (a->r[(n)])
 #define F(n) (a->fr[(n)])
@@ -60,13 +60,11 @@ static uint8_t *gb(vf3_native_aim *a, uint32_t addr)
 { return (uint8_t *)a->ram + (addr - a->ram_base); }
 static uint16_t rd16(vf3_native_aim *a, uint32_t addr)
 { return (uint16_t)((gb(a, addr)[0]) | ((uint16_t)gb(a, addr)[1] << 8)); }
-static void wr32(vf3_native_aim *a, uint32_t addr, uint32_t u)
-{ memcpy(gb(a, addr), &u, 4); }
-static void wr32f(vf3_native_aim *a, uint32_t addr, float f)
-{ uint32_t u = vf3_aim_ubits(f); memcpy(gb(a, addr), &u, 4); }
-
 void vf3_native_push_offset(vf3_native_aim *a)
 {
+    const uint32_t previous = R(12);
+    if ((previous & 0xFC000000u) == 0xE0000000u)
+        vf3_aim_pref(a, previous);
     const uint32_t src = R(8), cursor = R(12) + 0x30u;
     const float scale = F(3);
     const int32_t first = (int16_t)rd16(a, src + 0x0Eu);
@@ -78,14 +76,14 @@ void vf3_native_push_offset(vf3_native_aim *a)
     F(2) = x;
 
     const uint32_t top = cursor - 16u;
-    wr32(a, cursor - 4u, vf3_aim_ubits(F(14)));
-    wr32(a, cursor - 8u, vf3_aim_ubits(F(13)));
-    wr32(a, cursor - 12u, vf3_aim_ubits(F(12)));
-    wr32(a, top, R(6));
-    wr32f(a, top + 20u, y);
-    wr32f(a, top + 16u, x);
-    wr32(a, top + 24u, vf3_aim_ubits(F(15)));
-    wr32(a, top + 28u, 0);
+    vf3_aim_store32(a, cursor - 4u, vf3_aim_ubits(F(14)));
+    vf3_aim_store32(a, cursor - 8u, vf3_aim_ubits(F(13)));
+    vf3_aim_store32(a, cursor - 12u, vf3_aim_ubits(F(12)));
+    vf3_aim_store32(a, top, R(6));
+    vf3_aim_store32(a, top + 20u, vf3_aim_ubits(y));
+    vf3_aim_store32(a, top + 16u, vf3_aim_ubits(x));
+    vf3_aim_store32(a, top + 24u, vf3_aim_ubits(F(15)));
+    vf3_aim_store32(a, top + 28u, 0);
     R(0) = 0;
     R(12) = top;
 

@@ -2,8 +2,9 @@
 
 `src/native/push_offset.c` (`vf3_native_push_offset`) is the plain-C port of
 the readable `src/fight/geom_readable.c` (`vf3_push_offset_entry`), proved by
-`tests/push_offset_native_replay.c` (4 differential cases) and the mutation
-gate `tests/push_offset_native_mutations.json` (10/10 caught).
+`tests/push_offset_native_replay.c` (four RAM cases and one store-queue
+case) and the mutation gate `tests/push_offset_native_mutations.json`
+(11 of 11 caught).
 
 ## The function
 
@@ -21,6 +22,12 @@ to push, FR3 = scale.  It writes
 
 with `r12' = r12 + 0x20` on return; `r0 = 0`, `r8` unchanged.  It is a
 **tail transfer** to pr, so `pr` is untouched.
+
+The entry instruction `pref @r12` flushes the previous vertex for a
+store-queue cursor. The new vertex then goes into the other queue.
+The differential fixture checks the contents and order of both bursts.
+The first attract strip also provides a retail replay with 34 exact
+TA blocks. See [the SDL opening notes](boot_sdl_intro.md).
 
 ## What the port has to keep
 

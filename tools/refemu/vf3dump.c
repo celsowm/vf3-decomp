@@ -198,11 +198,16 @@ void vf3DumpTaBlock(const void *block32) {
     fwrite(block32, 32, 1, taFile);
     ++taBlocks;
     static const bool traceSprites = getenv("VF3_TA_SPRITE_TRACE") != nullptr;
-    if (traceSprites) {
+    static const char *traceWord = getenv("VF3_TA_TRACE_WORD");
+    static const u32 watchedWord = traceWord ? (u32)strtoul(traceWord, nullptr, 0) : 0;
+    if (traceSprites || traceWord) {
         u32 header;
         memcpy(&header, block32, sizeof header);
-        if ((header >> 29) == 5)
+        if (traceSprites && (header >> 29) == 5)
             fprintf(stderr, "[vf3sprite] TA %u PC %08x PR %08x header %08x\n",
+                    taFrameCount ? taFrameCount - 1 : 0, Sh4cntx.pc, Sh4cntx.pr, header);
+        if (traceWord && header == watchedWord)
+            fprintf(stderr, "[vf3taword] TA %u PC %08x PR %08x word %08x\n",
                     taFrameCount ? taFrameCount - 1 : 0, Sh4cntx.pc, Sh4cntx.pr, header);
     }
 }

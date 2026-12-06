@@ -39,8 +39,8 @@
   "name": "po_fr14_store_off",
   "subs": [
    [
-    "    wr32(a, cursor - 4u, vf3_aim_ubits(F(14)));",
-    "    wr32(a, cursor - 8u, vf3_aim_ubits(F(14)));"
+    "    vf3_aim_store32(a, cursor - 4u, vf3_aim_ubits(F(14)));",
+    "    vf3_aim_store32(a, cursor - 8u, vf3_aim_ubits(F(14)));"
    ]
   ]
  },
@@ -48,8 +48,8 @@
   "name": "po_x_store_off",
   "subs": [
    [
-    "    wr32f(a, top + 16u, x);",
-    "    wr32f(a, top + 20u, x);"
+    "    vf3_aim_store32(a, top + 16u, vf3_aim_ubits(x));",
+    "    vf3_aim_store32(a, top + 20u, vf3_aim_ubits(x));"
    ]
   ]
  },
@@ -84,8 +84,17 @@
   "name": "po_top28_not_zero",
   "subs": [
    [
-    "    wr32(a, top + 28u, 0);",
-    "    wr32(a, top + 28u, 1);"
+    "    vf3_aim_store32(a, top + 28u, 0);",
+    "    vf3_aim_store32(a, top + 28u, 1);"
+   ]
+  ]
+ },
+ {
+  "name": "po_pref_skipped",
+  "subs": [
+   [
+    "        vf3_aim_pref(a, previous);",
+    "        (void)a;"
    ]
   ]
  }

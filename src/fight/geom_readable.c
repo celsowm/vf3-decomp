@@ -5,6 +5,7 @@
  */
 #include "fight/readable.h"
 #include "fight/readable_fp.h"
+#include "fight/family_hooks.h"
 
 /* ---- 0x8C068F92: screen-space triangle winding ------------------------
  * Points are passed in FR4/FR5, FR6/FR7 and FR8/FR9 as (x,y) pairs p0,p1,p2.
@@ -201,10 +202,14 @@ int vf3_cos_u16_entry(vf3_matrix_state *s, const vf3_ram_map *ram)
  *     [r12+30] = FR14, [r12+2C] = FR13, [r12+28] = FR12, [r12+24] = r6   (old r12 + 30 - 4k)
  *     [r12'+14] = float(s16 @ src+10) * scale     [r12'+10] = float(s16 @ src+0E) * scale
  *     [r12'+18] = FR15, [r12'+1C] = 0
- * with r12' = r12 + 0x20 on return; r0 = 0, r8 is unchanged. */
+ * The first instruction flushes the previous slot when r12 addresses the
+ * store queue. On return r12' = r12 + 0x20, r0 = 0 and r8 is unchanged. */
 int vf3_push_offset_entry(vf3_matrix_state *s, const vf3_ram_map *ram)
 {
-    const uint32_t src = s->v[8], cursor = s->v[12] + 0x30u;
+    const uint32_t previous = s->v[12];
+    if ((previous & 0xFC000000u) == 0xE0000000u)
+        vf3_matrix_pref(ram, previous);
+    const uint32_t src = s->v[8], cursor = previous + 0x30u;
     const float scale = vf3_fr_get(s, 3);
     const int32_t first = (int16_t)vf3_mem_u16(ram, src + 0x0Eu);
     const int32_t second = (int16_t)vf3_mem_u16(ram, src + 0x10u);
