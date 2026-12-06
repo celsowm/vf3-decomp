@@ -753,8 +753,10 @@ same `PR=0x0c0c621c`; the absolute cycles are 1,955,801,792 and 2,017,898,176
 registers, ARAM, channels and ARM7 state into a native-tick seed. A SH-4-only
 replay still uses the native model's mailbox fallback, so its matching return
 registers are not a valid hardware comparison. With the AICA clocked, the
-native helper times out with `r0=0xffffff00`; at the measured interval its ARM7
-is at PC `0x09a0`, while Flycast's captured ARM7 is at `0x11e4`. The bounded
+native helper times out with `r0=0xffffff00`; after correcting the ARM seed's
+fetch PC and NZCV source, its ARM7 is at PC `0x0990`, while Flycast's captured
+ARM7 is at `0x11e4`. The paired replay still differs in six SH-4 register
+words and 226 main-RAM bytes. The bounded
 reference ARM trace contains 113,494 bus records and 629 queue accesses. The
 reference ARM reads the command pointer `0x18a0` from ARAM `0x454` twice at
 PCs `0x668` and `0x674`, then clears that slot at `0x688`. The native ARM7
@@ -764,12 +766,9 @@ service path and the helper's RAM writes match the retail state.
 
 The native replay does publish `0x18a0` at ARAM `0x454`; a post-run read of
 the shared AICA RAM confirms the pointer is present, but the ARM leaves it
-there and stays at `0x09a0`. The entry serializer also records `irqEnable=1`
-and `fiqEnable=1` separately from CPSR. Reconstructing those enables into the
-native CPSR did not change the outcome: the ARM PC, instruction count, and
-226-byte main-RAM mismatch were unchanged. This rules out a missing SH-4 queue
-write and the initial sound-RAM seed; the remaining gap is in the ARM event or
-interrupt path. No readable selector route is promoted from this replay.
+there and stays at `0x0990`. This rules out a missing SH-4 queue write and the
+initial sound-RAM seed; the remaining gap is in the ARM event or interrupt
+path. No readable selector route is promoted from this replay.
 
 The ARM bus trace narrows the callback transition further. In the reference,
 the first observed callback saves `0x05f8` at ARAM `0xa0fc` from PC `0x05ec`,
@@ -797,4 +796,9 @@ python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.e
 python tools/oracle/arm_trace.py `
     extract/analysis/intro_audio_helper_arm_window/reference_arm.bin `
     --out extract/analysis/intro_audio_helper_arm_window/report.json
+cmake --build build --target vf3introaicadispatch
+.\build\vf3introaicadispatch.exe `
+    extract/analysis/intro_audio_helper_pair/aica_seed.bin `
+    extract/analysis/intro_audio_helper_pair/reference_state.bin.0c0406b4 `
+    extract/analysis/intro_audio_helper_pair/reference_state.bin.0c0c621e
 ```
