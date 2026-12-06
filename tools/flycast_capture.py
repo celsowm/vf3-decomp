@@ -117,6 +117,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="log the retail title state at each captured TA list initialization")
     parser.add_argument("--reference-ta-sprites", action="store_true",
                         help="log the SH-4 PC and PR for sprite headers submitted to the TA")
+    parser.add_argument("--reference-ta-word", type=lambda value: int(value, 0), metavar="WORD",
+                        help="log the SH-4 PC and PR when a TA block starts with this word")
     parser.add_argument("--reference-state-pc", type=lambda value: int(value, 0),
                         action="append", default=[], metavar="PC",
                         help="dump Flycast registers and RAM on the first execution of PC; repeatable")
@@ -181,6 +183,9 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("--reference-title requires --reference-frame")
         if args.reference_ta_sprites and args.reference_frame is None:
             raise ValueError("--reference-ta-sprites requires --reference-frame")
+        if args.reference_ta_word is not None and (args.reference_frame is None or
+                not 0 <= args.reference_ta_word <= 0xFFFFFFFF):
+            raise ValueError("--reference-ta-word requires --reference-frame and a 32-bit word")
         if args.reference_state_pc and (args.reference_frame is None or
                 len(args.reference_state_pc) > 8 or
                 any(pc & 1 or not 0 <= pc <= 0xFFFFFFFF for pc in args.reference_state_pc)):
@@ -275,6 +280,8 @@ def main(argv: list[str] | None = None) -> int:
         env["VF3_TITLE_TRACE"] = "1"
     if args.reference_ta_sprites:
         env["VF3_TA_SPRITE_TRACE"] = "1"
+    if args.reference_ta_word is not None:
+        env["VF3_TA_TRACE_WORD"] = hex(args.reference_ta_word)
     if args.reference_state_pc:
         env["VF3_DUMP_STATE"] = str(out / "reference_state.bin")
         # The interpreter's hook receives the PC after fetching the opcode.
@@ -299,7 +306,7 @@ def main(argv: list[str] | None = None) -> int:
     command = [str(isolated_exe)]
     if args.hle_bios:
         command.extend(("-config", "config:UseReios=yes"))
-    if args.reference_state_pc or args.reference_write_range:
+    if args.reference_state_pc or args.reference_write_range or args.reference_ta_word is not None:
         command.extend(("-config", "config:Dynarec.Enabled=no"))
     rgb_path = out / "reference_rgb.bin"
     if args.reference_rgb:

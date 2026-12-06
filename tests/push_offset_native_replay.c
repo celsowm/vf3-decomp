@@ -16,6 +16,7 @@
 #include "fight/readable.h"
 #include "fight/family_hooks.h"
 #include "fight/readable_fp.h"
+#include "aim_math.h"
 #include "push_offset.h"
 
 #include <math.h>
@@ -211,6 +212,75 @@ static int compare_one(const struct scenario *sc)
     return bad ? 1 : 0;
 }
 
+static uint32_t bursts[2][8];
+static unsigned burst_count;
+
+static void capture_burst(const uint32_t *words, unsigned count)
+{
+    if (burst_count < 2 && count == 8)
+        memcpy(bursts[burst_count++], words, sizeof bursts[0]);
+}
+
+static void native_burst(void *ctx, const uint32_t *words, unsigned count)
+{
+    (void)ctx;
+    capture_burst(words, count);
+}
+
+static int check_store_queue(void)
+{
+    static const uint32_t previous[8] = {0xe0000160, 1, 2, 3, 4, 5, 6, 7};
+    static const uint32_t next[8] = {0xe0000160, 0x3f800000, 0x40000000, 0x40400000,
+                                   0x40200000, 0x40600000, 0x40800000, 0};
+    const struct scenario sc = {
+        .r12 = 0xe0000160, .first = 5, .second = 7, .r6 = previous[0],
+        .fr12 = 1, .fr13 = 2, .fr14 = 3, .fr15 = 4, .scale = 0.5f,
+    };
+    seed_all(&sc);
+
+    vf3_matrix_state guest;
+    vf3_ram_map map;
+    vf3_ram_win window;
+    setup_guest(&guest, &map, &window, 0x0c0569b8, 0x60000000, &sc);
+    vf3_sq_model = 1;
+    vf3_ta_flush_hook = capture_burst;
+    vf3_matrix_write(&map, 0xff000038, 0x10, 4);
+    vf3_matrix_write(&map, 0xff00003c, 0x10, 4);
+    for (unsigned i = 0; i < 8; ++i)
+        vf3_matrix_write(&map, sc.r12 + 4 * i, previous[i], 4);
+    const int guest_ok = vf3_push_offset_entry(&guest, &map);
+    vf3_matrix_pref(&map, guest.v[12]);
+    const int guest_match = guest_ok && burst_count == 2 &&
+                            !memcmp(bursts[0], previous, sizeof previous) &&
+                            !memcmp(bursts[1], next, sizeof next);
+    vf3_ta_flush_hook = NULL;
+    vf3_sq_model = 0;
+
+    burst_count = 0;
+    vf3_native_aim native = {
+        .ram = (float *)ram, .ram_base = RAM_BASE, .ram_bytes = RAM_SIZE,
+        .fpscr = 0x00040001, .sq_model = 1, .sq_qacr = {0x10, 0x10},
+        .ta_flush = native_burst,
+    };
+    native.r[6] = sc.r6;
+    native.r[8] = SRC_ADDR;
+    native.r[12] = sc.r12;
+    native.fr[3] = sc.scale;
+    native.fr[12] = sc.fr12;
+    native.fr[13] = sc.fr13;
+    native.fr[14] = sc.fr14;
+    native.fr[15] = sc.fr15;
+    for (unsigned i = 0; i < 8; ++i)
+        vf3_aim_store32(&native, sc.r12 + 4 * i, previous[i]);
+    vf3_native_push_offset(&native);
+    vf3_aim_pref(&native, native.r[12]);
+    const int native_match = burst_count == 2 && !memcmp(bursts[0], previous, sizeof previous) &&
+                             !memcmp(bursts[1], next, sizeof next);
+    printf("store queue: readable %s, native %s\n", guest_match ? "match" : "DIFFERS",
+           native_match ? "match" : "DIFFERS");
+    return !guest_match || !native_match;
+}
+
 int main(void)
 {
     ram = (uint8_t *)calloc(RAM_SIZE, 1);
@@ -240,6 +310,7 @@ int main(void)
     int bad = 0;
     for (unsigned i = 0; i < sizeof scenarios / sizeof scenarios[0]; ++i)
         bad |= compare_one(&scenarios[i]);
+    bad |= check_store_queue();
 
     free(ram);
     printf("push_offset_native_replay: %s\n", bad ? "FAIL" : "PASS");

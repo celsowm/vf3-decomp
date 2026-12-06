@@ -63,6 +63,10 @@ the context used by the retail dispatcher at `0x0c0968d0`.
 reaches `vf3DumpTaBlock`. The first opening logo uses the DMA path seen
 at PC `0x0c06315a`, with PR `0x0c059ab2`.
 
+`--reference-ta-word WORD` selects the interpreter and logs the TA marker,
+PC and PR when a 32-byte TA block starts with that word. It can locate the
+producer of a vertex or control block that differs in an SDL capture.
+
 Install the ARM bus observer with `tools/oracle/install_arm_trace.py`.
 `--reference-arm-window START END` limits its memory capture to the
 half-open SH-4 cycle window. The observer closes the trace at the end of
