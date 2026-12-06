@@ -370,6 +370,7 @@ int vf3_scene_event_dispatch_c(vf3_matrix_state *,const vf3_ram_map *);
 int vf3_scene_object_dispatch_c(vf3_matrix_state *,const vf3_ram_map *);
 int vf3_scene_object_current_set_c(vf3_matrix_state *,const vf3_ram_map *);
 int vf3_scene_object_method_enumerate_c(vf3_matrix_state *,const vf3_ram_map *);
+int vf3_scene_object_flag_value_c(vf3_matrix_state *,const vf3_ram_map *);
 int vf3_scene_object_method_dispatch_c(vf3_matrix_state *,const vf3_ram_map *,uint32_t);
 int vf3_scene_object_enumerate_c(vf3_matrix_state *,const vf3_ram_map *);
 int vf3_scene_object_string_match_c(vf3_matrix_state *,const vf3_ram_map *,uint32_t);
@@ -1597,6 +1598,7 @@ static int vf3_matrix_family_core(uint32_t entry,vf3_matrix_state*s,const vf3_ra
     if(entry==0x0c035c60u) return vf3_scene_object_dispatch_c(s,ram);
     if(entry==0x0c034848u) return vf3_scene_object_current_set_c(s,ram);
     if(entry==0x0c03513au) return vf3_scene_object_method_enumerate_c(s,ram);
+    if(entry==0x0c0355cau) return vf3_scene_object_flag_value_c(s,ram);
     if(entry==0x0c035bf2u) return vf3_scene_object_method_dispatch_c(s,ram,52);
     if(entry==0x0c035b32u) return vf3_scene_object_method_dispatch_c(s,ram,24);
     if(entry==0x0c04379cu) return vf3_scene_object_enumerate_c(s,ram);
@@ -2340,4 +2342,8 @@ int vf3_matrix_family(uint32_t entry,vf3_matrix_state*s,const vf3_ram_map*ram) {
         entry=next;
     }
     return ok;
+}
+int vf3_matrix_family_readable(uint32_t entry,vf3_matrix_state*s,const vf3_ram_map*ram) {
+    if(!vf3_fpu_supported(FPSCR)) return 0;
+    return vf3_matrix_family_core(entry,s,ram);
 }

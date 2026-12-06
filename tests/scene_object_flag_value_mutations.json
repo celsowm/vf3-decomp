@@ -1,0 +1,20 @@
+[
+  {
+    "name": "copy_the_value_from_object_offset_12",
+    "subs": [
+      [
+        "object + 12u, 4",
+        "object + 16u, 4"
+      ]
+    ]
+  },
+  {
+    "name": "return_the_retail_success_value",
+    "subs": [
+      [
+        "s->v[0] = 1;",
+        "s->v[0] = 2;"
+      ]
+    ]
+  }
+]
