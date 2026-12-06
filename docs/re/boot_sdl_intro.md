@@ -773,14 +773,22 @@ consume is 8,064 SH-4 cycles after the captured helper entry. These timestamps
 use different clocks and do not yet establish why the native event sequence
 arrives later.
 
-The AICA snapshot at the helper entry also has a zero cursor, but the ARM
-trace contains no earlier store to `0x44` before the first observed read of
-`0x38`. The native helper emits no SH-4 write to `0x44`; it only writes the
-queue slot at `0x454`. Therefore the cursor's origin and the ARM scheduling
-gap remain unresolved. Do not seed or force `0x44` to `0x38`: recover the
-retail event that establishes it first. The selector remains on its adapter
-route until the ARM event sequence and the helper's RAM writes match the
-retail state.
+The wider ARM trace starts at cycle `1,955,700,000` and contains 80 bus events.
+It reads cursor `0x38` at cycle `1,955,714,432` (87,360 cycles before the
+helper entry) and again at `1,955,759,680`; slot `0x438` is still empty on
+both reads. At cycle `1,955,809,856` (8,064 cycles after helper entry), the
+slot contains `0x011100a0` and the ARM clears it and advances the cursor.
+There is no ARM store of `0x38` in this captured interval. However, the AICA
+serialization taken at the helper entry reports `0x44=0`. Those two captures
+are not cycle-coherent at this word, so the zero-seeded replay cannot explain
+the preceding ARM reads. Preserve both observations and resolve the capture
+boundary before drawing a timing conclusion.
+
+The native helper emits no SH-4 write to `0x44`; it only writes the queue slot
+at `0x454`. Therefore the cursor's origin and the ARM scheduling gap remain
+unresolved. Do not seed or force `0x44` to `0x38`: recover the retail event
+that establishes it first. The selector remains on its adapter route until
+the ARM event sequence and the helper's RAM writes match the retail state.
 
 ```powershell
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
@@ -793,11 +801,11 @@ python tools/aica_state_seed.py `
     --out extract/analysis/intro_audio_helper_pair/aica_seed.bin
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
     --hle-bios --reference-frame 150 --reference-title --reference-arm `
-    --reference-arm-window 1955801792 2017898176 --timeout 60 `
-    --out extract/analysis/intro_audio_helper_arm_window
+    --reference-arm-window 1955700000 1955812000 --timeout 60 `
+    --out extract/analysis/intro_audio_helper_arm_leadin
 python tools/oracle/arm_trace.py `
-    extract/analysis/intro_audio_helper_arm_window/reference_arm.bin `
-    --out extract/analysis/intro_audio_helper_arm_window/report.json
+    extract/analysis/intro_audio_helper_arm_leadin/reference_arm.bin `
+    --out extract/analysis/intro_audio_helper_arm_leadin/report.json
 cmake --build build --target vf3introaicadispatch
 .\build\vf3introaicadispatch.exe `
     extract/analysis/intro_audio_helper_pair/aica_seed.bin `
