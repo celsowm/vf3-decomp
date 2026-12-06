@@ -1,6 +1,6 @@
 /* tests/pvr2_render.c - rasterise a captured TA command stream.
  *
- * usage: vf3pvr <ta.bin> <pvr2_state.bin> <out.ppm>
+ * usage: vf3pvr <ta.bin> <pvr2_state.bin> <out.ppm> [--scanout]
  *
  * The TA file holds the 32-byte blocks the hardware received (little-endian
  * words); the state file holds the PVR2's register file and its VRAM, as the
@@ -55,8 +55,8 @@ static int write_ppm(const char *path, const vf3_pvr2 *pvr, unsigned w, unsigned
 
 int main(int argc, char **argv)
 {
-    if (argc < 4) {
-        fprintf(stderr, "usage: %s <ta.bin> <pvr2_state.bin> <out.ppm>\n", argv[0]);
+    if (argc < 4 || argc > 5 || (argc == 5 && strcmp(argv[4], "--scanout"))) {
+        fprintf(stderr, "usage: %s <ta.bin> <pvr2_state.bin> <out.ppm> [--scanout]\n", argv[0]);
         return 2;
     }
     unsigned n = 0;
@@ -91,7 +91,9 @@ int main(int argc, char **argv)
     const unsigned pixels = vf3_pvr2_rasterise(&pvr, &list);
     printf("triangles %u, pixels %u, textured %u\n",
            pvr.stats.triangles, pixels, pvr.stats.textured);
-    if (write_ppm(argv[3], &pvr, VF3_PVR2_WIDTH, VF3_PVR2_HEIGHT) != 0) {
+    unsigned width = VF3_PVR2_WIDTH, height = VF3_PVR2_HEIGHT;
+    if (argc == 5) vf3_pvr2_scanout_size(&pvr, &width, &height);
+    if (write_ppm(argv[3], &pvr, width, height) != 0) {
         vf3_ta_free(&list);
         free(words);
         vf3_pvr2_free(&pvr);

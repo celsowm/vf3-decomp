@@ -441,10 +441,13 @@ static void present_field(void)
     if (!g_frame_texture || g_quit)
         return;
     static uint32_t scanout[VF3_PVR2_PIXELS];
+    unsigned w, h;
+    vf3_pvr2_scanout_size(g_pvr2, &w, &h);
+    const SDL_FRect source = {0.0f, 0.0f, (float)w, (float)h};
     vf3_pvr2_frame_argb(g_pvr2, scanout);
     if (!SDL_UpdateTexture(g_frame_texture, NULL, scanout,
                            VF3_PVR2_WIDTH * (int)sizeof *scanout) ||
-        !SDL_RenderTexture(g_renderer, g_frame_texture, NULL, NULL) ||
+        !SDL_RenderTexture(g_renderer, g_frame_texture, &source, NULL) ||
         !SDL_RenderPresent(g_renderer)) {
         fprintf(stderr, "vf3sdl: cannot present frame %u: %s\n", g_vblanks, SDL_GetError());
         g_present_failed = true;
@@ -1077,7 +1080,9 @@ int main(int argc, char **argv)
         }
     }
     if (dump) {
-        if (write_ppm(dump, &pvr2, VF3_PVR2_WIDTH, VF3_PVR2_HEIGHT)) status = 1;
+        unsigned w, h;
+        vf3_pvr2_scanout_size(&pvr2, &w, &h);
+        if (write_ppm(dump, &pvr2, w, h)) status = 1;
         else fprintf(stderr, "vf3sdl: wrote %s\n", dump);
     }
     if (g_wav) {

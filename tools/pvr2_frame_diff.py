@@ -73,8 +73,12 @@ def main() -> int:
     ap.add_argument('--overlap', action='store_true',
                     help='compare the shared top-left region when frame dimensions differ')
     ap.add_argument('--out', type=Path, help='write a difference image (PPM)')
+    ap.add_argument('--period', type=int, metavar='N',
+                    help='count differing pixels at each position of a repeating N×N grid')
     ap.add_argument('--max-report', type=int, default=10)
     a = ap.parse_args()
+    if a.period is not None and not 1 <= a.period <= 32:
+        ap.error('--period must be between 1 and 32')
 
     w1, h1, da = read_any(a.a, a.width, a.height)
     w2, h2, db = read_any(a.b, a.width, a.height)
@@ -86,6 +90,7 @@ def main() -> int:
     differ = 0
     worst = 0
     first = None
+    phase = [[0] * a.period for _ in range(a.period)] if a.period else None
     diff = bytearray(w * h * 3)
     for i in range(w * h):
         y, x = divmod(i, w)
@@ -98,6 +103,8 @@ def main() -> int:
             worst = m
         if m > tol:
             differ += 1
+            if phase is not None:
+                phase[y % a.period][x % a.period] += 1
             if first is None:
                 first = (x, y, tuple(da[o1:o1 + 3]), tuple(db[o2:o2 + 3]), m)
             o = 3 * i
@@ -115,6 +122,10 @@ def main() -> int:
     if first is not None:
         x, y, ours, theirs, m = first
         print(f'  first difference at ({x},{y}): ours {ours} reference {theirs} (delta {m})')
+    if phase is not None:
+        print(f'  difference counts by (y mod {a.period}, x mod {a.period}):')
+        for row in phase:
+            print('   ', ' '.join(f'{count:5d}' for count in row))
     if a.out is not None:
         header = f'P6\n{w} {h}\n255\n'.encode()
         a.out.write_bytes(header + bytes(diff))

@@ -84,6 +84,8 @@ unsigned vf3_pvr2_frame_end(vf3_pvr2 *p);
 unsigned vf3_pvr2_rasterise(vf3_pvr2 *p, const vf3_ta_list *list);
 /* The framebuffer, RGB565, VF3_PVR2_PIXELS entries. */
 const uint16_t *vf3_pvr2_framebuffer(const vf3_pvr2 *p);
+/* Active area for the modeled RGB565 scanout. */
+void vf3_pvr2_scanout_size(const vf3_pvr2 *p, unsigned *width, unsigned *height);
 /* One pixel as the host wants it: 0xAARRGGBB. */
 uint32_t vf3_pvr2_pixel(const vf3_pvr2 *p, unsigned x, unsigned y);
 /* Convert the RGB565 frame with the same scanout color as vf3_pvr2_pixel. */

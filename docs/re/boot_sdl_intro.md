@@ -485,26 +485,43 @@ reset model. The first 28 SDL fields now reach the retail allocations
 `0x000ea000`, `0x000af800`, and `0x004e67c0` at `0x0c16ced8`,
 `0x0c16cecc`, and `0x0c16cef0`, matching the reference.
 
-At countdown 126, SDL field 268 and Flycast TA index 23 now match in
-all eleven 32-byte blocks. Rendering that identical stream using the
-reference VRAM and registers initially gave 16,313 differing pixels in
-the 640×476 overlap and a maximum channel error of 16. The reference
-sets `FB_W_CTRL=0x00000009`, enabling RGB565 with dithering. Applying the
-4×4 framebuffer dither and RGB565 writeback from the Flycast model leaves
-15,072 differing pixels and a maximum channel error of 8. The PVR output
-still needs a pixel-level comparison beyond the matching TA stream.
+At logo countdowns 127, 126 and 64, SDL fields 267, 268 and 330 match
+Flycast TA frames 23, 24 and 86 in all eleven 32-byte blocks. Frame N
+from `ta_split.py` contains the commands sent after marker N−1. The
+title log records the game state at that starting marker. The scanout
+snapshot with suffix `.23` was taken as another list began and shows
+the earlier fade level (`0x05ffffff`, TA frames 21–22). Snapshot `.25`
+shows the fade level for TA frames 23–24 (`0x0dffffff`). Comparing to
+snapshot `.23` overstated the remaining raster differences.
+
+The reference sets `FB_W_CTRL=0x00000009` for RGB565 with 4×4 dithering.
+Matching that mode, keeping the full bilinear result through shading, and
+rounding to the 8-bit color target before RGB565 writeback reduce the
+error against scanout `.25` from 8,198 to 167 pixels. The maximum channel
+error is 8. The earlier fade level differs at 78 pixels with a maximum
+error of 4. The fully visible logo differs at 454 pixels with a maximum
+error of 8 at reference snapshots `.85` and `.130`. These measurements
+replay the matching TA commands with the
+reference VRAM and PVR registers. The SDL presentation and PPM export
+take the active scanout dimensions from `FB_R_SIZE` and the field layout
+instead of using the full 640×480 raster target. The logo is 640×476.
 
 ```powershell
 python tools/ta_split.py extract/analysis/vf3_intro_holly_full_sdl.ta 268 `
     --sdl-field-log extract/analysis/vf3_intro_holly_full_sdl.log `
     --out-dir extract/analysis/vf3_intro_holly_diff
-python tools/ta_block_diff.py extract/analysis/vf3_intro_ta_diff/ta_fr23.bin `
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 27 --pvr-checkpoint 23 --pvr-checkpoint 25 `
+    --reference-title --timeout 19 --out extract/analysis/vf3_intro_scanout_phase_ref
+$ref = 'extract/analysis/vf3_intro_scanout_phase_ref'
+python tools/ta_split.py "$ref/reference_ta.bin" 24 --out-dir "$ref"
+python tools/ta_block_diff.py "$ref/ta_fr24.bin" `
     extract/analysis/vf3_intro_holly_diff/ta_field268.bin --words
-$ref = 'extract/analysis/vf3_intro_keyon_aram_ref'
+python tools/pvr2_scanout.py "$ref/reference_pvr.bin.25" "$ref/scanout25.ppm"
 .\build\vf3pvr.exe extract/analysis/vf3_intro_holly_diff/ta_field268.bin `
-    "$ref/reference_pvr.bin.23" extract/analysis/vf3_intro_holly_diff/raster23.ppm
+    "$ref/reference_pvr.bin.25" extract/analysis/vf3_intro_holly_diff/raster23.ppm --scanout
 python tools/pvr2_frame_diff.py extract/analysis/vf3_intro_holly_diff/raster23.ppm `
-    "$ref/scanout23.ppm" --overlap
+    "$ref/scanout25.ppm" --period 4
 ```
 
 ## First music command
@@ -542,3 +559,12 @@ python tools/pcm_wave_diff.py --start-a 444961 --frames 6229 --swap-b `
 Flycast's instrumented WAV and SDL's host WAV both store left then right.
 The older mixer-replay fixture and `vf3aicalive` diagnostic WAV use right
 then left, so the comparison above swaps the diagnostic channels.
+
+## Transition to the attract scene
+
+The first matching title transition into substate 5 has countdown 1920.
+Its TA stream is SDL field 441 and Flycast frame 151. They contain
+22,858 and 23,369 blocks respectively. `ta_block_diff.py` aligns 5,781
+identical blocks in order. Further attract frames at the same relative
+field also differ. A separate comparison of camera, task state and
+submitted primitives is needed for this scene.
