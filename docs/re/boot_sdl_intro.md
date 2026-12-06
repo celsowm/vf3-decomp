@@ -823,20 +823,25 @@ window; it diverges near the tail and records 106,277 writes versus 110,406 in
 the reference window. This is a successful helper return with a remaining RAM
 and late ARM-event mismatch, not proof of full intro parity.
 
-The outer helper at `0x0c0406b2` still runs through its generated adapter. Its
-runtime-loaded channel validator at `0x0c040154`, DMA submitter at
-`0x0c0400c0`, DMA-busy poll at `0x0c04013c`, and channel setup at
-`0x0c040222` now have readable C mirrors. The validator checks the four-byte
-descriptor tag, channel slot, AICA free-memory limit, and shared busy flag
-while preserving its 32-byte guest stack frame. The submitter programs the
-three AICA DMA registers and retries the command queue with the retail
-`0x00400000` limit. Channel setup updates the sound-memory allocator and
-per-channel tables, programs the selected AICA register, and returns the
-allocated start and size. The whole captured tick still returns with 37/37
-registers equal and 216 RAM bytes different; the ARM trace still diverges
-after 105,975 ordered writes. These leaf ports therefore do not resolve the
-outstanding ARM schedule or main-RAM mismatch. Keep the trace-bracketed cursor
-correction confined to the replay fixture.
+The runtime-loaded helper at `0x0c0406b2` and its channel validator at
+`0x0c040154`, DMA submitter at `0x0c0400c0`, DMA-busy poll at `0x0c04013c`,
+and channel setup at `0x0c040222` now have readable C mirrors. The validator
+checks the four-byte descriptor tag, channel slot, AICA free-memory limit,
+and shared busy flag while preserving its 32-byte guest stack frame. The
+submitter programs the three AICA DMA registers and retries the command queue
+with the retail `0x00400000` limit. Channel setup updates the sound-memory
+allocator and per-channel tables, programs the selected AICA register, and
+returns the allocated start and size. The parent charges each recovered SH-4
+instruction to the native tick budget; without that charge, its AICA status
+poll timed out because the sound model did not advance.
+
+Replaying the captured tick now returns with `r0=0` and all 37 SH-4 registers
+equal. The native ARM trace emits 106,277 writes against 110,406 in the
+reference window; the ordered prefix matches for 105,975 writes before the
+same late ARM path divergence. The full 16 MiB RAM comparison remains at 216
+differing bytes. The outer readable port therefore improves the source track
+without resolving the ARM schedule or main-RAM mismatch. Keep the
+trace-bracketed cursor correction confined to the replay fixture.
 
 The producer capture and native replay used for this check are reproducible
 with:
@@ -929,7 +934,7 @@ python tools/state_sh4dump.py `
 
 That helper reads AICA status at `0xa0800098` and returns its nonzero test in
 `r0`. `vf3_audio_dma_busy_c` is the readable mirror, dispatched at
-`0x0c04013c`. `0x0c040154` is now mirrored by
+`0x0c04013c`. `0x0c040154` is mirrored by
 `vf3_audio_channel_check_c`: the runtime code compares a four-byte descriptor
 tag, rejects channel slots already in use, checks the requested byte count
 against AICA free memory, and returns an error while the shared DMA flag is
@@ -939,8 +944,10 @@ all 37 SH-4 register words equal to Flycast, but the full 16 MiB RAM comparison
 remains at 216 differing bytes and the ordered ARM trace still diverges after
 105,975 writes. The submitter at `0x0c0400c0` programs the AICA source, size,
 and control registers, then retries the `0x002000a0` queue command up to the
-observed counter limit. The setup helper at `0x0c040222` now mirrors the
-runtime's allocator: it updates `0x0c19e228`, selects a start from the active
-channel tables at `0x0c19e310/314/318` (or the base at `0x0c19e21c`), advances
-later channel offsets, writes `0xa0800060 + channel*4`, and returns the start
-while storing the accumulated size through `r7`.
+observed counter limit. The setup helper at `0x0c040222` mirrors the runtime's
+allocator: it updates `0x0c19e228`, selects a start from the active channel
+tables at `0x0c19e310/314/318` (or the base at `0x0c19e21c`), advances later
+channel offsets, writes `0xa0800060 + channel*4`, and returns the start while
+storing the accumulated size through `r7`. The parent `0x0c0406b2` now mirrors
+the complete request path and charges its SH-4 instruction count so AICA
+status polls advance the native sound model.

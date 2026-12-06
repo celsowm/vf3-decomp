@@ -2,13 +2,14 @@
  * pointer and per-channel enabled bytes remain observable caller state. */
 #include "fight/matrix_family.h"
 #define R(n) s->v[(n)]
+extern int vf3_audio_runtime_step(vf3_matrix_state*,uint32_t);
+static uint32_t queue_alias=0x8c000000u;
+static int queue_timing_enabled;
 #ifdef VF3_AUDIO_BRIDGE
 /* Research clock boundaries; the ordinary portable build has no dependency. */
-extern void vf3_audio_queue_step(vf3_matrix_state*,uint32_t);
-static uint32_t queue_alias=0x8c000000u;
-#define QUEUE_STEP(pc) vf3_audio_queue_step(s,queue_alias+(pc))
+#define QUEUE_STEP(pc) do { if(!vf3_audio_runtime_step(s,queue_alias+(pc))) return 0; } while(0)
 #else
-#define QUEUE_STEP(pc) ((void)0)
+#define QUEUE_STEP(pc) do { if(queue_timing_enabled && !vf3_audio_runtime_step(s,queue_alias+(pc))) return 0; } while(0)
 #endif
 static uint32_t read_word(const vf3_ram_map *ram,uint32_t address)
 { return (uint32_t)(int32_t)(int16_t)vf3_matrix_read(ram,address,2); }
@@ -85,6 +86,18 @@ int vf3_audio_queue_at_c(vf3_matrix_state *s,const vf3_ram_map *ram,uint32_t ali
     (void)alias;
     return enqueue(s,ram);
 #endif
+}
+
+int vf3_audio_queue_timed_at_c(vf3_matrix_state *s,const vf3_ram_map *ram,uint32_t alias)
+{
+    const uint32_t previous_alias=queue_alias;
+    const int previous_timing=queue_timing_enabled;
+    queue_alias=alias;
+    queue_timing_enabled=1;
+    const int result=enqueue(s,ram);
+    queue_timing_enabled=previous_timing;
+    queue_alias=previous_alias;
+    return result;
 }
 
 static int send(vf3_matrix_state *s,const vf3_ram_map *ram,uint32_t continuation)
