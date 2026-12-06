@@ -375,9 +375,10 @@ int main(int argc, char **argv)
                       strcmp(argv[3], "event-parser-scan") &&
                       strcmp(argv[3], "event-object-enumerate") &&
                       strcmp(argv[3], "event-method52-dispatch") &&
+                      strcmp(argv[3], "event-method24-dispatch") &&
                       strcmp(argv[3], "event-method-init") &&
                       strcmp(argv[3], "event-method-init-scan"))) {
-        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child|event-parser-scan|event-object-enumerate|event-method52-dispatch|event-method-init|event-method-init-scan>\n", argv[0]);
+        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child|event-parser-scan|event-object-enumerate|event-method52-dispatch|event-method24-dispatch|event-method-init|event-method-init-scan>\n", argv[0]);
         return 2;
     }
     if (!strcmp(argv[3], "event-parser-scan"))
@@ -436,7 +437,10 @@ int main(int argc, char **argv)
     vf3_sq_model = 1;
     state.gbr = 0x0c16b880u;
     state.gbr_known = 1;
-    if (!strcmp(argv[3], "event-method52-dispatch")) {
+    if (!strcmp(argv[3], "event-method52-dispatch") ||
+        !strcmp(argv[3], "event-method24-dispatch")) {
+        const uint32_t method_offset = !strcmp(argv[3], "event-method52-dispatch") ? 52u : 24u;
+        const uint32_t entry_pc = method_offset == 52u ? 0x0c035bf2u : 0x0c035b32u;
         vf3_matrix_state generated = state;
         uint8_t *generated_ram = malloc(VF3_NATIVE_RAM_LEN);
         if (!generated_ram) return 2;
@@ -445,10 +449,10 @@ int main(int argc, char **argv)
                                         .base = VF3_NATIVE_RAM_BASE,
                                         .len = VF3_NATIVE_RAM_LEN};
         vf3_ram_map generated_map = {.wins = &generated_window, .n = 1};
-        const int generated_ok = vf3_next_adapter(0x0c035bf2u, &generated,
+        const int generated_ok = vf3_next_adapter(entry_pc, &generated,
                                                    &generated_map);
         const int readable_ok = vf3_scene_object_method_dispatch_c(
-            &state, &map, 52);
+            &state, &map, method_offset);
         int failed = !generated_ok || !readable_ok || map.oob != generated_map.oob ||
                      state.pc != generated.pc || state.failed_pc != generated.failed_pc ||
                      state.lost_pc != generated.lost_pc;
@@ -464,15 +468,17 @@ int main(int argc, char **argv)
                                     VF3_NATIVE_RAM_LEN);
             failed = 1;
         }
-        fprintf(stderr, "object=%08x slot=52 method=%08x result=%08x pc=%08x\n",
+        fprintf(stderr, "object=%08x slot=%u method=%08x result=%08x pc=%08x\n",
                 vf3_matrix_read(&map, vf3_matrix_read(&map, 0x0c035d60u, 4), 4),
+                method_offset,
                 vf3_matrix_read(&map,
-                    vf3_matrix_read(&map, vf3_matrix_read(&map, 0x0c035d60u, 4), 4) + 52u, 4),
+                    vf3_matrix_read(&map, vf3_matrix_read(&map, 0x0c035d60u, 4), 4) + method_offset, 4),
                 state.v[0], state.pc);
         free(generated_ram);
         free(ram);
         free(reference);
-        printf("intro scene-object slot-52 C/generated replay: %s\n",
+        printf("intro scene-object slot-%u C/generated replay: %s\n",
+               method_offset,
                failed ? "FAIL" : "PASS");
         return failed;
     }
