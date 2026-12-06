@@ -48,6 +48,7 @@
 #define DEFAULT_SLICE 200000u          /* guest steps between two event slices */
 #define TCNT0_SAMPLE 0x0C1981C8u       /* where the game keeps the TMU sample */
 #define STARTRENDER 0x0014u            /* PVR2 register offset */
+#define TA_ITP_CURRENT 0x0138u
 #define TA_LIST_INIT 0x0144u           /* PVR2 register offset */
 
 /* A PPM (P6) of the last frame: the diff tool and any image viewer read it.
@@ -169,6 +170,7 @@ static void usage(void)
             "usage: vf3sdl [--assets DIR] [--state FILE] [--pair N] [--frames N]\n"
             "              [--gbr ADDR] [--entry ADDR] [--gdi DISC] [--gd-state FILE]\n"
             "              [--dump-frame FILE.ppm] [--wav-out FILE.wav] [--dump-aram FILE] [--headless] [--fps N]\n"
+            "              [--dump-pvr FILE]\n"
             "              [--slice STEPS] [--ta-out FILE]\n"
             "\n"
             "With no --state, the native bundle in --assets, $VF3_ASSETS, next to\n"
@@ -253,6 +255,11 @@ static void host_reg_write(uint32_t off, uint32_t value)
                 (unsigned long long)vf3_frame_events_cycles(&g_events), title[0] & 255u,
                 (title[0] >> 16) & 255u, title[0] >> 24, (int32_t)title[1]);
     }
+}
+
+static uint32_t host_ta_itp_current(void)
+{
+    return g_pvr2->regs[TA_ITP_CURRENT / 4u];
 }
 
 /* The system bus' long mode bits: they pick the 32 bit or the 64 bit path of
@@ -690,6 +697,7 @@ int main(int argc, char **argv)
     const char *state = NULL, *vram_out = NULL, *bios_path = NULL, *gdi_path = NULL, *gd_state = NULL, *dump = NULL, *ta_out = NULL, *ram_out = NULL;
     const char *aram_out = NULL;
     const char *pvr_state = NULL;
+    const char *pvr_out = NULL;
     const char *wav_out = NULL;
     const char *assets_dir = NULL;
     vf3_native_assets assets;
@@ -725,6 +733,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--gd-state") && i + 1 < argc) gd_state = argv[++i];
         else if (!strcmp(argv[i], "--dump-frame") && i + 1 < argc) dump = argv[++i];
         else if (!strcmp(argv[i], "--pvr-state") && i + 1 < argc) pvr_state = argv[++i];
+        else if (!strcmp(argv[i], "--dump-pvr") && i + 1 < argc) pvr_out = argv[++i];
         else if (!strcmp(argv[i], "--ta-out") && i + 1 < argc) ta_out = argv[++i];
         else if (!strcmp(argv[i], "--dump-ram") && i + 1 < argc) ram_out = argv[++i];
         else if (!strcmp(argv[i], "--dump-aram") && i + 1 < argc) aram_out = argv[++i];
@@ -909,7 +918,10 @@ int main(int argc, char **argv)
     vf3_native_enable_tmu();
     vf3_native_tmu_set(rd32(ram, TCNT0_SAMPLE));
     vf3_frame_events_init(&g_events, ram, gbr, run_handler, NULL);
-    if (cold_boot && g_pvr2->regs) vf3_native_set_spg_status(sample_spg_status);
+    if (g_pvr2->regs) {
+        vf3_native_set_ta_itp_current(host_ta_itp_current);
+        if (cold_boot) vf3_native_set_spg_status(sample_spg_status);
+    }
     /* A cold boot loads and starts its own sound driver. RAM snapshots do
      * not include the ARM7 and AICA state needed to resume that clock. */
     g_clocked_audio = getenv("VF3_AICA_CLOCK") ? vf3_flag_on("VF3_AICA_CLOCK") : cold_boot;
@@ -1067,6 +1079,14 @@ int main(int argc, char **argv)
     if (vram_out && pvr2.vram) {
         FILE *vf = fopen(vram_out, "wb");
         if (vf) { fwrite(pvr2.vram, 1, pvr2.vram_bytes, vf); fclose(vf); fprintf(stderr, "vf3sdl: wrote %s\n", vram_out); }
+    }
+    if (pvr_out) {
+        if (vf3_pvr2_save_state(&pvr2, pvr_out)) {
+            fprintf(stderr, "vf3sdl: cannot write %s\n", pvr_out);
+            status = 1;
+        } else {
+            fprintf(stderr, "vf3sdl: wrote %s\n", pvr_out);
+        }
     }
     if (aram_out) {
         FILE *file = fopen(aram_out, "wb");
