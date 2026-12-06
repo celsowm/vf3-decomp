@@ -12,6 +12,7 @@ int vf3_intro_demo_start_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_intro_actor_activate_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_intro_demo_loop_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_scene_event_dispatch_c(vf3_matrix_state *, const vf3_ram_map *);
+int vf3_scene_object_dispatch_c(vf3_matrix_state *, const vf3_ram_map *);
 
 static vf3_matrix_state observed;
 static int reached;
@@ -51,6 +52,45 @@ static int compare_ram_range(const uint8_t *actual, const uint8_t *expected,
     return 1;
 }
 
+static int compare_ram_delta(const uint8_t *ref_entry, const uint8_t *ref_exit,
+                             const uint8_t *port_entry, const uint8_t *port_exit)
+{
+    size_t changed_ref = 0, changed_port = 0, mismatched = 0;
+    unsigned ranges = 0;
+    size_t start = 0;
+    int in_range = 0;
+    for (size_t i = 0; i <= VF3_NATIVE_RAM_LEN; ++i) {
+        int differs = 0;
+        if (i < VF3_NATIVE_RAM_LEN) {
+            const int ref_changed = ref_entry[i] != ref_exit[i];
+            const int port_changed = port_entry[i] != port_exit[i];
+            changed_ref += ref_changed != 0;
+            changed_port += port_changed != 0;
+            differs = ref_entry[i] != port_entry[i] ||
+                      ref_exit[i] != port_exit[i] ||
+                      ref_changed != port_changed;
+            mismatched += differs != 0;
+        }
+        if (differs) {
+            if (!in_range) { start = i; in_range = 1; }
+        } else if (in_range) {
+            if (ranges < 32) {
+                fprintf(stderr, "RAM delta differs %08x..%08x (%zu bytes)\n",
+                        VF3_NATIVE_RAM_BASE + (unsigned)start,
+                        VF3_NATIVE_RAM_BASE + (unsigned)i - 1,
+                        i - start);
+            }
+            ++ranges;
+            in_range = 0;
+        }
+    }
+    fprintf(stderr, "RAM delta: reference changed %zu bytes, port changed %zu; "
+                    "%zu bytes differ in %u ranges%s\n",
+            changed_ref, changed_port, mismatched, ranges,
+            ranges > 32 ? " (first 32 shown)" : "");
+    return mismatched != 0;
+}
+
 static int capture_target(uint32_t entry, vf3_matrix_state *state,
                           const vf3_ram_map *ram, int *handled)
 {
@@ -73,17 +113,19 @@ int main(int argc, char **argv)
                       strcmp(argv[3], "substate4-boundary") && strcmp(argv[3], "substate5") &&
                       strcmp(argv[3], "latch") && strcmp(argv[3], "event-callback") &&
                       strcmp(argv[3], "event-target-trace") &&
-                      strcmp(argv[3], "event-target-native"))) {
-        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native>\n", argv[0]);
+                      strcmp(argv[3], "event-target-native") &&
+                      strcmp(argv[3], "event-virtual-dispatch"))) {
+        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch>\n", argv[0]);
         return 2;
     }
     if (!strcmp(argv[3], "event-target-native")) {
-        uint32_t input_regs[37], expected_regs[37];
-        uint8_t *ram = NULL, *reference = NULL;
+        uint32_t input_regs[37], expected_regs[37], ignored_regs[37];
+        uint8_t *ram = NULL, *reference = NULL, *reference_entry = NULL;
         if (!vf3_native_load_snapshot(argv[2], 0, expected_regs, &reference) ||
+            !vf3_native_load_snapshot(argv[1], 0, ignored_regs, &reference_entry) ||
             !vf3_native_load_snapshot(argv[1], 0, input_regs, &ram)) {
             fprintf(stderr, "cannot load callback entry/return checkpoints\n");
-            free(ram); free(reference);
+            free(ram); free(reference); free(reference_entry);
             return 2;
         }
         vf3_native_set_stop(0x0c0c6206u);
@@ -100,14 +142,10 @@ int main(int argc, char **argv)
                 failed = 1;
             }
         }
-        if (memcmp(ram, reference, VF3_NATIVE_RAM_LEN)) {
-            (void)compare_ram_range(ram, reference, VF3_NATIVE_RAM_BASE,
-                                    VF3_NATIVE_RAM_LEN);
-            failed = 1;
-        }
+        failed |= compare_ram_delta(reference_entry, reference, reference_entry, ram);
         fprintf(stderr, "native callback: %u device reads, %u readable calls, %u oob\n",
                 result.device_reads, result.readable_calls, result.oob);
-        free(ram); free(reference);
+        free(ram); free(reference); free(reference_entry);
         printf("intro event-target native/device replay: %s\n",
                failed ? "FAIL" : "PASS");
         return failed;
@@ -132,6 +170,73 @@ int main(int argc, char **argv)
     vf3_sq_model = 1;
     state.gbr = 0x0c16b880u;
     state.gbr_known = 1;
+    if (!strcmp(argv[3], "event-virtual-dispatch")) {
+        vf3_matrix_state generated = state;
+        uint8_t *generated_ram = malloc(VF3_NATIVE_RAM_LEN);
+        if (!generated_ram) return 2;
+        memcpy(generated_ram, ram, VF3_NATIVE_RAM_LEN);
+        vf3_ram_win generated_window = {.data = generated_ram,
+                                        .base = VF3_NATIVE_RAM_BASE,
+                                        .len = VF3_NATIVE_RAM_LEN};
+        vf3_ram_map generated_map = {0};
+        generated_map.wins = &generated_window;
+        generated_map.n = 1;
+        const uint32_t object = vf3_matrix_read(&map,
+                                                vf3_matrix_read(&map, 0x0c035d60u, 4), 4);
+        const uint32_t method = object ?
+            vf3_matrix_read(&map, object + 56u, 4) & 0x1fffffffu : 0;
+        /* The vtable points to 0x0c03513a in this capture; that fragment's
+         * first shared service boundary is 0x0c04379c. Compare both paths
+         * at that live boundary after the dynamic method has been entered. */
+        watched_target = 0x0c04379cu;
+        stop_after_capture = 0;
+        vf3_family_tail_retry = 1;
+        vf3_family_override = capture_target;
+        reached = 0;
+        const int generated_ok = vf3_next_adapter(0x0c035c60u, &generated,
+                                                  &generated_map);
+        const int generated_reached = reached;
+        const vf3_matrix_state generated_method = observed;
+        const uint32_t generated_pc = generated.pc;
+        vf3_family_override = capture_target;
+        reached = 0;
+        const int readable_ok = vf3_scene_object_dispatch_c(&state, &map);
+        const int readable_reached = reached;
+        const vf3_matrix_state readable_method = observed;
+        vf3_family_override = NULL;
+        int failed = generated_ok != readable_ok ||
+                     generated_reached != readable_reached ||
+                     map.oob != generated_map.oob ||
+                     generated.pc != state.pc || generated_pc != state.pc;
+        for (unsigned i = 0; i < 37; ++i) {
+            if (state.v[i] != generated.v[i] ||
+                readable_method.v[i] != generated_method.v[i]) {
+                fprintf(stderr, "register %u: readable %08x generated %08x; "
+                                "method %08x/%08x\n", i, state.v[i],
+                        generated.v[i], readable_method.v[i],
+                        generated_method.v[i]);
+                failed = 1;
+            }
+        }
+        if (memcmp(ram, generated_ram, VF3_NATIVE_RAM_LEN)) {
+            (void)compare_ram_range(ram, generated_ram, VF3_NATIVE_RAM_BASE,
+                                    VF3_NATIVE_RAM_LEN);
+            failed = 1;
+        }
+        if (method && !generated_reached) {
+            fprintf(stderr, "expected shared method boundary was not dispatched "
+                            "(vtable=%08x)\n", method);
+            failed = 1;
+        }
+        fprintf(stderr, "object=%08x method=%08x r4=%08x r5=%08x\n",
+                object, method, input[4], input[5]);
+        free(generated_ram);
+        free(ram);
+        free(reference);
+        printf("intro virtual-method C/generated boundary: %s\n",
+               failed ? "FAIL" : "PASS");
+        return failed;
+    }
     if (!strcmp(argv[3], "event-target-trace")) {
         vf3_family_tail_retry = 1;
         vf3_family_enter = trace_family_call;

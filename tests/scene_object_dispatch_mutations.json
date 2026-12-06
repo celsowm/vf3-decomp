@@ -1,0 +1,20 @@
+[
+  {
+    "name": "take_the_null_object_return_only_for_zero",
+    "subs": [
+      [
+        "if (R(17) & 1u) {",
+        "if (!(R(17) & 1u)) {"
+      ]
+    ]
+  },
+  {
+    "name": "load_the_method_pointer_from_object_plus_56",
+    "subs": [
+      [
+        "R(0) = READ(R(14) + 56, 4);",
+        "R(0) = READ(R(14) + 52, 4);"
+      ]
+    ]
+  }
+]
