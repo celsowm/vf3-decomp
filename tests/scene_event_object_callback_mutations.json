@@ -1,0 +1,20 @@
+[
+  {
+    "name": "preserve_the_retail_event_range_boundary",
+    "subs": [
+      [
+        "R(3) = 0x19au;",
+        "R(3) = 0x100u;"
+      ]
+    ]
+  },
+  {
+    "name": "index_the_retail_event_table",
+    "subs": [
+      [
+        "R(0) = 0x0c1068acu;",
+        "R(0) = 0x0c1068a8u;"
+      ]
+    ]
+  }
+]

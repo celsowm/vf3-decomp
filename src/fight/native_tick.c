@@ -824,6 +824,12 @@ static int readable_hook(uint32_t entry, vf3_matrix_state *s, const vf3_ram_map 
     if (machine.generated_root &&
         (entry & 0x1FFFFFFFu) == (machine.generated_root & 0x1FFFFFFFu)) {
         *handled = 1;
+        /* This root is carried by several adapters, but only c82_adapter
+         * owns its complete body.  Selecting the first module whose PC set
+         * contains it can tail-retry to this same root forever. */
+        if ((entry & 0x1FFFFFFFu) == 0x0c0a7f5au &&
+            vf3_c82_adapter_contains(entry))
+            return vf3_c82_adapter(entry, s, ram);
         if (vf3_device_adapter_contains(entry))
             return vf3_device_adapter(entry, s, ram);
         if (vf3_motion_adapter_contains(entry))

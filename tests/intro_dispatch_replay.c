@@ -519,6 +519,7 @@ int main(int argc, char **argv)
                       strcmp(argv[3], "latch") && strcmp(argv[3], "event-callback") &&
                       strcmp(argv[3], "event-target-trace") &&
                       strcmp(argv[3], "event-target-native") &&
+                      strcmp(argv[3], "event-target-generated-native") &&
                       strcmp(argv[3], "event-virtual-dispatch") &&
                       strcmp(argv[3], "event-parser-child") &&
                       strcmp(argv[3], "event-parser-scan") &&
@@ -538,7 +539,7 @@ int main(int argc, char **argv)
                       strcmp(argv[3], "event-string-hash-native") &&
                       strcmp(argv[3], "event-method-init") &&
                       strcmp(argv[3], "event-method-init-scan"))) {
-        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child|event-parser-scan|event-object-enumerate|event-method52-dispatch|event-method24-dispatch|event-current-set|event-method-init|event-method-init-scan|event-method-enumerate-native|event-object-355ca-native|event-object-357bc-native|event-object-431da-native|event-cache-050e8a-native|event-cache-050ee6-native|event-cache-050c60-native|event-object-vector-native|event-cache-0510b0-native|event-string-hash-native>\n", argv[0]);
+        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-target-generated-native|event-virtual-dispatch|event-parser-child|event-parser-scan|event-object-enumerate|event-method52-dispatch|event-method24-dispatch|event-current-set|event-method-init|event-method-init-scan|event-method-enumerate-native|event-object-355ca-native|event-object-357bc-native|event-object-431da-native|event-cache-050e8a-native|event-cache-050ee6-native|event-cache-050c60-native|event-object-vector-native|event-cache-0510b0-native|event-string-hash-native>\n", argv[0]);
         return 2;
     }
     if (!strcmp(argv[3], "event-parser-scan"))
@@ -567,7 +568,8 @@ int main(int argc, char **argv)
         return scene_native_differential_scan(argv[1], "0c04308e", 0x0c04308cu);
     if (!strcmp(argv[3], "event-string-hash-native"))
         return scene_native_differential_scan(argv[1], "0c04360c", 0x0c04360au);
-    if (!strcmp(argv[3], "event-target-native")) {
+    if (!strcmp(argv[3], "event-target-native") ||
+        !strcmp(argv[3], "event-target-generated-native")) {
         uint32_t input_regs[37], expected_regs[37], ignored_regs[37];
         uint8_t *ram = NULL, *reference = NULL, *reference_entry = NULL;
         if (!vf3_native_load_snapshot(argv[2], 0, expected_regs, &reference) ||
@@ -591,9 +593,12 @@ int main(int argc, char **argv)
             vf3_native_attach_gdrom(&gd_drive);
         }
         vf3_native_set_stop(0x0c0c6206u);
+        const int generated_root = !strcmp(argv[3], "event-target-generated-native");
+        if (generated_root) vf3_native_set_generated_root(0x0c0a7f5au);
         vf3_native_tick_result result;
         const int tick_ok = vf3_native_tick_run(ram, input_regs, 0x0c0a7f5au,
                                                 0x0c16b880u, &result);
+        if (generated_root) vf3_native_set_generated_root(0);
         vf3_native_set_stop(0);
         if (attach_gd) vf3_native_attach_gdrom(NULL);
         int failed = !tick_ok || !result.ok || result.pc != 0x0c0c6206u ||
