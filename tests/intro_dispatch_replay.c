@@ -17,6 +17,19 @@ static vf3_matrix_state observed;
 static int reached;
 static uint32_t watched_target;
 static int stop_after_capture;
+static unsigned call_trace_count;
+
+static void trace_family_call(uint32_t entry, vf3_matrix_state *state,
+                              const vf3_ram_map *ram, int ok)
+{
+    (void)ram;
+    (void)ok;
+    if (call_trace_count++ < 128) {
+        fprintf(stderr, "call[%u] %08x r4=%08x r5=%08x pr=%08x sp=%08x\n",
+                call_trace_count - 1, entry, state->v[4], state->v[5],
+                state->v[16], state->v[15]);
+    }
+}
 
 static int compare_ram_range(const uint8_t *actual, const uint8_t *expected,
                              uint32_t address, size_t bytes)
@@ -58,8 +71,9 @@ int main(int argc, char **argv)
 {
     if (argc != 4 || (strcmp(argv[3], "dispatch") && strcmp(argv[3], "logo") &&
                       strcmp(argv[3], "substate4-boundary") && strcmp(argv[3], "substate5") &&
-                      strcmp(argv[3], "latch") && strcmp(argv[3], "event-callback"))) {
-        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback>\n", argv[0]);
+                      strcmp(argv[3], "latch") && strcmp(argv[3], "event-callback") &&
+                      strcmp(argv[3], "event-target-trace"))) {
+        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace>\n", argv[0]);
         return 2;
     }
     uint32_t input[37], expected[37];
@@ -82,6 +96,18 @@ int main(int argc, char **argv)
     vf3_sq_model = 1;
     state.gbr = 0x0c16b880u;
     state.gbr_known = 1;
+    if (!strcmp(argv[3], "event-target-trace")) {
+        vf3_family_tail_retry = 1;
+        vf3_family_enter = trace_family_call;
+        const int ok = vf3_matrix_family(0x0c0a7f5au, &state, &map);
+        vf3_family_enter = NULL;
+        fprintf(stderr, "trace finished ok=%d calls=%u oob=%u pc=%08x failed=%08x lost=%08x\n",
+                ok, call_trace_count, map.oob, state.pc, state.failed_pc,
+                state.lost_pc);
+        free(ram);
+        free(reference);
+        return ok ? 0 : 1;
+    }
     watched_target = !strcmp(argv[3], "dispatch") ? 0x0c096d3cu :
                      !strcmp(argv[3], "substate4-boundary") ? 0x0c0c61a8u :
                      !strcmp(argv[3], "event-callback") ? 0x0c0a7f5au : 0x0c096d5eu;
