@@ -11,6 +11,7 @@ int vf3_intro_logo_wait_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_intro_demo_start_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_intro_actor_activate_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_intro_demo_loop_c(vf3_matrix_state *, const vf3_ram_map *);
+int vf3_scene_event_dispatch_c(vf3_matrix_state *, const vf3_ram_map *);
 
 static vf3_matrix_state observed;
 static int reached;
@@ -57,8 +58,8 @@ int main(int argc, char **argv)
 {
     if (argc != 4 || (strcmp(argv[3], "dispatch") && strcmp(argv[3], "logo") &&
                       strcmp(argv[3], "substate4-boundary") && strcmp(argv[3], "substate5") &&
-                      strcmp(argv[3], "latch"))) {
-        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch>\n", argv[0]);
+                      strcmp(argv[3], "latch") && strcmp(argv[3], "event-callback"))) {
+        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback>\n", argv[0]);
         return 2;
     }
     uint32_t input[37], expected[37];
@@ -82,12 +83,15 @@ int main(int argc, char **argv)
     state.gbr = 0x0c16b880u;
     state.gbr_known = 1;
     watched_target = !strcmp(argv[3], "dispatch") ? 0x0c096d3cu :
-                     !strcmp(argv[3], "substate4-boundary") ? 0x0c0c61a8u : 0x0c096d5eu;
-    stop_after_capture = !strcmp(argv[3], "substate4-boundary");
+                     !strcmp(argv[3], "substate4-boundary") ? 0x0c0c61a8u :
+                     !strcmp(argv[3], "event-callback") ? 0x0c0a7f5au : 0x0c096d5eu;
+    stop_after_capture = !strcmp(argv[3], "substate4-boundary") ||
+                         !strcmp(argv[3], "event-callback");
     vf3_family_override = capture_target;
     const int ok = !strcmp(argv[3], "latch") ? vf3_intro_actor_activate_c(&state, &map) :
                    !strcmp(argv[3], "dispatch") ? vf3_scene_primary_dispatch_c(&state, &map) :
                    !strcmp(argv[3], "substate4-boundary") ? vf3_intro_demo_start_c(&state, &map) :
+                   !strcmp(argv[3], "event-callback") ? vf3_scene_event_dispatch_c(&state, &map) :
                    !strcmp(argv[3], "substate5") ? vf3_intro_demo_loop_c(&state, &map) :
                                                    vf3_intro_logo_wait_c(&state, &map);
     if (!strcmp(argv[3], "latch")) {
@@ -108,9 +112,16 @@ int main(int argc, char **argv)
         }
     }
     if (stop_after_capture) {
-        failed |= compare_ram_range(ram, reference, 0x0c31fa38u, 12);
-        failed |= compare_ram_range(ram, reference, 0x0c29b864u, 32);
-        failed |= compare_ram_range(ram, reference, 0x0c2a0974u, 2);
+        if (!strcmp(argv[3], "event-callback")) {
+            /* The observer labels the snapshot at PC+2 while retaining the
+             * pre-instruction registers. Compare the callback entry SP,
+             * including the event dispatcher's complete stack frame. */
+            failed |= compare_ram_range(ram, reference, expected[15], 36);
+        } else {
+            failed |= compare_ram_range(ram, reference, 0x0c31fa38u, 12);
+            failed |= compare_ram_range(ram, reference, 0x0c29b864u, 32);
+            failed |= compare_ram_range(ram, reference, 0x0c2a0974u, 2);
+        }
     } else if (memcmp(ram, reference, VF3_NATIVE_RAM_LEN)) {
         (void)compare_ram_range(ram, reference, VF3_NATIVE_RAM_BASE,
                                 VF3_NATIVE_RAM_LEN);
@@ -119,7 +130,9 @@ int main(int argc, char **argv)
     free(ram);
     free(reference);
     printf("intro %s checkpoint (registers and %s RAM): %s\n", argv[3],
-           stop_after_capture ? "scene, descriptor, local stack" : "full",
+           !stop_after_capture ? "full" :
+           !strcmp(argv[3], "event-callback") ? "local stack" :
+                                                   "scene, descriptor, local stack",
            failed ? "FAIL" : "PASS");
     return failed;
 }
