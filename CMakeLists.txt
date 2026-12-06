@@ -348,6 +348,7 @@ add_library(vf3core STATIC
     src/fight/scene_object_transfer.c
     src/fight/scene_object_buffer_prepare.c
     src/fight/scene_dispatch_vector.c
+    src/fight/scene_event_object_callback.c
     src/fight/cache_line_invalidate.c
     src/fight/cache_range_maintenance.c
     src/fight/scene_object_enumerate.c
