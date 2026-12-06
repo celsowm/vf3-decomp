@@ -123,3 +123,26 @@ int vf3_audio_style_c(vf3_matrix_state *s,const vf3_ram_map *ram)
 
 int vf3_audio_style_at_c(vf3_matrix_state *s,const vf3_ram_map *ram,uint32_t alias)
 { return style(s,ram,alias); }
+
+/* Runtime-loaded sound-driver helper at 0x0c04013c. Its body is not in the
+ * identity image; this C mirror follows the captured RAM code: test the AICA
+ * DMA status register and return that boolean in r0. */
+int vf3_audio_dma_busy_c(vf3_matrix_state *s,const vf3_ram_map *ram)
+{
+    STEP(0x0c04013c);
+    R(2)=0xa0800098;
+    STEP(0x0c04013e);
+    R(3)=vf3_matrix_read(ram,R(2),4);
+    STEP(0x0c040140);
+    condition(s,R(3)!=0);
+    STEP(0x0c040142);
+    if (R(17)&1u) {
+        STEP(0x0c040144); R(0)=1;
+        STEP(0x0c040146);
+    } else {
+        STEP(0x0c04014a); R(0)=0;
+        STEP(0x0c04014c);
+    }
+    s->pc=R(16);
+    return ram->oob==0;
+}
