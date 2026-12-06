@@ -1,0 +1,20 @@
+[
+  {
+    "name": "initialize_only_when_the_retained_flag_is_zero",
+    "subs": [
+      [
+        "if (!(R(17) & 1u)) {",
+        "if (R(17) & 1u) {"
+      ]
+    ]
+  },
+  {
+    "name": "scale_the_signed_coordinate_by_eleven_bits",
+    "subs": [
+      [
+        "R(1) = (uint32_t)((int32_t)R(1) >> 11);",
+        "R(1) = (uint32_t)((int32_t)R(1) >> 10);"
+      ]
+    ]
+  }
+]

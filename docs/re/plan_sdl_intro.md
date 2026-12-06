@@ -48,6 +48,8 @@ O primeiro trampoline dessa cadeia já foi reescrito. A captura de `0x0c035c60` 
 
 O dispatcher irmão `0x0c035bf2` usa o mesmo singleton, mas lê a tabela em `object+52`. Ele agora chama o mesmo helper C parametrizado por offset. No checkpoint Flycast `intro_scene_method_dispatch_pair/...0c035bf4.000000`, o slot contém `0x0c0350de`; C e adapter coincidem até o retorno em `0x0c035198`, incluindo RAM. A captura dessa sequência não atingiu `0x0c035b32`, que usa o slot `object+24`; esse caminho continua sem evidência de execução e não foi roteado para C.
 
+O método encontrado em `object+52`, `0x0c0350de`, agora inicializa o registro de cena em `src/fight/scene_object_initialize.c`. Os 32 pares capturados de entrada/saída concordam em registradores, no span escrito do objeto (`R4..R4+77`) e em toda a RAM entre C e tradução gerada. O checkpoint Flycast do sample 20 também traz uma mudança em `0x0c00e000`, endereço fora dos stores deste método e ausente na execução gerada; a origem dessa escrita não está atribuída a esta chamada. Por isso o gate compara o objeto completo com o Flycast e mantém a RAM total estrita entre C e adapter. O ramo ativo, o ponteiro de configuração e o deslocamento de 11 bits têm mutações próprias.
+
 O enumerador `0x0c04379c` também tem agora port C em `src/fight/scene_object_enumerate.c`. Ele lê a contagem e chave do método `0x0c04360a`, varre registros de `0x2c` bytes e chama os parsers `0x0c04356e`/`0x0c043592`. O replay do checkpoint `intro_event_object_method_pair` passou com todos os 37 registradores e os 16 MiB de RAM iguais ao adapter gerado. A divergência inicial foi um argumento de chamada: o retail restaura `R4=R11` antes de cada parser, pois o parser avança R4 ao ler o registro. As mutações testam esse argumento e o stride. Os dois parsers filhos continuam traduzidos por adapter gerado; portanto o próximo trecho legível a portar começa neles.
 
 Os parsers `0x0c043592` e `0x0c04356e` foram reescritos em `src/fight/scene_object_string_match.c`. O primeiro compara strings ASCII sem distinção de caixa; o segundo exige igualdade de bytes. Ambos preservam os registradores temporários, flags e ponteiros observáveis. A captura `intro_event_parser_child_pair` tem 116 checkpoints de entrada e 115 saídas completas; o último arquivo de saída está vazio porque a captura terminou durante aquela chamada. `event-parser-scan` compara as 115 saídas do parser `0x0c043592` contra o adapter gerado e o Flycast, incluindo registradores e RAM, e exercita as duas rotinas em dez casos sintéticos, cobrindo caixa, mismatch e strings vazias. A captura da intro não alcançou `0x0c04356e`; a prova dessa variante vem do adapter gerado e dos casos sintéticos, não de uma chamada observada no jogo.
@@ -121,6 +123,25 @@ cmake --build build --target vf3introdispatch
     extract/analysis/intro_scene_method_dispatch_pair/reference_state.bin.0c035bf4.000000 `
     extract/analysis/intro_scene_method_dispatch_pair/reference_state.bin.0c035bf4.000000 `
     event-method52-dispatch
+python tools.flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc-series 0x0c0a7f5a:1:0:0 `
+    --reference-state-pc-series 0x0c035bf2:1:0:0 `
+    --reference-state-pc-series 0x0c0350de:1:0:0 `
+    --reference-state-pc-series 0x0c035198:1:0:0 `
+    --reference-title --timeout 120 --out extract/analysis/intro_scene_method_body_pair
+cmake --build build --target vf3introdispatch
+.\build\vf3introdispatch.exe `
+    extract/analysis/intro_scene_method_body_pair/reference_state.bin.0c0350e0.000000 `
+    extract/analysis/intro_scene_method_body_pair/reference_state.bin.0c03519a.000000 `
+    event-method-init-scan
+python tools.mutate.py --port src/fight/scene_object_initialize.c `
+    --exe build/vf3introdispatch.exe `
+    --mutations tests/scene_object_initialize_mutations.json `
+    --target vf3introdispatch --timeout 120 `
+    --test-arg extract/analysis/intro_scene_method_body_pair/reference_state.bin.0c0350e0.000000 `
+    --test-arg extract/analysis/intro_scene_method_body_pair/reference_state.bin.0c03519a.000000 `
+    --test-arg event-method-init-scan
 cmake --build build --target vf3introdispatch
 .\build\vf3introdispatch.exe `
     extract/analysis/intro_event_target_return_pair/reference_state.bin.0c0a7f5c.000000 `
