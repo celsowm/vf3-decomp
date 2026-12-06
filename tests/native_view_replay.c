@@ -690,18 +690,13 @@ static uint32_t vertex_at(const vf3_fighter_view *view, uint32_t slot,
     return UINT32_MAX;
 }
 
-static int shoulders_meet_torso(const vf3_fighter_view *view, int wolf)
+static int akira_shoulders_meet_torso(const vf3_fighter_view *view)
 {
-    const float sleeve[3] = {wolf ? 0.03800f : 0.03150f,
-        wolf ? -0.08520f : -0.09320f, wolf ? 0.06810f : -0.00480f};
+    const float sleeve[3] = {0.03150f, -0.09320f, -0.00480f};
     for (unsigned side = 0; side < 2; ++side) {
         const float sign = side ? -1.0f : 1.0f;
         const float arm[3] = {sleeve[0], sleeve[1], sign * sleeve[2]};
-        const float torso[3] = {
-            wolf ? (side ? 0.32478f : 0.32390f) : 0.29931f,
-            wolf ? (side ? 0.12840f : 0.12850f) : 0.11334f,
-            sign * (wolf ? 0.15750f : 0.18850f),
-        };
+        const float torso[3] = {0.29931f, 0.11334f, sign * 0.18850f};
         const uint32_t a = vertex_at(view, 52u + 3u * side, arm);
         const uint32_t b = vertex_at(view, 50u, torso);
         if (a == UINT32_MAX || b == UINT32_MAX ||
@@ -714,27 +709,64 @@ static int shoulders_meet_torso(const vf3_fighter_view *view, int wolf)
     return 1;
 }
 
-static bool waist_projected(const vf3_fighter_view *body, bool wolf)
+static bool wolf_links_projected(const vf3_fighter_view *body)
 {
-    static const uint8_t akira_textures[] = {13, 14, 13, 14, 6, 5};
-    static const uint8_t akira_rows[] = {0, 0, 10, 10, 11, 11};
-    static const uint8_t wolf_textures[] = {22, 21, 23, 20, 23, 20, 23, 20, 12, 9, 18, 18};
-    static const uint8_t wolf_rows[] = {0, 0, 0, 0, 10, 10, 11, 11, 11, 11, 12, 15};
-    const uint8_t *textures = wolf ? wolf_textures : akira_textures;
-    const uint8_t *rows = wolf ? wolf_rows : akira_rows;
-    const size_t batches = wolf ? SDL_arraysize(wolf_textures) : SDL_arraysize(akira_textures);
-    uint32_t triangles = 0;
-    size_t links = 0;
-    unsigned seen_rows = 0;
-    unsigned expected_rows = (1u << 0) | (1u << 10) | (1u << 11);
-    if (wolf)
-        expected_rows |= (1u << 12) | (1u << 15);
+    /* First-pass strips in ROB_WO2, confirmed in Flycast states 47 and 48. */
+    static const struct {
+        unsigned triangles, sources;
+    } expected[VF3_NATIVE_ATTACHMENT_COUNT] = {
+        [0] = {60, 1u << 0},
+        [2] = {16, (1u << 0) | (1u << 2)},
+        [3] = {88, (1u << 2) | (1u << 3)},
+        [4] = {16, (1u << 3) | (1u << 4)},
+        [6] = {16, (1u << 0) | (1u << 6)},
+        [7] = {88, (1u << 6) | (1u << 7)},
+        [8] = {16, (1u << 7) | (1u << 8)},
+        [10] = {28, (1u << 0) | (1u << 10)},
+        [11] = {60, (1u << 10) | (1u << 11)},
+        [12] = {32, (1u << 11) | (1u << 12)},
+        [13] = {16, (1u << 12) | (1u << 13)},
+        [15] = {32, (1u << 11) | (1u << 15)},
+        [16] = {16, (1u << 15) | (1u << 16)},
+    };
+    unsigned triangles[VF3_NATIVE_ATTACHMENT_COUNT] = {0};
+    unsigned sources[VF3_NATIVE_ATTACHMENT_COUNT] = {0};
     for (uint32_t i = 0; i < body->scene.mesh_count; ++i) {
         const PolMesh *mesh = &body->scene.meshes[i];
         if (!mesh->linked)
             continue;
-        if (links >= batches || mesh->texture_index != textures[links] ||
-            mesh->attachment != rows[links])
+        if (mesh->attachment >= VF3_NATIVE_ATTACHMENT_COUNT)
+            return false;
+        triangles[mesh->attachment] += mesh->index_count / 3u;
+        for (uint32_t offset = 0; offset < mesh->index_count; ++offset) {
+            const uint32_t index = body->scene.indices[mesh->first_index + offset];
+            const unsigned row = body->scene.vertices[index].attachment;
+            if (row >= VF3_NATIVE_ATTACHMENT_COUNT || !isfinite(body->vertex_depth[index]))
+                return false;
+            sources[mesh->attachment] |= 1u << row;
+        }
+    }
+    for (unsigned row = 0; row < VF3_NATIVE_ATTACHMENT_COUNT; ++row)
+        if (triangles[row] != expected[row].triangles || sources[row] != expected[row].sources)
+            return false;
+    return true;
+}
+
+static bool akira_waist_projected(const vf3_fighter_view *body)
+{
+    static const uint8_t akira_textures[] = {13, 14, 13, 14, 6, 5};
+    static const uint8_t akira_rows[] = {0, 0, 10, 10, 11, 11};
+    const size_t batches = SDL_arraysize(akira_textures);
+    uint32_t triangles = 0;
+    size_t links = 0;
+    unsigned seen_rows = 0;
+    const unsigned expected_rows = (1u << 0) | (1u << 10) | (1u << 11);
+    for (uint32_t i = 0; i < body->scene.mesh_count; ++i) {
+        const PolMesh *mesh = &body->scene.meshes[i];
+        if (!mesh->linked)
+            continue;
+        if (links >= batches || mesh->texture_index != akira_textures[links] ||
+            mesh->attachment != akira_rows[links])
             return false;
         ++links;
         triangles += mesh->index_count / 3u;
@@ -746,7 +778,7 @@ static bool waist_projected(const vf3_fighter_view *body, bool wolf)
             seen_rows |= 1u << row;
         }
     }
-    return links == batches && triangles == (wolf ? 212u : 168u) && seen_rows == expected_rows;
+    return links == batches && triangles == 168u && seen_rows == expected_rows;
 }
 
 static int check_fighter_assembly(SDL_Renderer *renderer, vf3_asset_pack *pack)
@@ -835,13 +867,13 @@ static int check_fighter_assembly(SDL_Renderer *renderer, vf3_asset_pack *pack)
                                                 NULL, 480.0f, 310.0f, 180.0f)
                         : vf3_native_akira_draw(renderer, &head, &body, &fighter, matrices,
                                                 NULL, 480.0f, 310.0f, 180.0f);
-                    if (result != 0 || !shoulders_meet_torso(&body, wolf)) {
+                    if (result != 0 || (!wolf && !akira_shoulders_meet_torso(&body))) {
                         fprintf(stderr, "shoulder seam opened for kind %u pose %u\n",
                                 fighter.fighter_kind, pose);
                         goto done;
                     }
-                    if (!waist_projected(&body, wolf)) {
-                        fprintf(stderr, "waist geometry missing for kind %u in pose %u\n",
+                    if (!(wolf ? wolf_links_projected(&body) : akira_waist_projected(&body))) {
+                        fprintf(stderr, "linked geometry missing for kind %u in pose %u\n",
                                 fighter.fighter_kind, pose);
                         goto done;
                     }

@@ -376,7 +376,7 @@ void pol_scene_free(PolScene *scene)
     memset(scene, 0, sizeof *scene);
 }
 
-/* The Akira hip records use the retail 0x11 textured indexed-strip command
+/* Fighter link records use the retail 0x11 textured indexed-strip command
  * (0x8c0568a0). Its signed vertex index is relative to the current record's
  * vertex buffer. The two UV halfwords use the divisor of command 0x0b. */
 static int parse_link_strips(PolBuild *b, const uint8_t *commands,
@@ -543,16 +543,36 @@ int pol_scene_parse_linked(const void *vdata, uint32_t size,
     free(build.sources);
     PolMeshVertex *link_sources = NULL;
     uint32_t link_count = 0, link_capacity = 0;
-    uint32_t previous_base = 0;
+    uint32_t queue_stack[48];
+    unsigned queue_depth = 0;
     uint32_t material_count = 0;
     const uint8_t *materials = NULL;
     for (uint32_t i = 0; rc == 0 && i < node_count; ++i) {
-        if (nodes[i].reuse_previous_base)
-            link_count = previous_base;
-        previous_base = link_count;
+        const unsigned flags = nodes[i].queue_flags;
+        if (flags & POL_LINK_POP_BEFORE) {
+            if (!queue_depth) {
+                rc = -2;
+                break;
+            }
+            link_count = queue_stack[--queue_depth];
+        }
+        if (flags & POL_LINK_PUSH_BEFORE) {
+            if (queue_depth == sizeof queue_stack / sizeof queue_stack[0]) {
+                rc = -2;
+                break;
+            }
+            queue_stack[queue_depth++] = link_count;
+        }
         rc = parse_link_node(&build, data, size, header.texture_count, &nodes[i],
                              &link_sources, &link_count, &link_capacity, &materials,
                              &material_count);
+        if (rc == 0 && (flags & POL_LINK_PUSH_AFTER)) {
+            if (queue_depth == sizeof queue_stack / sizeof queue_stack[0]) {
+                rc = -2;
+                break;
+            }
+            queue_stack[queue_depth++] = link_count;
+        }
     }
     free(link_sources);
     if (rc != 0) {
