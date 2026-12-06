@@ -353,6 +353,26 @@ Uma nova execução do callback `0x0c0a7f5a` com o GD-ROM real conectado elimina
 
 O helper chamado pelo slot 24, `0x0c034848`, agora tem port em `src/fight/scene_object_current_set.c`: ele lê o singleton em `0x0c0ea2ec`, grava `R4` em `singleton+28` e retorna `R0=1`, conforme as quatro instruções retail. A captura `intro_scene_current_set_pair` contém 44 entradas; C e adapter gerado coincidem em todos os registradores e nos 16 MiB de RAM. As mutações do endereço de store e do valor de retorno foram detectadas (2/2). O dispatcher `0x0c035b32` agora pode resolver esse alvo sem adapter gerado.
 
+O hash de nome chamado durante a enumeração de objetos, `0x0c04360a`, agora também está em C (`src/fight/scene_object_string_hash.c`). Ele soma os bytes ASCII após dobrar `a`–`z` para maiúsculas, aplica a semente retail `0xda` e retorna o byte baixo da soma deslocada por dois bits. Na captura `intro_scene_string_hash_pair`, os 37 checkpoints passam contra o adapter gerado, com igualdade de registradores, PC e RAM. As mutações da semente e do deslocamento foram detectadas (2/2). A captura cobre os nomes encontrados nessa execução; a conclusão do callback e os demais workers de cache seguem pendentes.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc-series 0x0c0a7f5a:1:0:0 `
+    --reference-state-pc-series 0x0c04360a:1:0:0 `
+    --reference-title --timeout 120 --out extract/analysis/intro_scene_string_hash_pair
+cmake --build build --target vf3introdispatch
+.\build\vf3introdispatch.exe `
+    extract/analysis/intro_scene_string_hash_pair/reference_state.bin.0c04360c.000000 `
+    unused event-string-hash-native
+python tools/mutate.py --port src/fight/scene_object_string_hash.c `
+    --exe build/vf3introdispatch.exe `
+    --mutations tests/scene_object_string_hash_mutations.json `
+    --target vf3introdispatch --timeout 300 `
+    --test-arg extract/analysis/intro_scene_string_hash_pair/reference_state.bin.0c04360c.000000 `
+    --test-arg unused --test-arg event-string-hash-native
+```
+
 ```powershell
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
     --hle-bios --reference-frame 150 --reference-state-ta 148 `
