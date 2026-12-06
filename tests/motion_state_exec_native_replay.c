@@ -43,6 +43,7 @@ static const struct scenario scenarios[] = {
 static const struct scenario *current;
 static int g_calls, n_calls;
 static uint32_t g_pr, n_pr, g_arg, n_arg;
+int vf3_motion_state_exec_entry(vf3_matrix_state *s, const vf3_ram_map *ram);
 
 static void w16(uint8_t *ram, uint32_t a, uint16_t v)
 { memcpy(ram + (a - RAM_BASE), &v, 2); }
@@ -120,12 +121,32 @@ static int compare_one(const struct scenario *sc)
     vf3_family_override = guest_hook;
     const int ok_g = vf3_matrix_family(0x8c0357bcu, &gs, &gmap);
     vf3_family_override = NULL;
+    const int expected_calls = g_calls;
+    const uint32_t expected_pr = g_pr, expected_arg = g_arg;
+
+    uint8_t *readable_ram = seed(sc);
+    vf3_matrix_state readable_state;
+    vf3_ram_map readable_map;
+    vf3_ram_win readable_window;
+    seed_guest(&readable_state, &readable_map, &readable_window, readable_ram, sc);
+    g_calls = 0;
+    vf3_family_override = guest_hook;
+    const int ok_readable = vf3_motion_state_exec_entry(&readable_state, &readable_map);
+    vf3_family_override = NULL;
+    const int readable_failed = !ok_readable || readable_map.oob ||
+        readable_state.pc != gs.pc || g_calls != expected_calls ||
+        g_pr != expected_pr || g_arg != expected_arg ||
+        memcmp(readable_state.v, gs.v, sizeof gs.v) || memcmp(readable_ram, g, RAM_SIZE);
+    free(readable_ram);
+    if (readable_failed)
+        fprintf(stderr, "  readable entry differs from SH-4 translation (ok=%d, calls=%d/%d)\n",
+                ok_readable, g_calls, expected_calls);
 
     vf3_native_aim a; seed_native(&a, n, sc);
     n_calls = 0; n_pr = n_arg = 0;
     const int ok_n = vf3_native_motion_state_exec(&a, native_handler);
 
-    int bad = 0;
+    int bad = readable_failed;
     if (!ok_g || gmap.oob || !ok_n) {
         fprintf(stderr, "  run failed: generated %d/%u native %d\n",
                 ok_g, gmap.oob, ok_n); bad++;
@@ -139,9 +160,9 @@ static int compare_one(const struct scenario *sc)
                     r, v, gs.v[r]); bad++;
         }
     }
-    if (n_calls != g_calls || n_pr != g_pr || n_arg != g_arg) {
+    if (n_calls != expected_calls || n_pr != expected_pr || n_arg != expected_arg) {
         fprintf(stderr, "  callback view: calls %d/%d pr %08x/%08x arg %08x/%08x\n",
-                n_calls, g_calls, n_pr, g_pr, n_arg, g_arg); bad++;
+                n_calls, expected_calls, n_pr, expected_pr, n_arg, expected_arg); bad++;
     }
     if (memcmp(n, g, RAM_SIZE) != 0) {
         size_t at = 0;
