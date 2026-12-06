@@ -1,0 +1,31 @@
+This is the small delta to the local Flycast VF3 capture instrumentation.
+It makes the queue callback serialize AICA RAM after the actual SH-4 store,
+then lets a capture select a matching word by its ARAM offset. The rest of the
+reference hooks are maintained in the ignored tools/emu/flycast checkout.
+
+diff --git a/core/hw/holly/sb_mem.cpp b/core/hw/holly/sb_mem.cpp
+--- a/core/hw/holly/sb_mem.cpp
++++ b/core/hw/holly/sb_mem.cpp
+@@
+ 	case 7:
+ 		// AICA ram
+-		if ((addr & ARAM_MASK) < 0x500)
+-			vf3DumpAicaQueueWrite(addr & ARAM_MASK, data, sizeof(T));
+ 		WriteMemArr(&aica::aica_ram[0], addr & ARAM_MASK, data);
++		if ((addr & ARAM_MASK) < 0x500)
++			vf3DumpAicaQueueWrite(addr & ARAM_MASK, data, sizeof(T));
+ 		return;
+
+diff --git a/core/hw/sh4/vf3dump.cpp b/core/hw/sh4/vf3dump.cpp
+--- a/core/hw/sh4/vf3dump.cpp
++++ b/core/hw/sh4/vf3dump.cpp
+@@
+     static const char *commandState = getenv("VF3_AICA_COMMAND_STATE");
+     static const char *command = getenv("VF3_AICA_COMMAND_WORD");
++    static const char *commandOffset = getenv("VF3_AICA_COMMAND_OFFSET");
+     static bool dumped = false;
+     if (dumped || !commandState || !command || offset < 0x400u || bytes != 4 ||
+-        value != std::strtoul(command, nullptr, 0))
++        value != std::strtoul(command, nullptr, 0) ||
++        (commandOffset && offset != std::strtoul(commandOffset, nullptr, 0)))
+         return;

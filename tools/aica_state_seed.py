@@ -15,8 +15,14 @@ REG_OFFSET = ARAM_OFFSET + ARAM_BYTES + 16
 CHANNEL_OFFSET = REG_OFFSET + REG_BYTES
 
 
-def extract(source: Path) -> bytes:
+def extract(source: Path, command_state: bool = False) -> bytes:
     block = source.read_bytes()
+    if command_state:
+        if len(block) < 16:
+            raise ValueError("command-state capture is shorter than its 16-byte header")
+        offset, value, sample = struct.unpack_from("<IIQ", block)
+        print(f"command store: ARAM[0x{offset:04x}] = 0x{value:08x}, sample {sample}")
+        block = block[16:]
     if len(block) not in (2_137_886, 2_137_930):
         raise ValueError(f"unsupported Flycast AICA state length {len(block)}")
     version, ram_size = struct.unpack_from("<II", block)
@@ -42,6 +48,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="raw state written by Flycast's AICA serializer")
     parser.add_argument("--out", type=Path, help="write the native-tick seed")
+    parser.add_argument("--command-state", action="store_true",
+                        help="source has the 16-byte header written by --reference-aica-command")
     parser.add_argument("--inspect-ram", type=lambda value: int(value, 0), action="append",
                         default=[], metavar="OFFSET",
                         help="print a 32-bit ARAM word from the captured state; repeatable")
@@ -49,7 +57,7 @@ def main() -> int:
     if args.out is None and not args.inspect_ram:
         parser.error("provide --out, --inspect-ram, or both")
     try:
-        data = extract(args.source)
+        data = extract(args.source, args.command_state)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     if args.inspect_ram:

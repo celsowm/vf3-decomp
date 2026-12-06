@@ -798,25 +798,35 @@ for the live ARM queue state.
 is read identically on both sides of the seed cycle and has no intervening
 ARM store. At cycle `1,955,801,792`, the reads at `0x44` bracket the helper
 state with `0x38`; the generated seed therefore restores that measured word.
-The replay still returns `r0=0xffffff00` with six SH-4 register differences
-and 226 RAM bytes different, exactly as with the unmodified seed. This repairs
-the measured cursor word in the replay fixture; it does not repair the missing
-queue command. A capture targeted at the next SH-4 instruction after the
-producer's store still serializes zero at `0x438`, even though the ARM bus trace
-later reads `0x011100a0` there. Treat the serialized AICA snapshot as a
-non-atomic view of this live producer/consumer sequence, not as proof that the
-retail SH-4 store failed.
+By itself, that seed correction still returns `r0=0xffffff00` with six SH-4
+register differences and 226 RAM bytes different. The helper's entry snapshot
+is not cycle-coherent with the running queue; use the ARM bus trace for the
+live cursor and command sequence.
 
 The readable C producer at `0x0c040f1e` already replays to `0x0c040c6e` with all
 37 registers and the full 16 MiB SH-4 RAM matching the Flycast return state; it
 records one AICA device write and no unowned calls. This proves the producer's
-SH-4-visible behavior for that capture. The isolated helper still differs in
-six registers and 226 RAM bytes, and its native ARM event sequence reaches the
-consumer later than Flycast. The native helper emits no SH-4 write to `0x44`;
-it only writes the queue slot at `0x454`. Keep the trace-bracketed seed
-correction confined to the replay fixture; the selector remains on its
-adapter route until the ARM event sequence and helper RAM writes match the
-retail state.
+SH-4-visible behavior for that capture. The initial AICA command probe stopped
+at the first word (`0x011100a0` at `0x438`) and therefore omitted the six later
+words in the same SH-4 burst. The helper consumed the first word but then
+timed out on that incomplete seed.
+
+`vf3DumpAicaQueueWrite` now serializes the AICA state after `WriteMemArr`, and
+`--reference-aica-command-offset` selects which duplicate word occurrence to
+capture. Targeting `0x071100a0` at `0x450` captures the complete burst:
+`0x011100a0` through `0x071100a0` at `0x438..0x450`, with cursor `0x38`.
+Seeding the helper from this state changes the result to `r0=0`, with all 37
+SH-4 registers equal to the Flycast return snapshot. The full 16 MiB RAM still
+has 216 differing bytes, beginning in the `0x0c00e000` work area. The native
+ARM trace matches 105,975 consecutive reference writes from the aligned capture
+window; it diverges near the tail and records 106,277 writes versus 110,406 in
+the reference window. This is a successful helper return with a remaining RAM
+and late ARM-event mismatch, not proof of full intro parity.
+
+The helper still runs through its existing adapter route. The readable C
+producer is confirmed, but the helper itself remains to be rewritten from its
+runtime SH-4 bytes and validated with the native AICA schedule. Keep the
+trace-bracketed cursor correction confined to the replay fixture.
 
 The producer capture and native replay used for this check are reproducible
 with:
@@ -836,20 +846,35 @@ python tools/state_ram.py `
     --expect extract/analysis/intro_audio_queue_pair/expected_return.ram
 ```
 
-The Flycast state hook checks the PC after fetching the next opcode; a requested
-PC of `0x0c040f54` therefore snapshots before instruction `0x0c040f52`. That
-capture is after the producer's store at `0x0c040f50`. Inspect its serialized
-queue words with:
+Capture the full queue burst after the last store, while also pairing the
+helper entry with the return that has the same PR. The reference hook writes
+the command-state snapshot after the selected AICA RAM store:
 
 ```powershell
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
     --hle-bios --reference-frame 150 --reference-state-ta 148 `
-    --reference-state-pc 0x0c040f54 --reference-aica-state-pc 0x0c040f54 `
-    --reference-pcm --reference-title --timeout 60 `
-    --out extract/analysis/intro_aica_producer_after_store3
+    --reference-state-pc 0x0c0406b2 --reference-state-pc 0x0c0c621c `
+    --reference-aica-state-pc 0x0c0406b2 `
+    --reference-pcm --reference-title `
+    --reference-aica-command 0x071100a0 --reference-aica-command-offset 0x450 `
+    --timeout 60 --out extract/analysis/intro_aica_queue_burst_pair
 python tools/aica_state_seed.py `
-    extract/analysis/intro_aica_producer_after_store3/reference_aica_state.bin `
-    --inspect-ram 0x44 --inspect-ram 0x438 --inspect-ram 0x454
+    extract/analysis/intro_aica_queue_burst_pair/reference_aica_command.bin `
+    --command-state --out extract/analysis/intro_aica_queue_burst_pair/aica_seed.bin
+python tools/aica_state_seed.py `
+    extract/analysis/intro_aica_queue_burst_pair/reference_aica_command.bin `
+    --command-state --inspect-ram 0x44 --inspect-ram 0x438 --inspect-ram 0x43c `
+    --inspect-ram 0x440 --inspect-ram 0x444 --inspect-ram 0x448 `
+    --inspect-ram 0x44c --inspect-ram 0x450
+cmake --build build --target vf3introaicadispatch
+.\build\vf3introaicadispatch.exe `
+    extract\analysis\intro_aica_queue_burst_pair\aica_seed.bin `
+    extract\analysis\intro_aica_queue_burst_pair\reference_state.bin.0c0406b4 `
+    extract\analysis\intro_aica_queue_burst_pair\reference_state.bin.0c0c621e
+python tools/oracle/arm_write_compare.py `
+    extract/analysis/intro_audio_helper_arm_full/reference_arm.bin `
+    build/intro_aica_native_writes.bin `
+    --cycle-range 1955804928 2017899000
 ```
 
 ```powershell

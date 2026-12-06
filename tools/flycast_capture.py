@@ -105,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="dump the sound RAM on the first AICA key-on during PCM capture")
     parser.add_argument("--reference-aica-command", type=lambda value: int(value, 0), metavar="WORD",
                         help="capture AICA state when the SH-4 posts this command word")
+    parser.add_argument("--reference-aica-command-offset", type=lambda value: int(value, 0), metavar="OFFSET",
+                        help="limit --reference-aica-command capture to this ARAM offset")
     parser.add_argument("--reference-arm", action="store_true",
                         help="capture ARM7 bus events with the Flycast ARM observer")
     parser.add_argument("--reference-arm-read-pc", type=lambda value: int(value, 0), metavar="PC",
@@ -174,6 +176,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.reference_aica_command is not None and (not args.reference_pcm or
                 not 0 <= args.reference_aica_command <= 0xffffffff):
             raise ValueError("--reference-aica-command requires --reference-pcm and a 32-bit command word")
+        if args.reference_aica_command_offset is not None and (
+                args.reference_aica_command is None or
+                not 0 <= args.reference_aica_command_offset < 0x200000 or
+                args.reference_aica_command_offset & 3):
+            raise ValueError("--reference-aica-command-offset requires a command and an aligned ARAM offset")
         if args.reference_arm and args.reference_frame is None:
             raise ValueError("--reference-arm requires --reference-frame")
         if args.reference_arm_read_pc is not None and (not args.reference_arm or
@@ -290,6 +297,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.reference_aica_command is not None:
         env["VF3_AICA_COMMAND_WORD"] = hex(args.reference_aica_command)
         env["VF3_AICA_COMMAND_STATE"] = str(aica_command_path)
+        if args.reference_aica_command_offset is not None:
+            env["VF3_AICA_COMMAND_OFFSET"] = hex(args.reference_aica_command_offset)
     if args.reference_arm:
         env["VF3_ARM_TRACE"] = str(arm_path)
     if args.reference_arm_read_pc is not None:
