@@ -34,6 +34,9 @@
  *   VF3_DUMP_NORAM=1        write the registers only, no RAM window (the
  *                          interrupt handlers' entry states: the RAM is the
  *                          game's, 16 MiB per dump is pure waste)
+ *   VF3_DUMP_AICA_PC=<pc>   also serialize AICA registers, sound RAM, channels
+ *                          and ARM7 state at this post-fetch PC
+ *   VF3_DUMP_AICA_STATE=<file>  output file for that AICA serialization
  *   VF3_HITS=<file>        write the hits table (pc,hits) as csv
  *   VF3_PCM_DUMP=<file>    write 44.1 kHz signed 16-bit stereo (left/right)
  */
@@ -554,6 +557,32 @@ void vf3DumpCheck(u32 pc) {
             }
         }
     }
+    /* A SH-4 RAM/register snapshot cannot reproduce an AICA mailbox service:
+     * retain Flycast's serialized sound-chip state at the same instruction. */
+    static const char *aicaStatePath = getenv("VF3_DUMP_AICA_STATE");
+    static const char *aicaStatePcEnv = getenv("VF3_DUMP_AICA_PC");
+    static const u32 aicaStatePc = aicaStatePcEnv ? (u32)strtoul(aicaStatePcEnv, nullptr, 0) : 0;
+    static bool aicaStateDone = false;
+    if (!aicaStateDone && aicaStatePath && *aicaStatePath && aicaStatePcEnv &&
+        (pc & 0x1FFFFFFF) == (aicaStatePc & 0x1FFFFFFF)) {
+        aicaStateDone = true;
+        Serializer size;
+        aica::serialize(size);
+        std::vector<u8> data(size.size());
+        Serializer state(data.data(), data.size());
+        aica::serialize(state);
+        FILE *file = fopen(aicaStatePath, "wb");
+        if (!file) {
+            fprintf(stderr, "[vf3dump] cannot write AICA state %s\n", aicaStatePath);
+        } else {
+            const size_t written = fwrite(data.data(), 1, data.size(), file);
+            if (fclose(file) != 0 || written != data.size())
+                fprintf(stderr, "[vf3dump] incomplete AICA state %s\n", aicaStatePath);
+            else
+                fprintf(stderr, "[vf3dump] wrote AICA state %s at pc %08x (%zu bytes)\n",
+                        aicaStatePath, pc, written);
+        }
+    }
     if (statePath == nullptr)
         return;
     static const char *startTaIndex = getenv("VF3_DUMP_TA_INDEX");
@@ -573,6 +602,8 @@ void vf3DumpCheck(u32 pc) {
             char path[1024];
             dumpName(path, sizeof path, statePath, t.pc, t.hits - 1, true);
             writeState(&Sh4cntx, path, t.noRam);
+            fprintf(stderr, "[vf3state] instruction %08x cycle %llu\n", pc - 2u,
+                    (unsigned long long)sh4_sched_now64());
             vf3DumpPvrStateOnce();
             continue;
         }
@@ -584,6 +615,8 @@ void vf3DumpCheck(u32 pc) {
         char path[1024];
         dumpName(path, sizeof path, statePath, t.pc, t.hits - 1, false);
         writeState(&Sh4cntx, path, t.noRam);
+        fprintf(stderr, "[vf3state] instruction %08x cycle %llu\n", pc - 2u,
+                (unsigned long long)sh4_sched_now64());
         vf3DumpPvrStateOnce();
     }
 }

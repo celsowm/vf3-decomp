@@ -125,6 +125,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--reference-state-pc-series", action="append", default=[],
                         metavar="PC:EVERY:SKIP[:NORAM]",
                         help="dump a repeated PC series; EVERY=1 records each hit, NORAM=1 keeps only registers")
+    parser.add_argument("--reference-aica-state-pc", type=lambda value: int(value, 0), metavar="PC",
+                        help="dump Flycast's serialized AICA state when this SH-4 PC executes")
     parser.add_argument("--reference-state-ta", type=int, metavar="INDEX",
                         help="start matching state PCs after this TA list-init marker")
     parser.add_argument("--reference-write-range", nargs=2, type=lambda value: int(value, 0),
@@ -210,6 +212,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.reference_state_ta is not None and (not state_pc_specs or
                 not 0 <= args.reference_state_ta < args.reference_frame):
             raise ValueError("--reference-state-ta requires a state PC and a marker before --reference-frame")
+        if args.reference_aica_state_pc is not None and (args.reference_frame is None or
+                not 0 <= args.reference_aica_state_pc <= 0xFFFFFFFF or args.reference_aica_state_pc & 1):
+            raise ValueError("--reference-aica-state-pc requires --reference-frame and an aligned 32-bit PC")
         if args.reference_write_range:
             address, length = args.reference_write_range
             if (args.reference_frame is None or not 0 <= address <= 0xffffffff or length <= 0 or
@@ -305,6 +310,9 @@ def main(argv: list[str] | None = None) -> int:
         env["VF3_DUMP_PC"] = ",".join(state_pc_specs)
     if args.reference_state_ta is not None:
         env["VF3_DUMP_TA_INDEX"] = str(args.reference_state_ta)
+    if args.reference_aica_state_pc is not None:
+        env["VF3_DUMP_AICA_STATE"] = str(out / "reference_aica_state.bin")
+        env["VF3_DUMP_AICA_PC"] = hex((args.reference_aica_state_pc + 2) & 0xFFFFFFFF)
     if args.reference_write_range:
         address, length = args.reference_write_range
         env["VF3_DUMP_WRITE_RANGE"] = f"{address:x},{length:x}"

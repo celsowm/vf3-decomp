@@ -76,11 +76,19 @@ selected ARM instruction in addition to the standard protocol reads.
 
 `--reference-state-pc` captures registers and RAM on the first execution of
 the requested instruction. It selects the interpreter and converts the
-instruction address to the post-fetch PC expected by the hook. For multiple
+instruction address to the post-fetch PC expected by the hook. The snapshot's
+registers and RAM are still pre-execution: replay the opcode at `marker_pc - 2`
+without undoing its stack or register effects. For multiple
 PCs, the dump filename contains that post-fetch PC. A path that never
 executes produces no dump. Delay-slot execution bypasses this hook.
+Each captured state also logs the absolute SH-4 scheduler cycle, so two PCs in
+one callback can be paired with both register state and elapsed machine time.
 `--reference-state-ta INDEX` starts observing those PCs after the
 specified TA marker, so repeated code can be sampled in a known frame.
+`--reference-aica-state-pc PC` serializes the AICA state at the same
+post-fetch SH-4 PC to `reference_aica_state.bin`. It is captured independently
+of the SH-4 RAM dump because sound RAM, AICA registers, channels and ARM7 state
+are not present in that dump.
 
 In `core/hw/mem/addrspace.cpp`, include `hw/sh4/vf3dump.h` and call
 `vf3DumpRamWrite(addr, data, sizeof(T))` at the start of `writet`.
