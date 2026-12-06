@@ -122,6 +122,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--reference-state-pc", type=lambda value: int(value, 0),
                         action="append", default=[], metavar="PC",
                         help="dump Flycast registers and RAM on the first execution of PC; repeatable")
+    parser.add_argument("--reference-state-pc-series", action="append", default=[],
+                        metavar="PC:EVERY:SKIP[:NORAM]",
+                        help="dump a repeated PC series; EVERY=1 records each hit, NORAM=1 keeps only registers")
     parser.add_argument("--reference-state-ta", type=int, metavar="INDEX",
                         help="start matching state PCs after this TA list-init marker")
     parser.add_argument("--reference-write-range", nargs=2, type=lambda value: int(value, 0),
@@ -190,7 +193,21 @@ def main(argv: list[str] | None = None) -> int:
                 len(args.reference_state_pc) > 8 or
                 any(pc & 1 or not 0 <= pc <= 0xFFFFFFFF for pc in args.reference_state_pc)):
             raise ValueError("--reference-state-pc requires --reference-frame and up to eight aligned 32-bit PCs")
-        if args.reference_state_ta is not None and (not args.reference_state_pc or
+        state_pc_specs = [f"{(pc + 2) & 0xFFFFFFFF:#x}" for pc in args.reference_state_pc]
+        for spec in args.reference_state_pc_series:
+            fields = spec.split(":")
+            if len(fields) not in (3, 4):
+                raise ValueError("state PC series must be PC:EVERY:SKIP[:NORAM]")
+            pc, every, skip = (int(fields[i], 0) for i in range(3))
+            noram = int(fields[3], 0) if len(fields) == 4 else 0
+            if pc & 1 or not 0 <= pc <= 0xFFFFFFFF or every < 1 or skip < 0 or noram not in (0, 1):
+                raise ValueError("invalid state PC series values")
+            state_pc_specs.append(f"{(pc + 2) & 0xFFFFFFFF:#x}:{every}:{skip}:{noram}")
+        if len(state_pc_specs) > 8:
+            raise ValueError("state PC capture supports at most eight targets")
+        if args.reference_state_pc_series and args.reference_frame is None:
+            raise ValueError("--reference-state-pc-series requires --reference-frame")
+        if args.reference_state_ta is not None and (not state_pc_specs or
                 not 0 <= args.reference_state_ta < args.reference_frame):
             raise ValueError("--reference-state-ta requires a state PC and a marker before --reference-frame")
         if args.reference_write_range:
@@ -282,10 +299,10 @@ def main(argv: list[str] | None = None) -> int:
         env["VF3_TA_SPRITE_TRACE"] = "1"
     if args.reference_ta_word is not None:
         env["VF3_TA_TRACE_WORD"] = hex(args.reference_ta_word)
-    if args.reference_state_pc:
+    if state_pc_specs:
         env["VF3_DUMP_STATE"] = str(out / "reference_state.bin")
         # The interpreter's hook receives the PC after fetching the opcode.
-        env["VF3_DUMP_PC"] = ",".join(hex((pc + 2) & 0xFFFFFFFF) for pc in args.reference_state_pc)
+        env["VF3_DUMP_PC"] = ",".join(state_pc_specs)
     if args.reference_state_ta is not None:
         env["VF3_DUMP_TA_INDEX"] = str(args.reference_state_ta)
     if args.reference_write_range:
