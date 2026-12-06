@@ -732,8 +732,47 @@ python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.e
 
 `EVERY:SKIP:NORAM` controls the repeated-PC capture; `NORAM=1` keeps these
 pairing snapshots small. Omit the final `:1` to retain full RAM at each hit.
-The first paired capture has matching PR (`0x0c096fe0`), but the native
-callback replay still diverges: its `0x0c0406b2` call returns zero, so it skips
-the retail's `0x0c096864` actor setup. Until that helper path is explained by a
-same-call capture, `0x0c0c61a8` remains on the adapter route rather than being
-registered as a readable port.
+The selector's `0x0c0406b2` dependency polls the AICA ARM7 mailbox. A SH-4
+snapshot alone starts the native model with the wrong sound-chip state, so a
+replay from it cannot establish the helper's return value. Capture and seed
+the serialized AICA state at the helper entry as well:
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc 0x0c0406b2 --reference-aica-state-pc 0x0c0406b2 `
+    --reference-title --timeout 60 --out extract/analysis/intro_aica_service_state
+python tools/aica_state_seed.py `
+    extract/analysis/intro_aica_service_state/reference_aica_state.bin `
+    --out extract/analysis/intro_aica_service_state/aica_seed.bin
+```
+
+The paired capture has entry `0x0c0406b4` and return `0x0c0c621e`, with the
+same `PR=0x0c0c621c`; the absolute cycles are 1,955,801,792 and 2,017,898,176
+(62,096,384 cycles elapsed). `aica_state_seed.py` extracts the live AICA
+registers, ARAM, channels and ARM7 state into a native-tick seed. A SH-4-only
+replay still uses the native model's mailbox fallback, so its matching return
+registers are not a valid hardware comparison. With the AICA clocked, the
+native helper times out with `r0=0xffffff00`; at the measured interval its ARM7
+is at PC `0x09a0`, while Flycast's captured ARM7 is at `0x11e4`. The bounded
+reference ARM trace contains 113,494 bus records and 629 queue accesses. The
+selector remains on its adapter route until the ARM7 service path and the
+helper's RAM writes match the retail state.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc 0x0c0406b2 --reference-state-pc 0x0c0c621c `
+    --reference-aica-state-pc 0x0c0406b2 `
+    --reference-title --timeout 60 --out extract/analysis/intro_audio_helper_pair
+python tools/aica_state_seed.py `
+    extract/analysis/intro_audio_helper_pair/reference_aica_state.bin `
+    --out extract/analysis/intro_audio_helper_pair/aica_seed.bin
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-title --reference-arm `
+    --reference-arm-window 1955801792 2017898176 --timeout 60 `
+    --out extract/analysis/intro_audio_helper_arm_window
+python tools/oracle/arm_trace.py `
+    extract/analysis/intro_audio_helper_arm_window/reference_arm.bin `
+    --out extract/analysis/intro_audio_helper_arm_window/report.json
+```
