@@ -13,6 +13,7 @@ int vf3_intro_actor_activate_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_intro_demo_loop_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_scene_event_dispatch_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_scene_object_dispatch_c(vf3_matrix_state *, const vf3_ram_map *);
+int vf3_scene_object_enumerate_c(vf3_matrix_state *, const vf3_ram_map *);
 
 static vf3_matrix_state observed;
 static int reached;
@@ -26,9 +27,11 @@ static void trace_family_call(uint32_t entry, vf3_matrix_state *state,
     (void)ram;
     (void)ok;
     if (call_trace_count++ < 128) {
-        fprintf(stderr, "call[%u] %08x r4=%08x r5=%08x pr=%08x sp=%08x\n",
-                call_trace_count - 1, entry, state->v[4], state->v[5],
-                state->v[16], state->v[15]);
+        fprintf(stderr, "call[%u] %08x r0-r7=%08x,%08x,%08x,%08x,%08x,%08x,%08x,%08x "
+                        "pr=%08x sp=%08x\n",
+                call_trace_count - 1, entry, state->v[0], state->v[1],
+                state->v[2], state->v[3], state->v[4], state->v[5],
+                state->v[6], state->v[7], state->v[16], state->v[15]);
     }
 }
 
@@ -115,8 +118,9 @@ int main(int argc, char **argv)
                       strcmp(argv[3], "event-target-trace") &&
                       strcmp(argv[3], "event-target-native") &&
                       strcmp(argv[3], "event-virtual-dispatch") &&
-                      strcmp(argv[3], "event-parser-child"))) {
-        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child>\n", argv[0]);
+                      strcmp(argv[3], "event-parser-child") &&
+                      strcmp(argv[3], "event-object-enumerate"))) {
+        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child|event-object-enumerate>\n", argv[0]);
         return 2;
     }
     if (!strcmp(argv[3], "event-target-native")) {
@@ -190,6 +194,48 @@ int main(int argc, char **argv)
                failed ? "FAIL" : "PASS");
         free(ram);
         free(reference);
+        return failed;
+    }
+    if (!strcmp(argv[3], "event-object-enumerate")) {
+        vf3_matrix_state generated = state;
+        uint8_t *generated_ram = malloc(VF3_NATIVE_RAM_LEN);
+        if (!generated_ram) return 2;
+        memcpy(generated_ram, ram, VF3_NATIVE_RAM_LEN);
+        vf3_ram_win generated_window = {.data = generated_ram,
+                                        .base = VF3_NATIVE_RAM_BASE,
+                                        .len = VF3_NATIVE_RAM_LEN};
+        vf3_ram_map generated_map = {0};
+        generated_map.wins = &generated_window;
+        generated_map.n = 1;
+        const int generated_ok = vf3_next_adapter(0x0c04379cu, &generated,
+                                                   &generated_map);
+        call_trace_count = 0;
+        vf3_family_enter = trace_family_call;
+        const int readable_ok = vf3_scene_object_enumerate_c(&state, &map);
+        vf3_family_enter = NULL;
+        int failed = generated_ok != readable_ok || map.oob != generated_map.oob ||
+                     state.pc != generated.pc || state.failed_pc != generated.failed_pc ||
+                     state.lost_pc != generated.lost_pc;
+        for (unsigned i = 0; i < 37; ++i) {
+            if (state.v[i] != generated.v[i]) {
+                fprintf(stderr, "register %u: readable %08x generated %08x\n",
+                        i, state.v[i], generated.v[i]);
+                failed = 1;
+            }
+        }
+        if (memcmp(ram, generated_ram, VF3_NATIVE_RAM_LEN)) {
+            (void)compare_ram_range(ram, generated_ram, VF3_NATIVE_RAM_BASE,
+                                    VF3_NATIVE_RAM_LEN);
+            failed = 1;
+        }
+        fprintf(stderr, "enumerator r4=%08x r5=%08x return=%08x pc=%08x oob=%u/%u\n",
+                input[4], input[5], state.v[0], state.pc, map.oob,
+                generated_map.oob);
+        free(generated_ram);
+        free(ram);
+        free(reference);
+        printf("intro scene-object enumerator C/generated replay: %s\n",
+               failed ? "FAIL" : "PASS");
         return failed;
     }
     if (!strcmp(argv[3], "event-virtual-dispatch")) {
