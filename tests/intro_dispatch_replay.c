@@ -13,6 +13,7 @@ int vf3_intro_actor_activate_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_intro_demo_loop_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_scene_event_dispatch_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_scene_object_dispatch_c(vf3_matrix_state *, const vf3_ram_map *);
+int vf3_scene_object_current_set_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_scene_object_method_dispatch_c(vf3_matrix_state *, const vf3_ram_map *, uint32_t);
 int vf3_scene_object_enumerate_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_scene_object_string_match_c(vf3_matrix_state *, const vf3_ram_map *, uint32_t);
@@ -370,6 +371,62 @@ static int method_init_capture_scan(const char *first_entry_path)
     return passed ? 0 : 1;
 }
 
+static int current_set_replay(const char *entry_path)
+{
+    const char *slash = strrchr(entry_path, '\\');
+    const char *forward = strrchr(entry_path, '/');
+    if (!slash || (forward && forward > slash)) slash = forward;
+    if (!slash) return 2;
+    const size_t dir_len = (size_t)(slash - entry_path) + 1;
+    unsigned passed = 0;
+    char path[1024];
+    for (unsigned specimen = 0;; ++specimen) {
+        if (snprintf(path, sizeof path, "%.*sreference_state.bin.0c03484a.%06u",
+                     (int)dir_len, entry_path, specimen) >= (int)sizeof path)
+            return 2;
+        uint32_t input[37];
+        uint8_t *ram = NULL;
+        if (!vf3_native_load_snapshot(path, 0, input, &ram)) {
+            if (!specimen) return 2;
+            break;
+        }
+        uint8_t *generated_ram = malloc(VF3_NATIVE_RAM_LEN);
+        if (!generated_ram) { free(ram); return 2; }
+        memcpy(generated_ram, ram, VF3_NATIVE_RAM_LEN);
+        vf3_ram_win window = {.data = ram, .base = VF3_NATIVE_RAM_BASE,
+                              .len = VF3_NATIVE_RAM_LEN};
+        vf3_ram_win generated_window = {.data = generated_ram,
+                                        .base = VF3_NATIVE_RAM_BASE,
+                                        .len = VF3_NATIVE_RAM_LEN};
+        vf3_ram_map map = {.wins = &window, .n = 1};
+        vf3_ram_map generated_map = {.wins = &generated_window, .n = 1};
+        vf3_matrix_state readable = {0}, generated = {0};
+        memcpy(readable.v, input, sizeof input);
+        memcpy(generated.v, input, sizeof input);
+        readable.budget = generated.budget = 4000000;
+        readable.gbr = generated.gbr = 0x0c16b880u;
+        readable.gbr_known = generated.gbr_known = 1;
+        const int c_ok = vf3_scene_object_current_set_c(&readable, &map);
+        const int generated_ok = vf3_next_adapter(0x0c034848u, &generated,
+                                                   &generated_map);
+        int failed = !c_ok || !generated_ok || readable.pc != generated.pc ||
+                     map.oob != generated_map.oob;
+        for (unsigned i = 0; i < 37; ++i)
+            if (readable.v[i] != generated.v[i]) failed = 1;
+        if (memcmp(ram, generated_ram, VF3_NATIVE_RAM_LEN)) failed = 1;
+        free(ram);
+        free(generated_ram);
+        if (failed) {
+            fprintf(stderr, "scene-object current-set mismatch at sample %u\n", specimen);
+            return 1;
+        }
+        ++passed;
+    }
+    printf("intro scene-object current-set C/generated replay: %u captured entries PASS\n",
+           passed);
+    return passed ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 4 || (strcmp(argv[3], "dispatch") && strcmp(argv[3], "logo") &&
@@ -383,15 +440,18 @@ int main(int argc, char **argv)
                       strcmp(argv[3], "event-object-enumerate") &&
                       strcmp(argv[3], "event-method52-dispatch") &&
                       strcmp(argv[3], "event-method24-dispatch") &&
+                      strcmp(argv[3], "event-current-set") &&
                       strcmp(argv[3], "event-method-init") &&
                       strcmp(argv[3], "event-method-init-scan"))) {
-        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child|event-parser-scan|event-object-enumerate|event-method52-dispatch|event-method24-dispatch|event-method-init|event-method-init-scan>\n", argv[0]);
+        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child|event-parser-scan|event-object-enumerate|event-method52-dispatch|event-method24-dispatch|event-current-set|event-method-init|event-method-init-scan>\n", argv[0]);
         return 2;
     }
     if (!strcmp(argv[3], "event-parser-scan"))
         return parser_capture_scan(argv[1]);
     if (!strcmp(argv[3], "event-method-init-scan"))
         return method_init_capture_scan(argv[1]);
+    if (!strcmp(argv[3], "event-current-set"))
+        return current_set_replay(argv[1]);
     if (!strcmp(argv[3], "event-target-native")) {
         uint32_t input_regs[37], expected_regs[37], ignored_regs[37];
         uint8_t *ram = NULL, *reference = NULL, *reference_entry = NULL;
