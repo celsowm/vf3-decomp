@@ -350,6 +350,7 @@ add_library(vf3core STATIC
     src/fight/cache_line_invalidate.c
     src/fight/scene_object_enumerate.c
     src/fight/scene_object_string_match.c
+    src/fight/scene_object_string_hash.c
     src/fight/scene_object_initialize.c
     src/fight/scene_replay_status.c
     src/fight/timed_boundary_effect.c

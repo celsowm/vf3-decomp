@@ -1,0 +1,20 @@
+[
+  {
+    "name": "preserve_retail_hash_seed",
+    "subs": [
+      [
+        "R(6) = 0xdau;",
+        "R(6) = 0xdbu;"
+      ]
+    ]
+  },
+  {
+    "name": "shift_hash_by_two_bits",
+    "subs": [
+      [
+        "R(6) >>= 2;",
+        "R(6) >>= 1;"
+      ]
+    ]
+  }
+]
