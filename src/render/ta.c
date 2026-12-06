@@ -172,17 +172,21 @@ static vf3_ta_prim *push_prim(vf3_ta_list *list)
     return &list->prims[list->count++];
 }
 
-/* Reserve one vertex in the list's arena and return its index. */
-static unsigned push_vertex(vf3_ta_list *list)
+/* Reserve contiguous vertices for one TA parameter. */
+static vf3_ta_vertex *push_vertices(vf3_ta_list *list, unsigned count)
 {
-    if (list->vcount == list->vcapacity) {
+    const unsigned needed = list->vcount + count;
+    if (needed > list->vcapacity) {
         unsigned cap = list->vcapacity ? 2 * list->vcapacity : 1024;
+        while (cap < needed) cap *= 2;
         vf3_ta_vertex *v = realloc(list->verts, (size_t)cap * sizeof *v);
-        if (!v) { list->vcapacity = list->vcount = 0; return 0; }
+        if (!v) return NULL;
         list->verts = v;
         list->vcapacity = cap;
     }
-    return list->vcount++;
+    vf3_ta_vertex *vertices = list->verts + list->vcount;
+    list->vcount = needed;
+    return vertices;
 }
 
 /* Decode one vertex from its words into a vertex.
@@ -305,6 +309,7 @@ static void decode_vertex(unsigned vtype, const uint32_t *w, int have_next, vf3_
  * floats. */
 static void decode_sprite(const uint32_t *w, vf3_ta_vertex *v)
 {
+    memset(v, 0, 4 * sizeof *v);
     v[0].x = f32(w[0]); v[0].y = f32(w[1]); v[0].z = f32(w[2]);
     v[1].x = f32(w[3]); v[1].y = f32(w[4]); v[1].z = f32(w[5]);
     v[2].x = f32(w[6]); v[2].y = f32(w[7]); v[2].z = f32(w[8]);
@@ -315,14 +320,14 @@ static void decode_sprite(const uint32_t *w, vf3_ta_vertex *v)
     v[2].v = ta_f16((uint16_t)w[14]); v[2].u = ta_f16((uint16_t)(w[14] >> 16));
 }
 
-/* The modifier volume's vertex: the same four corners, no texture
- * coordinates. */
+/* A modifier-volume parameter carries one triangle. The second block
+ * starts with the third vertex's Y and Z and ends in six ignored words. */
 static void decode_modvol(const uint32_t *w, vf3_ta_vertex *v)
 {
+    memset(v, 0, 3 * sizeof *v);
     v[0].x = f32(w[0]); v[0].y = f32(w[1]); v[0].z = f32(w[2]);
     v[1].x = f32(w[3]); v[1].y = f32(w[4]); v[1].z = f32(w[5]);
     v[2].x = f32(w[6]); v[2].y = f32(w[7]); v[2].z = f32(w[8]);
-    v[3].x = f32(w[9]); v[3].y = f32(w[10]);
 }
 
 int vf3_ta_decode(const uint32_t *words, unsigned count, vf3_ta_list *out)
@@ -354,14 +359,6 @@ int vf3_ta_decode(const uint32_t *words, unsigned count, vf3_ta_list *out)
             i += 8;
             break;
         case VF3_TA_POLYGON: {
-            const unsigned vtype = vf3_ta_vertex_type(pcw);
-            const int p64 = vf3_ta_param_is_64(pcw);
-            if (vtype == 0xFFu) {
-                /* the hardware has no such type: it skips the block */
-                out->invalid++;
-                i += 8;
-                break;
-            }
             if (list_type == VF3_TA_LIST_NONE) {
                 list_type = vf3_ta_listtype(pcw);
                 if (list_type > VF3_TA_LIST_PUNCH_THROUGH) {
@@ -371,22 +368,34 @@ int vf3_ta_decode(const uint32_t *words, unsigned count, vf3_ta_list *out)
                     break;
                 }
             }
+            const int modvol = vf3_ta_list_is_modvol(list_type);
+            const unsigned vtype = modvol ? 0xFFu : vf3_ta_vertex_type(pcw);
+            if (!modvol && vtype == 0xFFu) {
+                out->invalid++;
+                i += 8;
+                break;
+            }
             cur = push_prim(out);
             if (!cur) { out->error = 1; out->words = i; return -1; }
-            cur->is_sprite = 0;
-            cur->is_modvol = vf3_ta_list_is_modvol(list_type);
+            cur->is_modvol = modvol;
             cur->list_type = list_type;
             cur->param.pcw = pcw;
+            cur->param.isp_tsp = blk[1];
             cur->param.vertex_type = vtype;
+            cur->vstart = out->vcount;
+            if (modvol) {
+                cur->param.param_words = 8;
+                i += 8;
+                break;
+            }
+            const int p64 = vf3_ta_param_is_64(pcw);
             cur->param.param_words = p64 ? 16u : 8u;
             cur->param.param_type = vf3_ta_param_type(pcw);
-            cur->param.isp_tsp = blk[1];
             cur->param.tsp = blk[2];
             cur->param.tcw = blk[3];
             cur->param.base_colour = blk[4];
             cur->param.offset_colour = blk[5];
             cur_vtype = vtype;
-            cur->vstart = out->vcount;
             if (p64) {
                 /* the parameter block's second half: the face colours */
                 if (i + 16 > count) { out->error = 1; out->words = i; return -1; }
@@ -440,43 +449,25 @@ int vf3_ta_decode(const uint32_t *words, unsigned count, vf3_ta_list *out)
                 /* the sprite's vertex data: 60 bytes after the control word,
                  * which is the rest of this block plus the next one */
                 if (i + 16 > count) { out->error = 1; out->words = i; return -1; }
-                if (out->vcount + 4 > out->vcapacity) {
-                    unsigned need = out->vcount + 4;
-                    unsigned cap = out->vcapacity ? out->vcapacity : 1024;
-                    while (cap < need) cap *= 2;
-                    vf3_ta_vertex *v = realloc(out->verts, (size_t)cap * sizeof *v);
-                    if (!v) { out->error = 1; out->words = i; return -1; }
-                    out->verts = v;
-                    out->vcapacity = cap;
-                }
-                decode_sprite(blk + 1, &out->verts[out->vcount]);
+                vf3_ta_vertex *vertices = push_vertices(out, 4);
+                if (!vertices) { out->error = 1; out->words = i; return -1; }
+                decode_sprite(blk + 1, vertices);
                 /* A sprite has no colour of its own: the hardware gives every
                  * corner the face colour from the sprite's parameter block. */
                 for (unsigned k = 0; k < 4; ++k) {
-                    out->verts[out->vcount + k].colour = cur->param.base_colour;
-                    out->verts[out->vcount + k].offset_colour = cur->param.offset_colour;
+                    vertices[k].colour = cur->param.base_colour;
+                    vertices[k].offset_colour = cur->param.offset_colour;
                 }
-                out->vcount += 4;
                 cur->count = 4;
                 i += 16;
                 break;
             }
             if (cur->is_modvol) {
                 if (i + 16 > count) { out->error = 1; out->words = i; return -1; }
-                /* the modifier volume's vertex carries the four corners of
-                 * the volume, so it takes four slots in the arena */
-                if (out->vcount + 4 > out->vcapacity) {
-                    unsigned need = out->vcount + 4;
-                    unsigned cap = out->vcapacity ? out->vcapacity : 1024;
-                    while (cap < need) cap *= 2;
-                    vf3_ta_vertex *v = realloc(out->verts, (size_t)cap * sizeof *v);
-                    if (!v) { out->error = 1; out->words = i; return -1; }
-                    out->verts = v;
-                    out->vcapacity = cap;
-                }
-                decode_modvol(blk + 1, &out->verts[out->vcount]);
-                out->vcount += 4;
-                cur->count++;
+                vf3_ta_vertex *vertices = push_vertices(out, 3);
+                if (!vertices) { out->error = 1; out->words = i; return -1; }
+                decode_modvol(blk + 1, vertices);
+                cur->count += 3;
                 i += 16;
                 break;
             }
@@ -485,12 +476,13 @@ int vf3_ta_decode(const uint32_t *words, unsigned count, vf3_ta_list *out)
                 const unsigned need = wide ? 16u : 8u;
                 if (i + need > count) { out->error = 1; out->words = i; return -1; }
                 {
-                    const unsigned idx = push_vertex(out);
-                    decode_vertex(cur_vtype, blk + 1, wide, &out->verts[idx]);
+                    vf3_ta_vertex *vertex = push_vertices(out, 1);
+                    if (!vertex) { out->error = 1; out->words = i; return -1; }
+                    decode_vertex(cur_vtype, blk + 1, wide, vertex);
                     /* the vertex's own control word says where the strip ends:
                      * the TA's polygons are triangle strips */
-                    out->verts[idx].end_strip = (uint8_t)((pcw >> 28) & 1u);
-                    if (out->verts[idx].end_strip) ++cur->strips;
+                    vertex->end_strip = (uint8_t)vf3_ta_endofstrip(pcw);
+                    if (vertex->end_strip) ++cur->strips;
                 }
                 cur->count++;
                 i += need;
