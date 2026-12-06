@@ -10,6 +10,7 @@ int vf3_scene_primary_dispatch_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_intro_logo_wait_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_intro_demo_start_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_intro_actor_activate_c(vf3_matrix_state *, const vf3_ram_map *);
+int vf3_intro_demo_loop_c(vf3_matrix_state *, const vf3_ram_map *);
 
 static vf3_matrix_state observed;
 static int reached;
@@ -55,8 +56,9 @@ static int capture_target(uint32_t entry, vf3_matrix_state *state,
 int main(int argc, char **argv)
 {
     if (argc != 4 || (strcmp(argv[3], "dispatch") && strcmp(argv[3], "logo") &&
-                      strcmp(argv[3], "substate4-boundary") && strcmp(argv[3], "latch"))) {
-        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|latch>\n", argv[0]);
+                      strcmp(argv[3], "substate4-boundary") && strcmp(argv[3], "substate5") &&
+                      strcmp(argv[3], "latch"))) {
+        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch>\n", argv[0]);
         return 2;
     }
     uint32_t input[37], expected[37];
@@ -86,6 +88,7 @@ int main(int argc, char **argv)
     const int ok = !strcmp(argv[3], "latch") ? vf3_intro_actor_activate_c(&state, &map) :
                    !strcmp(argv[3], "dispatch") ? vf3_scene_primary_dispatch_c(&state, &map) :
                    !strcmp(argv[3], "substate4-boundary") ? vf3_intro_demo_start_c(&state, &map) :
+                   !strcmp(argv[3], "substate5") ? vf3_intro_demo_loop_c(&state, &map) :
                                                    vf3_intro_logo_wait_c(&state, &map);
     if (!strcmp(argv[3], "latch")) {
         observed = state;
