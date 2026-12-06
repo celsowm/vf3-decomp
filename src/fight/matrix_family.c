@@ -375,6 +375,7 @@ int vf3_scene_object_transfer_c(vf3_matrix_state *,const vf3_ram_map *);
 int vf3_scene_object_buffer_prepare_c(vf3_matrix_state *,const vf3_ram_map *);
 int vf3_cache_line_invalidate_c(vf3_matrix_state *,const vf3_ram_map *);
 int vf3_cache_frame_epilogue_c(vf3_matrix_state *,const vf3_ram_map *);
+int vf3_cache_range_maintenance_c(vf3_matrix_state *,const vf3_ram_map *);
 int vf3_scene_object_method_dispatch_c(vf3_matrix_state *,const vf3_ram_map *,uint32_t);
 int vf3_scene_object_enumerate_c(vf3_matrix_state *,const vf3_ram_map *);
 int vf3_scene_object_string_match_c(vf3_matrix_state *,const vf3_ram_map *,uint32_t);
@@ -1610,6 +1611,7 @@ static int vf3_matrix_family_core(uint32_t entry,vf3_matrix_state*s,const vf3_ra
     if(entry==0x0c04379cu) return vf3_scene_object_enumerate_c(s,ram);
     if(entry==0x0c0431dau) return vf3_scene_object_buffer_prepare_c(s,ram);
     if(entry==0x0c050e8au) return vf3_cache_line_invalidate_c(s,ram);
+    if(entry==0x0c050ee6u) return vf3_cache_range_maintenance_c(s,ram);
     if(entry==0x0c0510b0u) return vf3_cache_frame_epilogue_c(s,ram);
     if(entry==0x0c043592u || entry==0x0c04356eu) return vf3_scene_object_string_match_c(s,ram,entry);
     if(entry==0x0c04360au) return vf3_scene_object_string_hash_c(s,ram);
