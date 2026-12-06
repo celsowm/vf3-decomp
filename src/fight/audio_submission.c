@@ -7,9 +7,11 @@
 extern void vf3_audio_queue_step(vf3_matrix_state*,uint32_t);
 #define STEP(pc) vf3_audio_queue_step(s,alias+(pc))
 #define PHYS_STEP(pc) vf3_audio_queue_step(s,0x0c000000u+(pc))
+#define RUNTIME_STEP(pc) vf3_audio_queue_step(s,((R(16)&0xe0000000u)|0x0c000000u)+(pc))
 #else
 #define STEP(pc) ((void)0)
 #define PHYS_STEP(pc) ((void)0)
+#define RUNTIME_STEP(pc) ((void)0)
 #endif
 extern int vf3_audio_queue_at_c(vf3_matrix_state*,const vf3_ram_map*,uint32_t);
 static void condition(vf3_matrix_state *s,int value)
@@ -129,19 +131,19 @@ int vf3_audio_style_at_c(vf3_matrix_state *s,const vf3_ram_map *ram,uint32_t ali
  * DMA status register and return that boolean in r0. */
 int vf3_audio_dma_busy_c(vf3_matrix_state *s,const vf3_ram_map *ram)
 {
-    PHYS_STEP(0x04013c);
+    RUNTIME_STEP(0x04013c);
     R(2)=0xa0800098;
-    PHYS_STEP(0x04013e);
+    RUNTIME_STEP(0x04013e);
     R(3)=vf3_matrix_read(ram,R(2),4);
-    PHYS_STEP(0x040140);
+    RUNTIME_STEP(0x040140);
     condition(s,R(3)!=0);
-    PHYS_STEP(0x040142);
+    RUNTIME_STEP(0x040142);
     if (R(17)&1u) {
-        PHYS_STEP(0x040144); R(0)=1;
-        PHYS_STEP(0x040146);
+        RUNTIME_STEP(0x040144); R(0)=1;
+        RUNTIME_STEP(0x040146);
     } else {
-        PHYS_STEP(0x04014a); R(0)=0;
-        PHYS_STEP(0x04014c);
+        RUNTIME_STEP(0x04014a); R(0)=0;
+        RUNTIME_STEP(0x04014c);
     }
     s->pc=R(16);
     return ram->oob==0;
@@ -152,101 +154,159 @@ int vf3_audio_dma_busy_c(vf3_matrix_state *s,const vf3_ram_map *ram)
  * following upload and copy operations. */
 int vf3_audio_channel_check_c(vf3_matrix_state *s,const vf3_ram_map *ram)
 {
-    PHYS_STEP(0x040154); R(15)-=32;
-    PHYS_STEP(0x040156); vf3_matrix_write(ram,R(15)+28,R(4),4);
-    PHYS_STEP(0x040158); vf3_matrix_write(ram,R(15)+24,R(5),4);
-    PHYS_STEP(0x04015a); R(3)=R(5);
-    PHYS_STEP(0x04015c); condition(s,(int32_t)R(3)>=0);
-    PHYS_STEP(0x04015e);
+    RUNTIME_STEP(0x040154); R(15)-=32;
+    RUNTIME_STEP(0x040156); vf3_matrix_write(ram,R(15)+28,R(4),4);
+    RUNTIME_STEP(0x040158); vf3_matrix_write(ram,R(15)+24,R(5),4);
+    RUNTIME_STEP(0x04015a); R(3)=R(5);
+    RUNTIME_STEP(0x04015c); condition(s,(int32_t)R(3)>=0);
+    RUNTIME_STEP(0x04015e);
     if ((int32_t)R(3)<0) {
-        PHYS_STEP(0x040168); R(0)=0xffffffffu;
+        RUNTIME_STEP(0x040168); R(0)=0xffffffffu;
         goto done;
     }
-    PHYS_STEP(0x040160); R(1)=8;
-    PHYS_STEP(0x040162); R(2)=R(5);
-    PHYS_STEP(0x040164); condition(s,(int32_t)R(2)>=(int32_t)R(1));
-    PHYS_STEP(0x040166);
+    RUNTIME_STEP(0x040160); R(1)=8;
+    RUNTIME_STEP(0x040162); R(2)=R(5);
+    RUNTIME_STEP(0x040164); condition(s,(int32_t)R(2)>=(int32_t)R(1));
+    RUNTIME_STEP(0x040166);
     if ((int32_t)R(2)>=8) {
-        PHYS_STEP(0x040168); R(0)=0xffffffffu;
+        RUNTIME_STEP(0x040168); R(0)=0xffffffffu;
         goto done;
     }
 
-    PHYS_STEP(0x040174); R(2)=vf3_matrix_read(ram,R(15)+28,4);
-    PHYS_STEP(0x040176); vf3_matrix_write(ram,R(15)+4,R(2),4);
-    PHYS_STEP(0x040178); R(3)=0x0c0cd554;
-    PHYS_STEP(0x04017a); vf3_matrix_write(ram,R(15),R(3),4);
-    PHYS_STEP(0x04017c); R(2)=0;
-    PHYS_STEP(0x04017e); vf3_matrix_write(ram,R(15)+12,R(2),4);
+    RUNTIME_STEP(0x040174); R(2)=vf3_matrix_read(ram,R(15)+28,4);
+    RUNTIME_STEP(0x040176); vf3_matrix_write(ram,R(15)+4,R(2),4);
+    RUNTIME_STEP(0x040178); R(3)=0x0c0cd554;
+    RUNTIME_STEP(0x04017a); vf3_matrix_write(ram,R(15),R(3),4);
+    RUNTIME_STEP(0x04017c); R(2)=0;
+    RUNTIME_STEP(0x04017e); vf3_matrix_write(ram,R(15)+12,R(2),4);
     for (;;) {
-        PHYS_STEP(0x040184); R(1)=vf3_matrix_read(ram,R(15)+4,4);
-        PHYS_STEP(0x040186); R(1)+=1;
-        PHYS_STEP(0x040188); vf3_matrix_write(ram,R(15)+4,R(1),4);
-        PHYS_STEP(0x04018a); R(1)-=1;
-        PHYS_STEP(0x04018c); R(3)=vf3_matrix_read(ram,R(1),1);
-        PHYS_STEP(0x04018e); R(2)=vf3_matrix_read(ram,R(15),4);
-        PHYS_STEP(0x040190); R(2)+=1;
-        PHYS_STEP(0x040192); vf3_matrix_write(ram,R(15),R(2),4);
-        PHYS_STEP(0x040194); R(2)-=1;
-        PHYS_STEP(0x040196); R(1)=vf3_matrix_read(ram,R(2),1);
-        PHYS_STEP(0x040198); condition(s,R(1)==R(3));
-        PHYS_STEP(0x04019a);
+        RUNTIME_STEP(0x040184); R(1)=vf3_matrix_read(ram,R(15)+4,4);
+        RUNTIME_STEP(0x040186); R(1)+=1;
+        RUNTIME_STEP(0x040188); vf3_matrix_write(ram,R(15)+4,R(1),4);
+        RUNTIME_STEP(0x04018a); R(1)-=1;
+        RUNTIME_STEP(0x04018c); R(3)=vf3_matrix_read(ram,R(1),1);
+        RUNTIME_STEP(0x04018e); R(2)=vf3_matrix_read(ram,R(15),4);
+        RUNTIME_STEP(0x040190); R(2)+=1;
+        RUNTIME_STEP(0x040192); vf3_matrix_write(ram,R(15),R(2),4);
+        RUNTIME_STEP(0x040194); R(2)-=1;
+        RUNTIME_STEP(0x040196); R(1)=vf3_matrix_read(ram,R(2),1);
+        RUNTIME_STEP(0x040198); condition(s,R(1)==R(3));
+        RUNTIME_STEP(0x04019a);
         if (!(R(17)&1u)) {
-            PHYS_STEP(0x04019c); R(0)=0xfffffffeu;
+            RUNTIME_STEP(0x04019c); R(0)=0xfffffffeu;
             goto done;
         }
-        PHYS_STEP(0x0401a4); R(2)=vf3_matrix_read(ram,R(15)+12,4);
-        PHYS_STEP(0x0401a6); R(2)+=1;
-        PHYS_STEP(0x0401a8); vf3_matrix_write(ram,R(15)+12,R(2),4);
-        PHYS_STEP(0x0401aa); R(3)=4;
-        PHYS_STEP(0x0401ac); R(1)=vf3_matrix_read(ram,R(15)+12,4);
-        PHYS_STEP(0x0401ae); condition(s,(int32_t)R(1)>=(int32_t)R(3));
-        PHYS_STEP(0x0401b0);
+        RUNTIME_STEP(0x0401a4); R(2)=vf3_matrix_read(ram,R(15)+12,4);
+        RUNTIME_STEP(0x0401a6); R(2)+=1;
+        RUNTIME_STEP(0x0401a8); vf3_matrix_write(ram,R(15)+12,R(2),4);
+        RUNTIME_STEP(0x0401aa); R(3)=4;
+        RUNTIME_STEP(0x0401ac); R(1)=vf3_matrix_read(ram,R(15)+12,4);
+        RUNTIME_STEP(0x0401ae); condition(s,(int32_t)R(1)>=(int32_t)R(3));
+        RUNTIME_STEP(0x0401b0);
         if ((int32_t)R(1)>=4) break;
     }
 
-    PHYS_STEP(0x0401b2); R(0)=vf3_matrix_read(ram,R(15)+24,4);
-    PHYS_STEP(0x0401b4); R(3)=R(0);
-    PHYS_STEP(0x0401b6); R(0)<<=1;
-    PHYS_STEP(0x0401b8); R(0)+=R(3);
-    PHYS_STEP(0x0401ba); R(0)<<=2;
-    PHYS_STEP(0x0401bc); R(0)=(uint32_t)(int32_t)(int8_t)R(0);
-    PHYS_STEP(0x0401be); R(1)=0x0c19e310;
-    PHYS_STEP(0x0401c0); R(0)=vf3_matrix_read(ram,R(1)+R(0),4);
-    PHYS_STEP(0x0401c2); condition(s,R(0)==0xffffffffu);
-    PHYS_STEP(0x0401c4);
+    RUNTIME_STEP(0x0401b2); R(0)=vf3_matrix_read(ram,R(15)+24,4);
+    RUNTIME_STEP(0x0401b4); R(3)=R(0);
+    RUNTIME_STEP(0x0401b6); R(0)<<=1;
+    RUNTIME_STEP(0x0401b8); R(0)+=R(3);
+    RUNTIME_STEP(0x0401ba); R(0)<<=2;
+    RUNTIME_STEP(0x0401bc); R(0)=(uint32_t)(int32_t)(int8_t)R(0);
+    RUNTIME_STEP(0x0401be); R(1)=0x0c19e310;
+    RUNTIME_STEP(0x0401c0); R(0)=vf3_matrix_read(ram,R(1)+R(0),4);
+    RUNTIME_STEP(0x0401c2); condition(s,R(0)==0xffffffffu);
+    RUNTIME_STEP(0x0401c4);
     if (!(R(17)&1u)) {
-        PHYS_STEP(0x0401c6); R(0)=0xfffffffdu;
+        RUNTIME_STEP(0x0401c6); R(0)=0xfffffffdu;
         goto done;
     }
 
-    PHYS_STEP(0x0401ce); R(2)=vf3_matrix_read(ram,R(15)+28,4);
-    PHYS_STEP(0x0401d0); R(3)=vf3_matrix_read(ram,R(2)+8,4);
-    PHYS_STEP(0x0401d2); vf3_matrix_write(ram,R(15)+16,R(3),4);
-    PHYS_STEP(0x0401d4); R(3)=0xa0800088;
-    PHYS_STEP(0x0401d6); R(1)=vf3_matrix_read(ram,R(3),4);
-    PHYS_STEP(0x0401d8); vf3_matrix_write(ram,R(15)+20,R(1),4);
-    PHYS_STEP(0x0401da); R(1)=vf3_matrix_read(ram,R(15)+16,4);
-    PHYS_STEP(0x0401dc); R(2)=0x0c19e228;
-    PHYS_STEP(0x0401de); R(0)=vf3_matrix_read(ram,R(2),4);
-    PHYS_STEP(0x0401e0); R(0)+=R(1);
-    PHYS_STEP(0x0401e2); R(2)=vf3_matrix_read(ram,R(15)+20,4);
-    PHYS_STEP(0x0401e4); condition(s,(int32_t)R(0)>(int32_t)R(2));
-    PHYS_STEP(0x0401e6);
+    RUNTIME_STEP(0x0401ce); R(2)=vf3_matrix_read(ram,R(15)+28,4);
+    RUNTIME_STEP(0x0401d0); R(3)=vf3_matrix_read(ram,R(2)+8,4);
+    RUNTIME_STEP(0x0401d2); vf3_matrix_write(ram,R(15)+16,R(3),4);
+    RUNTIME_STEP(0x0401d4); R(3)=0xa0800088;
+    RUNTIME_STEP(0x0401d6); R(1)=vf3_matrix_read(ram,R(3),4);
+    RUNTIME_STEP(0x0401d8); vf3_matrix_write(ram,R(15)+20,R(1),4);
+    RUNTIME_STEP(0x0401da); R(1)=vf3_matrix_read(ram,R(15)+16,4);
+    RUNTIME_STEP(0x0401dc); R(2)=0x0c19e228;
+    RUNTIME_STEP(0x0401de); R(0)=vf3_matrix_read(ram,R(2),4);
+    RUNTIME_STEP(0x0401e0); R(0)+=R(1);
+    RUNTIME_STEP(0x0401e2); R(2)=vf3_matrix_read(ram,R(15)+20,4);
+    RUNTIME_STEP(0x0401e4); condition(s,(int32_t)R(0)>(int32_t)R(2));
+    RUNTIME_STEP(0x0401e6);
     if ((int32_t)R(0)>(int32_t)R(2)) {
-        PHYS_STEP(0x0401e8); R(0)=0xfffffffcu;
+        RUNTIME_STEP(0x0401e8); R(0)=0xfffffffcu;
         goto done;
     }
-    PHYS_STEP(0x0401f0); R(2)=0x0c19e230;
-    PHYS_STEP(0x0401f2); R(3)=vf3_matrix_read(ram,R(2),4);
-    PHYS_STEP(0x0401f4); condition(s,R(3)==0);
-    PHYS_STEP(0x0401f6);
+    RUNTIME_STEP(0x0401f0); R(2)=0x0c19e230;
+    RUNTIME_STEP(0x0401f2); R(3)=vf3_matrix_read(ram,R(2),4);
+    RUNTIME_STEP(0x0401f4); condition(s,R(3)==0);
+    RUNTIME_STEP(0x0401f6);
     if (!(R(17)&1u)) {
-        PHYS_STEP(0x0401f8); R(0)=0xfffffffbu;
+        RUNTIME_STEP(0x0401f8); R(0)=0xfffffffbu;
         goto done;
     }
-    PHYS_STEP(0x040200); R(0)=0;
+    RUNTIME_STEP(0x040200); R(0)=0;
 done:
-    PHYS_STEP(0x040202); R(15)+=32;
-    PHYS_STEP(0x040204); s->pc=R(16);
+    RUNTIME_STEP(0x040202); R(15)+=32;
+    RUNTIME_STEP(0x040204); s->pc=R(16);
+    return ram->oob==0;
+}
+
+/* Runtime-loaded upload submitter at 0x0c0400c0. The three arguments are a
+ * sound-RAM source offset, a byte count, and the AICA DMA control word. The
+ * firmware starts the DMA, then retries the retail queue command until the
+ * producer accepts it or the captured 0x00400000-attempt limit expires. */
+int vf3_audio_dma_submit_c(vf3_matrix_state *s,const vf3_ram_map *ram)
+{
+    const uint32_t alias=(R(16)&0xe0000000u)|0x0c000000u;
+    RUNTIME_STEP(0x0400c0); R(15)-=4; vf3_matrix_write(ram,R(15),R(14),4);
+    RUNTIME_STEP(0x0400c2); R(15)-=4; vf3_matrix_write(ram,R(15),R(16),4);
+    RUNTIME_STEP(0x0400c4); R(15)-=12;
+    RUNTIME_STEP(0x0400c6); vf3_matrix_write(ram,R(15)+8,R(4),4);
+    RUNTIME_STEP(0x0400c8); vf3_matrix_write(ram,R(15)+4,R(5),4);
+    RUNTIME_STEP(0x0400ca); vf3_matrix_write(ram,R(15),R(6),4);
+    RUNTIME_STEP(0x0400cc); R(3)=0x5f800000;
+    RUNTIME_STEP(0x0400ce); R(2)=vf3_matrix_read(ram,R(15)+8,4);
+    RUNTIME_STEP(0x0400d0); R(2)+=R(3);
+    RUNTIME_STEP(0x0400d2); R(1)=0xa0800090;
+    RUNTIME_STEP(0x0400d4); vf3_matrix_write(ram,R(1),R(2),4);
+    RUNTIME_STEP(0x0400d6); R(0)=vf3_matrix_read(ram,R(15)+4,4);
+    RUNTIME_STEP(0x0400d8); R(3)+=R(0);
+    RUNTIME_STEP(0x0400da); R(2)=0xa0800094;
+    RUNTIME_STEP(0x0400dc); vf3_matrix_write(ram,R(2),R(3),4);
+    RUNTIME_STEP(0x0400de); R(0)=vf3_matrix_read(ram,R(15),4);
+    RUNTIME_STEP(0x0400e0); R(3)=0xa0800098;
+    RUNTIME_STEP(0x0400e2); vf3_matrix_write(ram,R(3),R(0),4);
+    RUNTIME_STEP(0x0400e4); R(14)=0;
+    for (;;) {
+        RUNTIME_STEP(0x0400ea); R(4)=0x002000a0;
+        RUNTIME_STEP(0x0400ec); R(16)=alias+0x0400f0;
+        if (!vf3_audio_queue_at_c(s,ram,alias)) return 0;
+        RUNTIME_STEP(0x0400f0); condition(s,R(0)==0);
+        RUNTIME_STEP(0x0400f2);
+        if (R(17)&1u) {
+            RUNTIME_STEP(0x0400f4);
+            RUNTIME_STEP(0x0400f6);
+            RUNTIME_STEP(0x04010c); R(0)=0;
+            break;
+        }
+        RUNTIME_STEP(0x0400f8); R(14)+=1;
+        RUNTIME_STEP(0x0400fa); R(2)=0x00400000;
+        RUNTIME_STEP(0x0400fc); condition(s,(int32_t)R(14)>=(int32_t)R(2));
+        RUNTIME_STEP(0x0400fe);
+        if (R(17)&1u) {
+            RUNTIME_STEP(0x040100); R(0)=0x0000ff00;
+            RUNTIME_STEP(0x040102); R(15)+=12;
+            RUNTIME_STEP(0x040104); R(16)=vf3_matrix_read(ram,R(15),4); R(15)+=4;
+            RUNTIME_STEP(0x040106); R(14)=vf3_matrix_read(ram,R(15),4); R(15)+=4;
+            RUNTIME_STEP(0x040108); s->pc=R(16);
+            return ram->oob==0;
+        }
+    }
+    RUNTIME_STEP(0x04010e); R(15)+=12;
+    RUNTIME_STEP(0x040110); R(16)=vf3_matrix_read(ram,R(15),4); R(15)+=4;
+    RUNTIME_STEP(0x040112); R(14)=vf3_matrix_read(ram,R(15),4); R(15)+=4;
+    RUNTIME_STEP(0x040114); s->pc=R(16);
     return ram->oob==0;
 }
