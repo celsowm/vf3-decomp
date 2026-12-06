@@ -114,8 +114,9 @@ int main(int argc, char **argv)
                       strcmp(argv[3], "latch") && strcmp(argv[3], "event-callback") &&
                       strcmp(argv[3], "event-target-trace") &&
                       strcmp(argv[3], "event-target-native") &&
-                      strcmp(argv[3], "event-virtual-dispatch"))) {
-        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch>\n", argv[0]);
+                      strcmp(argv[3], "event-virtual-dispatch") &&
+                      strcmp(argv[3], "event-parser-child"))) {
+        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child>\n", argv[0]);
         return 2;
     }
     if (!strcmp(argv[3], "event-target-native")) {
@@ -170,6 +171,27 @@ int main(int argc, char **argv)
     vf3_sq_model = 1;
     state.gbr = 0x0c16b880u;
     state.gbr_known = 1;
+    if (!strcmp(argv[3], "event-parser-child")) {
+        const int ok = vf3_next_adapter(0x0c043592u, &state, &map);
+        int failed = !ok || map.oob || state.pc != 0x0c0437eeu;
+        for (unsigned i = 0; i < 37; ++i) {
+            if (state.v[i] != expected[i]) {
+                fprintf(stderr, "register %u: got %08x expected %08x\n",
+                        i, state.v[i], expected[i]);
+                failed = 1;
+            }
+        }
+        if (memcmp(ram, reference, VF3_NATIVE_RAM_LEN)) {
+            (void)compare_ram_range(ram, reference, VF3_NATIVE_RAM_BASE,
+                                    VF3_NATIVE_RAM_LEN);
+            failed = 1;
+        }
+        printf("intro parser child generated/oracle replay: %s\n",
+               failed ? "FAIL" : "PASS");
+        free(ram);
+        free(reference);
+        return failed;
+    }
     if (!strcmp(argv[3], "event-virtual-dispatch")) {
         vf3_matrix_state generated = state;
         uint8_t *generated_ram = malloc(VF3_NATIVE_RAM_LEN);

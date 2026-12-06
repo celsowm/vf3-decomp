@@ -46,6 +46,8 @@ A execução do mesmo checkpoint por `vf3_native_tick_run` fornece os dispositiv
 
 O primeiro trampoline dessa cadeia já foi reescrito. A captura de `0x0c035c60` mostra `R4=0x0c0d74e0`, singleton `0x0c0ea284`, método da tabela virtual `0x0c03513a` em `object+56`, e chamada seguinte a `0x0c04379c`. `src/fight/scene_object_dispatch.c` implementa a leitura do singleton, o retorno nulo e o tail-dispatch pela tabela; `matrix_family.c` encaminha a entrada retail para esse C. O modo `event-virtual-dispatch` compara C e tradução gerada no mesmo checkpoint até a entrada de `0x0c04379c`: os 37 registradores e os 16 MiB de RAM coincidem. A prova de mutação detectou 2/2 alterações. O método `0x0c03513a`, os serviços seguintes e o callback pai continuam no adapter gerado.
 
+Para isolar o próximo parser, a captura em `extract/analysis/intro_event_parser_child_pair` registra 116 entradas em `0x0c043592` e os respectivos retornos em `0x0c0437ee`, em ordem. `event-parser-child` reproduz uma entrada pelo adapter gerado e compara registradores e RAM com a saída Flycast de mesmo índice. Os primeiros dois pares passam; isso valida o filho isolado, mas ainda não a sequência de chamadas feita pelo enumerador `0x0c04379c`, que continua sem port C.
+
 ```powershell
 cmake --build build --target vf3introdispatch
 .\build\vf3introdispatch.exe `
@@ -75,6 +77,17 @@ python tools/mutate.py --port src/fight/scene_object_dispatch.c `
     --test-arg extract/analysis/intro_event_callback_layer_pair/reference_state.bin.0c035c62.000000 `
     --test-arg extract/analysis/intro_event_callback_layer_pair/reference_state.bin.0c035c62.000000 `
     --test-arg event-virtual-dispatch
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc-series 0x0c0a7f5a:1:0:0 `
+    --reference-state-pc-series 0x0c043592:1:0:0 `
+    --reference-state-pc-series 0x0c0437ee:1:0:0 `
+    --reference-title --timeout 120 --out extract/analysis/intro_event_parser_child_pair
+cmake --build build --target vf3introdispatch
+.\build\vf3introdispatch.exe `
+    extract/analysis/intro_event_parser_child_pair/reference_state.bin.0c043594.000001 `
+    extract/analysis/intro_event_parser_child_pair/reference_state.bin.0c0437f0.000001 `
+    event-parser-child
 cmake --build build --target vf3introdispatch
 .\build\vf3introdispatch.exe `
     extract/analysis/intro_event_target_return_pair/reference_state.bin.0c0a7f5c.000000 `
