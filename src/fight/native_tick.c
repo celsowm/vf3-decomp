@@ -69,6 +69,7 @@ static struct {
     unsigned budget;             /* guest-step budget of a run (0: the default, effectively unlimited) */
     uint32_t extra_stop;         /* a second address that ends the run (0: none) */
     uint32_t stop_pc;            /* run ends when control reaches this address (0: the return sentinel) */
+    uint32_t generated_root;     /* differential-test override for one root entry */
     vf3_gdrom *gd;               /* optional GD-ROM model behind the BIOS vector */
     unsigned bios_calls;
     uint32_t iml2;               /* SB_IML2NRM as last written */
@@ -811,6 +812,11 @@ static int call_target(uint32_t entry)
 
 static int readable_hook(uint32_t entry, vf3_matrix_state *s, const vf3_ram_map *ram, int *handled)
 {
+    if (machine.generated_root &&
+        (entry & 0x1FFFFFFFu) == (machine.generated_root & 0x1FFFFFFFu)) {
+        *handled = 1;
+        return vf3_next_adapter(entry, s, ram);
+    }
     /* REIOS MISC (vector 0x8C001008): the game registers its interrupt handlers with it (r4 = function, r5 = vector id,
      * r6 = handler). The native run takes its vblank handlers directly, so the registration is only recorded. It is answered
      * here, before the chain: the generated gate dispatch escalates 0x0C001000..F back to the family dispatcher, which would
@@ -873,6 +879,7 @@ static void gd_mem_write(void *ctx, uint32_t addr, uint32_t v) { vf3_mem_set_u32
 
 void vf3_native_set_stop(uint32_t pc) { machine.stop_pc = pc; }
 void vf3_native_set_extra_stop(uint32_t pc) { machine.extra_stop = pc; }
+void vf3_native_set_generated_root(uint32_t entry) { machine.generated_root = entry; }
 void vf3_native_set_budget(unsigned steps) { machine.budget = steps; }
 void vf3_native_raise_asic(uint32_t mask) { machine.istnrm |= mask; }
 int vf3_native_gd_attached(void) { return machine.gd != NULL; }

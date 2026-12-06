@@ -1,0 +1,20 @@
+[
+  {
+    "name": "retain_the_retail_mul_l_macl_result",
+    "subs": [
+      [
+        "R(19) = (R(5) - 1u) * R(3);",
+        "R(19) = (R(5) - 1u) * (R(3) - 1u);"
+      ]
+    ]
+  },
+  {
+    "name": "return_object_pointer_on_the_active_method_branch",
+    "subs": [
+      [
+        "R(0) = R(14);",
+        "R(0) = 0;"
+      ]
+    ]
+  }
+]

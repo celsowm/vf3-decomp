@@ -83,6 +83,9 @@ void vf3_native_set_poll_hook(void (*hook)(void *), void *ctx);
 void vf3_native_set_stop(uint32_t pc);
 /* A second address that also ends the run (e.g. the function return of a loop body); 0 clears it. */
 void vf3_native_set_extra_stop(uint32_t pc);
+/* Test hook: route exactly this root entry through its generated adapter while
+ * keeping the native device map and readable child ports active. */
+void vf3_native_set_generated_root(uint32_t entry);
 /* Number of DMAC channel-2 transfers the guest started since the last call (the caller models their end interrupt). */
 unsigned vf3_native_take_dma2(void);
 /* Maple DMA starts since the last call; *list receives the transfer-list address (SB_MDSTAR). */
