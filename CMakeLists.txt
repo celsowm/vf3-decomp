@@ -347,6 +347,7 @@ add_library(vf3core STATIC
     src/fight/scene_object_flag_value.c
     src/fight/scene_object_transfer.c
     src/fight/scene_object_buffer_prepare.c
+    src/fight/cache_line_invalidate.c
     src/fight/scene_object_enumerate.c
     src/fight/scene_object_string_match.c
     src/fight/scene_object_initialize.c

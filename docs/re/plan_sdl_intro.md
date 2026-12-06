@@ -98,6 +98,37 @@ python tools.mutate.py --port src/fight/scene_object_buffer_prepare.c `
     --test-arg unused --test-arg event-object-431da-native
 ```
 
+O wrapper de invalidação `0x0c050e8a` e seu epílogo comum `0x0c0510b0` agora têm ports C em `src/fight/cache_line_invalidate.c`. O primeiro salva os argumentos na frame de 36 bytes, verifica tamanho, calcula a faixa de cache de 32 bytes e usa o tail-call para `0x0c050ee6` nos blocos de pelo menos 64 KiB. O epílogo compartilha a liberação da frame. Os 32 checkpoints de cada entrada capturada passam contra os respectivos adapters; as mutações cobrem o limite de tamanho, o destino do tail-call e o tamanho da frame. `0x0c050ee6` e os workers de cache que ele alcança continuam gerados, portanto isso ainda não é uma implementação C do serviço completo de cache.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc-series 0x0c0a7f5a:1:0:0 `
+    --reference-state-pc-series 0x0c050e8a:1:0:0 `
+    --reference-state-pc-series 0x0c050ee6:1:0:0 `
+    --reference-state-pc-series 0x0c0510b0:1:0:0 `
+    --reference-title --timeout 120 --out extract/analysis/intro_scene_cache_method_pair
+cmake --build build --target vf3introdispatch
+.\build\vf3introdispatch.exe `
+    extract/analysis/intro_scene_cache_method_pair/reference_state.bin.0c050e8c.000000 `
+    unused event-cache-050e8a-native
+python tools.mutate.py --port src/fight/cache_line_invalidate.c `
+    --exe build/vf3introdispatch.exe `
+    --mutations tests/cache_line_invalidate_mutations.json `
+    --target vf3introdispatch --timeout 300 `
+    --test-arg extract/analysis/intro_scene_cache_method_pair/reference_state.bin.0c050e8c.000000 `
+    --test-arg unused --test-arg event-cache-050e8a-native
+.\build\vf3introdispatch.exe `
+    extract/analysis/intro_scene_cache_method_pair/reference_state.bin.0c0510b2.000000 `
+    unused event-cache-0510b0-native
+python tools.mutate.py --port src/fight/cache_line_invalidate.c `
+    --exe build/vf3introdispatch.exe `
+    --mutations tests/cache_frame_epilogue_mutations.json `
+    --target vf3introdispatch --timeout 300 `
+    --test-arg extract/analysis/intro_scene_cache_method_pair/reference_state.bin.0c0510b2.000000 `
+    --test-arg unused --test-arg event-cache-0510b0-native
+```
+
 ```powershell
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
     --hle-bios --reference-frame 150 --reference-state-ta 148 `

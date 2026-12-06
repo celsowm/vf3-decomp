@@ -1,0 +1,11 @@
+[
+  {
+    "name": "release_the_full_36_byte_cache_frame",
+    "subs": [
+      [
+        "R(15) += 36u;",
+        "R(15) += 32u;"
+      ]
+    ]
+  }
+]

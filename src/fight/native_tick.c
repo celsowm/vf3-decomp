@@ -824,6 +824,8 @@ static int readable_hook(uint32_t entry, vf3_matrix_state *s, const vf3_ram_map 
     if (machine.generated_root &&
         (entry & 0x1FFFFFFFu) == (machine.generated_root & 0x1FFFFFFFu)) {
         *handled = 1;
+        if (vf3_device_adapter_contains(entry))
+            return vf3_device_adapter(entry, s, ram);
         if (vf3_motion_adapter_contains(entry))
             return vf3_motion_adapter(entry, s, ram);
         if (vf3_next_adapter_contains(entry))
