@@ -951,3 +951,31 @@ channel offsets, writes `0xa0800060 + channel*4`, and returns the start while
 storing the accumulated size through `r7`. The parent `0x0c0406b2` now mirrors
 the complete request path and charges its SH-4 instruction count so AICA
 status polls advance the native sound model.
+
+### SDL intro stall after the runtime sound ports
+
+A 110-frame cold SDL boot on 2026-12-06 reaches scene state 3, substate 2,
+then stops emitting TA lists after field 96. Fields 106–109 each execute the
+guest instruction budget without any TA words or render starts. The host trace
+keeps cycling through the scheduler at `0x0c034888` and `0x0c035248`, with the
+intro context at `0x0c29b864`. Running the same boot with
+`VF3_INTRO_CONTROL_ADAPTER=1` routes the intro control entries back to their
+generated adapters; it still stops at field 96. This rules out the readable-C
+scene control routes as the sole cause. The variable-gated experiment has been
+removed from the source.
+
+This is not a playable-intro parity result. The five runtime AICA routines
+ported in commits `313f780` through `a662a14` are real readable-C progress, but
+the isolated helper replay's all-register match used an AICA seed captured
+after the helper had already submitted its command. That replay does not prove
+the live intro's ARM schedule or audio parity. The entry-bracketed seed has the
+right total sample duration but needs concurrent producer work to complete.
+Keep the measured live ARM prefix (105,975 ordered writes) separate from the
+later divergence and the 216 differing main-RAM bytes.
+
+For ARM sequence windows, `tools/oracle/arm_seq_window.py` prints indexed PCs
+from a `VF3_ARMSEQ` capture. `tools/oracle/arm_write_compare.py` includes each
+reference cycle / native sample in the first differing write report while
+comparing the semantic write tuple independently of time. The corresponding
+SDL and ARM captures are local under `extract/analysis/` and can be regenerated
+with the boot and AICA capture commands above.
