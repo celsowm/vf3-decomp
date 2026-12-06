@@ -44,21 +44,28 @@ def main():
                     help='show events at these bus addresses; repeatable')
     ap.add_argument('--pc', type=lambda value: int(value, 0), action='append',
                     help='show events from these ARM instruction addresses; repeatable')
+    ap.add_argument('--cycle-range', nargs=2, type=lambda value: int(value, 0),
+                    metavar=('START', 'END'),
+                    help='show events in this half-open timestamp range')
     ap.add_argument('--stores-only', action='store_true', help='select stores in an address query')
     ap.add_argument('--native', action='store_true', help='query the native write trace, with timestamps in PCM frames')
     ap.add_argument('--limit', type=int, default=40, help='maximum rows in an address query')
     args=ap.parse_args()
     if args.limit < 1:
         ap.error('--limit must be positive')
-    if args.native and not (args.address or args.pc):
-        ap.error('--native requires an address or PC query')
-    if args.address or args.pc:
+    if args.cycle_range and args.cycle_range[1] <= args.cycle_range[0]:
+        ap.error('--cycle-range END must be greater than START')
+    if args.native and not (args.address or args.pc or args.cycle_range):
+        ap.error('--native requires an address, PC or cycle-range query')
+    if args.address or args.pc or args.cycle_range:
         seen = 0
         writes = ((row['callback_cycle'], row['address'], row['value'], row['size'], row['pc'], row['store'])
                   for row in records(args.trace))
         if args.native:
             writes = ((*row, True) for row in native_writes(args.trace))
         for clock, address, value, size, pc, store in writes:
+            if args.cycle_range and not (args.cycle_range[0] <= clock < args.cycle_range[1]):
+                continue
             if ((args.address and address not in args.address) or
                     (args.pc and pc not in args.pc) or (args.stores_only and not store)):
                 continue
