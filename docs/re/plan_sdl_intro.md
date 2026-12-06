@@ -236,6 +236,19 @@ O trampoline `0x0c035b32` tem o mesmo corpo do dispatcher de método: o disassem
 
 Uma nova execução do callback `0x0c0a7f5a` com o GD-ROM real conectado elimina a divergência anterior de registradores: os 37 registradores no retorno `0x0c0c6206` coincidem com o Flycast. Os 496 setores requisitados (FAD `0x84f62`, destino `0x0caae800`) também coincidem byte a byte. O modo `event-target-native` faz essa checagem com `VF3_INTRO_GD_DISC=rom/vf3.gdi`. A RAM inteira entre checkpoints não serve como critério aqui: o intervalo inclui tarefas paralelas do jogo e 74 faixas divergentes, mesmo com o buffer DMA e os registradores do callback iguais. A lógica ainda percorre adapters gerados em vários métodos; a auditoria zero-adapter continua pendente.
 
+O helper chamado pelo slot 24, `0x0c034848`, agora tem port em `src/fight/scene_object_current_set.c`: ele lê o singleton em `0x0c0ea2ec`, grava `R4` em `singleton+28` e retorna `R0=1`, conforme as quatro instruções retail. A captura `intro_scene_current_set_pair` contém 44 entradas; C e adapter gerado coincidem em todos os registradores e nos 16 MiB de RAM. As mutações do endereço de store e do valor de retorno foram detectadas (2/2). O dispatcher `0x0c035b32` agora pode resolver esse alvo sem adapter gerado.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc-series 0x0c034848:1:0:0 `
+    --reference-title --timeout 120 --out extract/analysis/intro_scene_current_set_pair
+cmake --build build --target vf3introdispatch
+.\build\vf3introdispatch.exe `
+    extract/analysis/intro_scene_current_set_pair/reference_state.bin.0c03484a.000000 `
+    unused event-current-set
+```
+
 ## Ordem de trabalho
 
 A primeira entrega é o mapa de chamadas da intro e a primeira transição executada em C pelo SDL, com replay contra o Flycast. Usar os replays curtos de rotina durante a reescrita e rodar os três casos de vídeo ao integrar as correções do PVR. Reservar o boot completo para validar cada etapa. Quando faltar evidência, registrar o evento, registrador ou comando necessário e manter o comportamento em investigação identificado como prévia.

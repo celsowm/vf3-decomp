@@ -1,0 +1,14 @@
+[
+  {
+    "name": "store_the_argument_at_singleton_plus_28",
+    "subs": [
+      ["s->v[3] + 28u", "s->v[3] + 24u"]
+    ]
+  },
+  {
+    "name": "return_the_retail_success_value",
+    "subs": [
+      ["s->v[0] = 1;", "s->v[0] = 0;"]
+    ]
+  }
+]
