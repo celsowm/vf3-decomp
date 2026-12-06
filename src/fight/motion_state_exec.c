@@ -61,7 +61,8 @@ int vf3_motion_state_exec_entry(vf3_matrix_state *s, const vf3_ram_map *ram)
     push(s, ram, 16);
     R(13) = R(5);
 
-    /* A missing state record or an already-active record is rejected. */
+    /* A missing or closed record is rejected. The object has its own
+     * in-flight request check at +40 below. */
     set_t(s, R(14) == 0);
     if (R(17) & 1u) {
         R(0) = 0xfffffff6u;
@@ -70,7 +71,7 @@ int vf3_motion_state_exec_entry(vf3_matrix_state *s, const vf3_ram_map *ram)
     R(0) = 0x48u;
     R(2) = (uint32_t)(int32_t)(int16_t)vf3_mem_u16(ram, R(14) + R(0));
     set_t(s, R(2) == 0);
-    if ((R(17) & 1u) == 0) {
+    if (R(17) & 1u) {
         R(0) = 0xfffffff6u;
         goto done;
     }
@@ -116,11 +117,13 @@ int vf3_motion_state_exec_entry(vf3_matrix_state *s, const vf3_ram_map *ram)
     }
 
     /* Mark the pointed-to object as in use, then call its selected handler. */
-    vf3_mem_set_u32(ram, pointed_object + 36u, R(11));
+    R(3) = vf3_mem_u32(ram, R(14));
+    vf3_mem_set_u32(ram, R(3) + 36u, R(11));
+    R(2) = vf3_mem_u32(ram, R(14));
     R(0) = 0x4au;
     R(7) = (uint32_t)(int32_t)(int16_t)vf3_mem_u16(ram, R(14) + R(0));
     R(5) = R(13);
-    R(3) = vf3_mem_u32(ram, pointed_object + 20u);
+    R(3) = vf3_mem_u32(ram, R(2) + 20u);
     R(1) = vf3_mem_u32(ram, R(3) + 4u);
     R(4) = R(10);
     /* The translated call returns immediately if the router cannot resolve

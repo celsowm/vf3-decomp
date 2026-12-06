@@ -25,15 +25,18 @@ int vf3_loader_check_dispatch_entry(vf3_matrix_state *s, const vf3_ram_map *ram)
 
 #define ENTRY     0x0c034a20u
 #define DISPATCH  0x0c035238u
-#define CONTINUE  0x0c034a36u
+#define RETURN_PC 0x8c0abcdeu
 
 /* literal pool addresses */
 #define OBJ_PTR_ADDR  0x0c0ea2ecu
 #define COUNTER_ADDR  0x0c0ea2f8u
+#define OBJ_POOL      0x0c034a48u
+#define COUNTER_POOL  0x0c034a5cu
 
 /* the loader state object */
 #define OBJ_BASE      0x0c0ea000u
 #define OBJ_LEN       0x1000u
+#define OBJ           (OBJ_BASE + 0x400u)
 
 /* the stack */
 #define STACK_BASE    0x0c100000u
@@ -61,6 +64,27 @@ struct scenario {
     int expect_return;
 };
 
+static unsigned dispatch_calls;
+
+static int dispatch_hook(uint32_t entry, vf3_matrix_state *s,
+                         const vf3_ram_map *ram, int *handled)
+{
+    (void)ram;
+    if (entry != DISPATCH) return 0;
+    *handled = 1;
+    ++dispatch_calls;
+    s->v[0] = 42u;
+    s->pc = s->v[16];
+    return s->v[16] == RETURN_PC;
+}
+
+static int readable_hook(uint32_t entry, vf3_matrix_state *s,
+                         const vf3_ram_map *ram, int *handled)
+{
+    if (entry == DISPATCH) return dispatch_hook(entry, s, ram, handled);
+    return vf3_readable_override(entry, s, ram, handled);
+}
+
 static int compare(const struct scenario *sc)
 {
     uint8_t ref_shadow[SHADOW_LEN];
@@ -70,9 +94,6 @@ static int compare(const struct scenario *sc)
     vf3_matrix_state ref_state = {0}, port_state = {0}, hook_state = {0};
     vf3_ram_win ref_wins[NWIN], port_wins[NWIN], hook_wins[NWIN];
     vf3_ram_map ref_map = {0}, port_map = {0}, hook_map = {0};
-    uint32_t ref_base[NWIN] = {0}, ref_len[NWIN] = {0};
-    uint32_t port_base[NWIN] = {0}, port_len[NWIN] = {0};
-    uint32_t hook_base[NWIN] = {0}, hook_len[NWIN] = {0};
 
     ref_map.wins = ref_wins; ref_map.n = NWIN; ref_map.oob = 0; ref_map.device_read = NULL; ref_map.device_write = NULL; ref_map.device_context = NULL;
     port_map.wins = port_wins; port_map.n = NWIN; port_map.oob = 0; port_map.device_read = NULL; port_map.device_write = NULL; port_map.device_context = NULL;
@@ -82,7 +103,7 @@ static int compare(const struct scenario *sc)
     memset(port_shadow, 0, SHADOW_LEN);
     memset(hook_shadow, 0, SHADOW_LEN);
 
-    ref_wins[0].base = OBJ_PTR_ADDR & ~0xfffu;
+    ref_wins[0].base = ENTRY & ~0xfffu;
     ref_wins[0].len = 0x1000u;
     ref_wins[0].data = ref_shadow + OFF_POOL;
     port_wins[0] = ref_wins[0];
@@ -106,37 +127,36 @@ static int compare(const struct scenario *sc)
     hook_wins[2] = ref_wins[2];
     hook_wins[2].data = hook_shadow + OFF_STACK;
 
-    w32(ref_shadow + OFF_POOL, OBJ_PTR_ADDR - ref_wins[0].base, OBJ_BASE);
-    w32(ref_shadow + OFF_POOL, COUNTER_ADDR - ref_wins[0].base, COUNTER_ADDR);
-    w32(port_shadow + OFF_POOL, OBJ_PTR_ADDR - ref_wins[0].base, OBJ_BASE);
-    w32(port_shadow + OFF_POOL, COUNTER_ADDR - ref_wins[0].base, COUNTER_ADDR);
-    w32(hook_shadow + OFF_POOL, OBJ_PTR_ADDR - ref_wins[0].base, OBJ_BASE);
-    w32(hook_shadow + OFF_POOL, COUNTER_ADDR - ref_wins[0].base, COUNTER_ADDR);
-
-    w32(ref_shadow + OFF_OBJ, 0, sc->init_counter);
-    w32(ref_shadow + OFF_OBJ, 36, sc->field36);
-    w32(port_shadow + OFF_OBJ, 0, sc->init_counter);
-    w32(port_shadow + OFF_OBJ, 36, sc->field36);
-    w32(hook_shadow + OFF_OBJ, 0, sc->init_counter);
-    w32(hook_shadow + OFF_OBJ, 36, sc->field36);
-
-    for (uint32_t i = 0; i < STACK_LEN; i += 4) {
+    w32(ref_shadow + OFF_POOL, OBJ_POOL - ref_wins[0].base, OBJ_PTR_ADDR);
+    w32(ref_shadow + OFF_POOL, COUNTER_POOL - ref_wins[0].base, COUNTER_ADDR);
+    w32(ref_shadow + OFF_OBJ, OBJ_PTR_ADDR - OBJ_BASE, OBJ);
+    w32(ref_shadow + OFF_OBJ, COUNTER_ADDR - OBJ_BASE, sc->init_counter);
+    w32(ref_shadow + OFF_OBJ, OBJ - OBJ_BASE + 36, sc->field36);
+    for (uint32_t i = 0; i < STACK_LEN; i += 4)
         w32(ref_shadow + OFF_STACK, i, 0x41a0a0a0u + i);
-        w32(port_shadow + OFF_STACK, i, 0x41a0a0a0u + i);
-        w32(hook_shadow + OFF_STACK, i, 0x41a0a0a0u + i);
-    }
+    memcpy(port_shadow, ref_shadow, SHADOW_LEN);
+    memcpy(hook_shadow, ref_shadow, SHADOW_LEN);
 
     ref_state.pc = ENTRY;
     ref_state.v[15] = STACK_TOP;
-    ref_state.v[16] = 0x0c0abcdeu;
+    ref_state.v[16] = RETURN_PC;
+    ref_state.v[18] = 0x00040001u;
+    ref_state.budget = 1000;
     port_state = ref_state;
     hook_state = ref_state;
 
-    vf3_matrix_family(ENTRY, &ref_state, &ref_map);
-    vf3_loader_check_dispatch_entry(&port_state, &port_map);
-    vf3_family_override = vf3_readable_override;
-    vf3_matrix_family(ENTRY, &hook_state, &hook_map);
+    dispatch_calls = 0;
+    vf3_family_override = dispatch_hook;
+    int ref_ok = vf3_matrix_family(ENTRY, &ref_state, &ref_map);
+    int port_ok = vf3_loader_check_dispatch_entry(&port_state, &port_map);
+    vf3_family_override = readable_hook;
+    int hook_ok = vf3_matrix_family(ENTRY, &hook_state, &hook_map);
     vf3_family_override = NULL;
+    if (!ref_ok || !port_ok || !hook_ok || dispatch_calls != (sc->expect_return ? 0u : 3u)) {
+        fprintf(stderr, "%s: return status %d/%d/%d, %u dispatch calls\n",
+                sc->name, ref_ok, port_ok, hook_ok, dispatch_calls);
+        return 0;
+    }
 
     for (int r = 0; r < 54; ++r) {
         if (ref_state.v[r] != port_state.v[r]) {
@@ -184,22 +204,10 @@ static int compare(const struct scenario *sc)
         return 0;
     }
 
-    if (sc->expect_return) {
-        if ((ref_state.pc & 0x1fffffffu) != (CONTINUE & 0x1fffffffu)) {
-            fprintf(stderr, "%s: expected return to CONTINUE, got pc=%08x\n",
-                    sc->name, ref_state.pc);
-            return 0;
-        }
-    } else {
-        if ((ref_state.pc & 0x1fffffffu) != (DISPATCH & 0x1fffffffu)) {
-            fprintf(stderr, "%s: expected tail transfer to DISPATCH, got pc=%08x\n",
-                    sc->name, ref_state.pc);
-            return 0;
-        }
-        if (!ref_state.lost_pc) {
-            fprintf(stderr, "%s: lost_pc not set on tail transfer\n", sc->name);
-            return 0;
-        }
+    if (ref_state.pc != RETURN_PC || ref_map.oob ||
+        vf3_mem_u32(&ref_map, COUNTER_ADDR) != sc->init_counter + 1u) {
+        fprintf(stderr, "%s: return or counter differs from SH-4\n", sc->name);
+        return 0;
     }
 
     printf("%s: PASS\n", sc->name);

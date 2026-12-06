@@ -5,9 +5,9 @@
  *   - Takes a state pointer in r4 (saved to r14)
  *   - Saves callee-saved r14 and pr (r16) to stack
  *   - If r14 == 0, returns immediately
- *   - Reads halfword at r14+0x48, if non-zero returns
- *   - Reads halfword at r14+0x4c, if == 2, tail-calls 0x0c035a4e
- *   - Otherwise writes 0 to r14+0x48 and returns
+ *   - Returns immediately when the busy halfword at +0x48 is zero
+ *   - If the state halfword at +0x4c is 2, calls 0x0c035a4e
+ *   - Clears the busy halfword and returns
  *   - Restores r14 and r16 from stack before return
  */
 #include "fight/readable.h"
@@ -41,9 +41,8 @@ int vf3_state_checker_entry(vf3_matrix_state *s, const vf3_ram_map *ram)
     R(0) = 0x00000048u;
     R(2) = (uint32_t)(int32_t)(int16_t)vf3_mem_u16(ram, R(14) + R(0));
 
-    /* if (r2 != 0) goto epilogue */
     set_t(s, R(2) == 0);
-    if ((R(17) & 1u) == 0) {
+    if (R(17) & 1u) {
         goto epilogue;
     }
 
@@ -51,24 +50,10 @@ int vf3_state_checker_entry(vf3_matrix_state *s, const vf3_ram_map *ram)
     R(0) = 0x0000004cu;
     R(0) = (uint32_t)(int32_t)(int16_t)vf3_mem_u16(ram, R(14) + R(0));
 
-    /* if (r0 == 2) tail-call 0x0c035a4e */
     set_t(s, R(0) == 0x00000002u);
     if (R(17) & 1u) {
-        /* Tail call: r4 = r14 (state pointer), return to 0x0c0355be */
         R(4) = R(14);
-        uint32_t target = 0x0c035a4eu;
-        uint32_t ret_addr = 0x0c0355beu;
-        s->v[16] = ret_addr;
-        vf3_matrix_call_alias_pc = target & 0x1fffffffu;
-        vf3_matrix_call_alias = target & 0xff000000u;
-        if (!vf3_matrix_family(target, s, ram)) return 0;
-        while ((s->pc & 0x1fffffffu) != (ret_addr & 0x1fffffffu)) {
-            const uint32_t lost = s->pc;
-            vf3_matrix_call_alias_pc = lost & 0x1fffffffu;
-            vf3_matrix_call_alias = lost & 0xff000000u;
-            if (!vf3_matrix_family(lost, s, ram)) return 0;
-            if ((s->pc & 0x1fffffffu) == (lost & 0x1fffffffu)) return 0;
-        }
+        if (!vf3_guest_call(s, ram, 0x0c035a4eu, 0x0c0355beu)) return 0;
     }
 
     /* Write 0 to r14 + 0x48 */
