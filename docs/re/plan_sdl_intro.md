@@ -31,7 +31,7 @@ Investigação inicial do despacho retail
 
 Os endereços foram conferidos com `python tools/sh4_linear.py 0x0c0968d0 0x0c0968f8` e `python tools/sh4_linear.py 0x0c096d3c 0x0c096d5e`. A tabela de estados foi conferida na RAM capturada em `extract/analysis/vf3_intro_bg_param_ref/reference_state.bin.0c064016`. A classificação dos destinos por implementação e o mapa dos subestados ainda precisam ser levantados.
 
-O dispatcher principal (`0x0c0968d0`), a espera do logo (`0x0c096f70`), o início do demo no subestado 4 (`0x0c096f98`) e seu helper de ativação (`0x0c09690a`) estão em `src/fight/scene_replay_flow.c` e são chamados pelo roteador. Os dispatchers reproduzem checkpoints do Flycast com igualdade dos 37 registradores e dos 16 MiB de RAM. A espera do logo também passa pelo ramo de contador zero, incluindo a chamada de prontidão. O helper de ativação reproduz a escrita e os registradores de saída.
+O dispatcher principal (`0x0c0968d0`), a espera do logo (`0x0c096f70`), o início do demo no subestado 4 (`0x0c096f98`), o loop do subestado 5 (`0x0c097040`) e o helper de ativação (`0x0c09690a`) estão em `src/fight/scene_replay_flow.c` e são chamados pelo roteador. O dispatcher principal e o loop do subestado 5 reproduzem checkpoints do Flycast com igualdade dos 37 registradores e dos 16 MiB de RAM. A espera do logo também passa pelo ramo de contador zero, incluindo a chamada de prontidão. O helper de ativação reproduz a escrita e os registradores de saída.
 
 O subestado 4 agora é comparado até a entrada do serviço em `0x0c0c61a8`. Nesse checkpoint batem todos os registradores, a pilha local, o contexto de cena e o descritor apontado pela própria pilha. Não se compara a janela inteira nesse ponto: outras tarefas do jogo também atualizam RAM durante o intervalo de um campo. O replay isolado do serviço seguinte ainda não prova a rotina toda; sem o mapa de dispositivos, ele encontra a leitura fora da RAM em `0x1f00001c`, e o caminho posterior também entra em `0x0c0510b0`. O efeito total do serviço e a continuação do demo ainda precisam de execução com os dispositivos do tick nativo e comparação dos dados que esse caminho escreve.
 
@@ -59,6 +59,10 @@ python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.e
     --reference-state-pc 0x0c096f98 --reference-state-pc 0x0c0c61a8 `
     --reference-title --timeout 60 --out extract/analysis/intro_substate4_service3_pair
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 152 --reference-state-ta 150 `
+    --reference-state-pc 0x0c097040 --reference-state-pc 0x0c096d5e `
+    --reference-title --timeout 60 --out extract/analysis/intro_substate5_pair
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
     --hle-bios --reference-frame 150 --reference-state-ta 148 `
     --reference-state-pc 0x0c09690a --reference-state-pc 0x0c096fb4 `
     --reference-title --timeout 60 --out extract/analysis/intro_actor_activate_pair
@@ -71,6 +75,8 @@ cmake --build build --target vf3introdispatch vf3sdl
     extract/analysis/intro_logo_zero_pair/reference_state.bin.0c096d60 logo
 .\build\vf3introdispatch.exe extract/analysis/intro_substate4_service3_pair/reference_state.bin.0c096f9a `
     extract/analysis/intro_substate4_service3_pair/reference_state.bin.0c0c61aa substate4-boundary
+.\build\vf3introdispatch.exe extract/analysis/intro_substate5_pair/reference_state.bin.0c097042 `
+    extract/analysis/intro_substate5_pair/reference_state.bin.0c096d60 substate5
 .\build\vf3introdispatch.exe extract/analysis/intro_actor_activate_pair/reference_state.bin.0c09690c `
     extract/analysis/intro_actor_activate_pair/reference_state.bin.0c096fb6 latch
 ```

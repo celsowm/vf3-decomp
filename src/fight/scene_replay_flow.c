@@ -139,6 +139,25 @@ int vf3_intro_actor_activate_c(vf3_matrix_state *s, const vf3_ram_map *ram)
     return ram->oob == 0;
 }
 
+/* Retail substate 5 advances the attraction flow after its timer callback. */
+int vf3_intro_demo_loop_c(vf3_matrix_state *s, const vf3_ram_map *ram)
+{
+    push(s, ram, R(14));
+    push(s, ram, R(16));
+    R(3) = READ(0x0c097118, 4);
+    R(14) = READ(0x0c097114, 4);
+    if (!call(s, ram, R(3), 0x0c09704c)) return 0;
+    R(2) = READ(R(14) + 12, 4);
+    condition(s, R(2) == 0);
+    if (R(17) & 1u) {
+        R(0) = byte(ram, R(14) + 11) + 1u;
+        WRITE(R(14) + 11, R(0), 1);
+    }
+    R(16) = pop(s, ram);
+    R(14) = pop(s, ram); /* bra delay slot */
+    return vf3_matrix_family(0x0c096d5e, s, ram);
+}
+
 /* Retire the round's UI/actor tasks, start the next delay, and retain the
  * original conditional return into the fight-scene activation predicate. */
 int vf3_round_retire_c(vf3_matrix_state *s,const vf3_ram_map *ram)
