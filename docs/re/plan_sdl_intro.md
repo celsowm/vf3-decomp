@@ -1,0 +1,113 @@
+# Plano de paridade da intro do VF3tb no SDL
+
+## Objetivo
+
+Portar o controle da abertura do Virtua Fighter 3tb Dreamcast MK-51001 V1.002 para C legível e executá-lo no `vf3sdl`. O controle da intro abrange a máquina de estados, os temporizadores, a preparação da demonstração e os pedidos de áudio feitos pela cena. O caminho publicado deve executar esse controle sem recorrer a adaptadores SH-4 gerados. Serviços compartilhados de boot, renderização e áudio serão identificados no mapa de chamadas com a implementação que cada um usa.
+
+A referência é um boot real no Flycast com a mesma revisão do disco, configuração de vídeo fixa e entrada neutra. A paridade é medida no scanout RGB565, na ordem e duração dos eventos em campos de vídeo e nas amostras estéreo da AICA. O intervalo de validação vai da entrada do executável do jogo até o primeiro quadro 3D estável da demonstração.
+
+## Ponto de partida
+
+| Trecho | Medição atual |
+| --- | --- |
+| Fade do logo, contador 126 | O campo 268 do SDL e o frame TA 24 do Flycast têm os mesmos 352 bytes de comandos e os mesmos 524.288 bytes da textura. O scanout diverge em 167 de 304.640 pixels. |
+| Entrada da demonstração, subestado 5 | O primeiro trecho de geometria tem 34 blocos TA idênticos. O primeiro campo 3D do SDL tem 23.360 blocos, ante 23.369 no frame TA 151 do Flycast. |
+| Segundo quadro 3D | A imagem ao vivo do SDL coincide com a imagem produzida pelo nosso rasterizador ao receber os comandos e a VRAM do Flycast. Ambas divergem em 21.713 pixels do scanout de referência. |
+| Cadência inicial da demonstração | As medianas dos primeiros 16 intervalos TA são 13.345.472 ciclos SH-4 no Flycast e 3.446.568 ciclos modelados no SDL. |
+| Primeira música | O replay a partir do comando `0xa8` coincide por 6.229 amostras estéreo, incluindo 68 audíveis. Há divergências de um período de amostragem em alguns key-ons posteriores. |
+
+Capturas, índices e comandos atuais em [Abertura no SDL](boot_sdl_intro.md).
+
+## Etapas
+
+### 1. Reescrever o controle da intro em C
+
+Investigação inicial do despacho retail
+
+| Endereço | Comportamento confirmado no executável |
+| --- | --- |
+| `0x0c0968d0` | Decrementa o contador em `0x0c29b870`, copia o próximo estado de `0x0c29b86e` para `0x0c29b86c`, escreve a máscara do estado e salta pelo índice na tabela `0x0c10baa8`. |
+| `0x0c096d3c` | Entrada selecionada pelo estado 3. Copia o próximo subestado de `0x0c29b86f` para `0x0c29b86d`, escreve a máscara do subestado e salta pela tabela `0x0c10bbb8`. |
+
+Os endereços foram conferidos com `python tools/sh4_linear.py 0x0c0968d0 0x0c0968f8` e `python tools/sh4_linear.py 0x0c096d3c 0x0c096d5e`. A tabela de estados foi conferida na RAM capturada em `extract/analysis/vf3_intro_bg_param_ref/reference_state.bin.0c064016`. A classificação dos destinos por implementação e o mapa dos subestados ainda precisam ser levantados.
+
+O dispatcher principal (`0x0c0968d0`), a espera do logo (`0x0c096f70`), o início do demo no subestado 4 (`0x0c096f98`) e seu helper de ativação (`0x0c09690a`) estão em `src/fight/scene_replay_flow.c` e são chamados pelo roteador. Os dispatchers reproduzem checkpoints do Flycast com igualdade dos 37 registradores e dos 16 MiB de RAM. A espera do logo também passa pelo ramo de contador zero, incluindo a chamada de prontidão. O helper de ativação reproduz a escrita e os registradores de saída.
+
+O subestado 4 agora é comparado até a entrada do serviço em `0x0c0c61a8`. Nesse checkpoint batem todos os registradores, a pilha local, o contexto de cena e o descritor apontado pela própria pilha. Não se compara a janela inteira nesse ponto: outras tarefas do jogo também atualizam RAM durante o intervalo de um campo. O replay isolado do serviço seguinte ainda não prova a rotina toda; sem o mapa de dispositivos, ele encontra a leitura fora da RAM em `0x1f00001c`, e o caminho posterior também entra em `0x0c0510b0`. O efeito total do serviço e a continuação do demo ainda precisam de execução com os dispositivos do tick nativo e comparação dos dados que esse caminho escreve.
+
+O replay isolado do subestado 4 ainda não prova a rotina toda: ela alcança serviços com leituras de hardware, enquanto o teste de snapshot só oferece a janela de RAM. Ao continuar esse replay sem o mapa de dispositivos, o primeiro acesso fora da RAM é `0x1f00001c`; o caminho posterior também entra em `0x0c0510b0`. A captura de fronteira termina em `0x0c09690a` para comparar a rotina de controle antes do próximo serviço. A validação de todo o subestado, inclusive o efeito do serviço, requer executar com o modelo de dispositivos do tick nativo e comparar os intervalos de RAM escritos por esse caminho.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 24 --reference-state-ta 21 `
+    --reference-state-pc 0x0c0968d0 --reference-state-pc 0x0c096d3c `
+    --reference-title --timeout 16 --out extract/analysis/intro_dispatch_pair
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 24 --reference-state-ta 21 `
+    --reference-state-pc 0x0c096f70 --reference-state-pc 0x0c096d5e `
+    --reference-title --timeout 15 --out extract/analysis/intro_logo_wait_pair
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc 0x0c096f98 --reference-state-pc 0x0c09690a `
+    --reference-title --timeout 60 --out extract/analysis/intro_substate4_same_interval
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc 0x0c096f70 --reference-state-pc 0x0c096d5e `
+    --reference-title --timeout 60 --out extract/analysis/intro_logo_zero_pair
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc 0x0c096f98 --reference-state-pc 0x0c0c61a8 `
+    --reference-title --timeout 60 --out extract/analysis/intro_substate4_service3_pair
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc 0x0c09690a --reference-state-pc 0x0c096fb4 `
+    --reference-title --timeout 60 --out extract/analysis/intro_actor_activate_pair
+cmake --build build --target vf3introdispatch vf3sdl
+.\build\vf3introdispatch.exe extract/analysis/intro_dispatch_pair/reference_state.bin.0c0968d2 `
+    extract/analysis/intro_dispatch_pair/reference_state.bin.0c096d3e dispatch
+.\build\vf3introdispatch.exe extract/analysis/intro_logo_wait_pair/reference_state.bin.0c096f72 `
+    extract/analysis/intro_logo_wait_pair/reference_state.bin.0c096d60 logo
+.\build\vf3introdispatch.exe extract/analysis/intro_logo_zero_pair/reference_state.bin.0c096f72 `
+    extract/analysis/intro_logo_zero_pair/reference_state.bin.0c096d60 logo
+.\build\vf3introdispatch.exe extract/analysis/intro_substate4_service3_pair/reference_state.bin.0c096f9a `
+    extract/analysis/intro_substate4_service3_pair/reference_state.bin.0c0c61aa substate4-boundary
+.\build\vf3introdispatch.exe extract/analysis/intro_actor_activate_pair/reference_state.bin.0c09690c `
+    extract/analysis/intro_actor_activate_pair/reference_state.bin.0c096fb6 latch
+```
+
+- Começar no dispatcher `0x0c0968d0` e no contexto `0x0c29b864`. Registrar o estado, o próximo estado, o subestado, o contador e os destinos alcançados durante o boot. Seguir os escritores desse contexto até as rotinas que comandam o logo, a transição para o título e a entrada na demonstração.
+- Para cada rotina de controle, registrar o endereço original, os campos lidos e escritos, as condições de transição e as chamadas a serviços. Capturar entradas e saídas no Flycast. Incluir os limites de contador observados, a entrada neutra e os caminhos de interrupção da intro por input que a lógica original oferecer.
+- Portar primeiro o despacho e os temporizadores das cenas. Em seguida, portar o início das transições, a preparação da demonstração e o envio dos comandos de áudio. Reusar os ports C e serviços existentes quando o contrato já estiver comprovado. Validar cada rotina em replay curto e ligá-la à entrada normal do SDL.
+- Instrumentar o despacho para falhar se uma rotina de controle da intro cair em um adaptador gerado. O relatório deve indicar o endereço, o estado da cena e a implementação atendida. A classificação das chamadas parte do mapa obtido da execução, incluindo auxiliares indiretos e destinos alcançados durante transições.
+- **Aceite.** O replay de cada transição reproduz o estado e os efeitos observáveis do original. A intro executa pelo caminho normal do SDL e a auditoria registra zero chamadas a adaptadores gerados na lógica que a controla.
+
+### 2. Montar um replay rápido de vídeo
+
+- Fixar a revisão e as opções do Flycast no manifesto da captura. Marcar cada caso pelo estado da intro, pelo contador da cena e pelos números do campo e da lista TA.
+- Capturar o fade no contador 126, a entrada da demonstração e o primeiro quadro 3D estável. Para cada caso, associar os comandos TA ao `STARTRENDER`, ao estado de VRAM e dos registradores usados nesse render e ao buffer lido no scanout. Registrar `PARAM_BASE`, `FB_W_SOF1` e `FB_R_SOF1/2` para conferir a troca de bancos.
+- Reusar `flycast_capture.py`, `ta_split.py`, `vf3pvr` e os comparadores existentes. Colocar o comando que roda os casos em `tools/`. Manter as capturas locais em `extract/analysis/`.
+- **Aceite.** Um único comando roda os três casos em segundos após a captura inicial, reproduz os números de partida e acusa um frame fora de fase ou um arquivo incompleto.
+
+### 3. Isolar as diferenças de imagem no PVR
+
+- Começar pelo segundo quadro 3D, em que o replay já reproduz a divergência do SDL. Comparar a renderização pelo mesmo conjunto de comandos, registradores e VRAM.
+- Medir separadamente a contribuição dos volumes de sombra e da ordem de composição com controles no Flycast. No fade do logo, medir as diferenças restantes na filtragem e na quantização RGB565. Usar o comportamento observado para escolher a próxima alteração.
+- Verificar os três casos após cada mudança. Para qualquer diferença de geometria restante, primeiro localizar o comando TA divergente e o PC que o produz. Conferir pose e câmera no estado de origem antes de alterar o port.
+- **Aceite.** Os três replays apresentam zero pixels divergentes e os trechos TA usados para validar uma correção de geometria coincidem byte a byte com a referência.
+
+### 4. Recuperar a cadência da abertura
+
+- Registrar os ciclos e os campos nos eventos de VBlank, `TA_LIST_INIT`, `STARTRENDER`, fim de renderização e avanço da cena. Alinhar os logs por transição e por buffer apresentado, a partir do mesmo ponto da execução do jogo.
+- Localizar o primeiro evento que adianta a demonstração no SDL. Conferir a ordem das interrupções, a conclusão do render e os ciclos debitados ao executar os ports C nos caminhos observados.
+- **Aceite.** As transições ocorrem nos mesmos campos relativos, cada imagem fica em exibição pelo mesmo número de campos e a demonstração avança com a mesma cadência da referência.
+
+### 5. Sincronizar a música e validar o boot completo
+
+- Usar o comando `0xa8` como âncora do replay de áudio. Comparar ciclos de key-on e posições das amostras. Rastrear a primeira divergência até o firmware, o relógio da AICA ou o mixer antes de alterar o runtime.
+- Validar a faixa estéreo inteira da abertura em 44,1 kHz e conferir a posição da primeira amostra audível em relação à transição visual correspondente.
+- Rodar um boot neutro completo pelo executável SDL e um boot de referência com a configuração do manifesto. Comparar o scanout campo a campo desde a entrada do jogo até o primeiro quadro 3D estável, incluindo os campos em que o mesmo buffer continua em exibição. Comparar o PCM alinhado no mesmo intervalo.
+- **Aceite.** A sequência de campos tem zero pixels divergentes, o PCM coincide amostra a amostra e os testes de TA, PVR, eventos de vídeo e AICA passam. A auditoria do boot confirma que o controle da intro foi executado em C legível. Publicar os commits validados com as medições e os comandos para reproduzi-las.
+
+## Ordem de trabalho
+
+A primeira entrega é o mapa de chamadas da intro e a primeira transição executada em C pelo SDL, com replay contra o Flycast. Usar os replays curtos de rotina durante a reescrita e rodar os três casos de vídeo ao integrar as correções do PVR. Reservar o boot completo para validar cada etapa. Quando faltar evidência, registrar o evento, registrador ou comando necessário e manter o comportamento em investigação identificado como prévia.
