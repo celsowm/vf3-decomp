@@ -232,6 +232,10 @@ cmake --build build --target vf3introdispatch vf3sdl
 
 O trampoline `0x0c035b32` tem o mesmo corpo do dispatcher de método: o disassembly retail salva `R14`, lê o singleton em `0x0c035d60`, retorna zero se nulo ou salta pela função em `object+24`. Ele agora usa o helper C existente com offset 24. O replay sintético a partir do checkpoint Flycast do dispatcher vizinho confirma igualdade de registradores e RAM contra a tradução gerada; as mutações do helper foram detectadas (2/2). Isso cobre a implementação do trampoline, mas não prova que a intro retail percorre esse slot: ainda falta capturar sua entrada e retorno no Flycast.
 
+## Atualização do callback (2026-12-06)
+
+Uma nova execução do callback `0x0c0a7f5a` com o GD-ROM real conectado elimina a divergência anterior de registradores: os 37 registradores no retorno `0x0c0c6206` coincidem com o Flycast. Os 496 setores requisitados (FAD `0x84f62`, destino `0x0caae800`) também coincidem byte a byte. O modo `event-target-native` faz essa checagem com `VF3_INTRO_GD_DISC=rom/vf3.gdi`. A RAM inteira entre checkpoints não serve como critério aqui: o intervalo inclui tarefas paralelas do jogo e 74 faixas divergentes, mesmo com o buffer DMA e os registradores do callback iguais. A lógica ainda percorre adapters gerados em vários métodos; a auditoria zero-adapter continua pendente.
+
 ## Ordem de trabalho
 
 A primeira entrega é o mapa de chamadas da intro e a primeira transição executada em C pelo SDL, com replay contra o Flycast. Usar os replays curtos de rotina durante a reescrita e rodar os três casos de vídeo ao integrar as correções do PVR. Reservar o boot completo para validar cada etapa. Quando faltar evidência, registrar o evento, registrador ou comando necessário e manter o comportamento em investigação identificado como prévia.
