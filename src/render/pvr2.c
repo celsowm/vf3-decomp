@@ -50,6 +50,8 @@
 #define REG_PT_ALPHA_REF    0x11Cu
 #define REG_TA_OL_BASE      0x124u
 #define REG_TA_ISP_BASE     0x128u
+#define REG_TA_ITP_CURRENT  0x138u
+#define REG_TA_LIST_INIT    0x144u
 
 void vf3_pvr2_init(vf3_pvr2 *p)
 {
@@ -117,6 +119,19 @@ int vf3_pvr2_load_state(vf3_pvr2 *p, const char *path)
     fclose(f);
     vf3_pvr2_read_config(p);
     return 0;
+}
+
+int vf3_pvr2_save_state(const vf3_pvr2 *p, const char *path)
+{
+    if (!p->regs || !p->vram) return -1;
+    FILE *f = fopen(path, "wb");
+    if (!f) return -1;
+    const uint32_t header[2] = {VF3_PVR2_REG_SIZE, VF3_PVR2_VRAM_SIZE};
+    const int ok = fwrite(header, 1, sizeof header, f) == sizeof header &&
+                   fwrite(p->regs, 1, header[0], f) == header[0] &&
+                   fwrite(p->vram, 1, header[1], f) == header[1];
+    const int closed = fclose(f);
+    return ok && closed == 0 ? 0 : -1;
 }
 
 /* The register file is a byte array; its 32-bit registers are little-endian. */
@@ -269,6 +284,12 @@ void vf3_pvr2_reg_store(vf3_pvr2 *p, uint32_t off, uint32_t value)
     uint8_t *b = (uint8_t *)p->regs;
     if (!b || off + 4u > VF3_PVR2_REG_SIZE) return;
     if (p->reg_bytes < VF3_PVR2_REG_SIZE) p->reg_bytes = VF3_PVR2_REG_SIZE;
+    if (off == REG_TA_ITP_CURRENT) return;
+    if (off == REG_TA_LIST_INIT) {
+        if (value & 0x80000000u)
+            p->regs[REG_TA_ITP_CURRENT / 4u] = reg32(p, REG_TA_ISP_BASE);
+        return;
+    }
     b[off] = (uint8_t)value;
     b[off + 1] = (uint8_t)(value >> 8);
     b[off + 2] = (uint8_t)(value >> 16);

@@ -322,9 +322,11 @@ static uint32_t aica_armrst;           /* the register as the guest left it */
 static int aica_log_on(void) { return getenv("VF3_AICALOG") != NULL; }
 static void (*aica_sync)(uint32_t budget_left);
 static uint32_t (*spg_status)(uint32_t budget_left);
+static uint32_t (*ta_itp_current)(void);
 
 void vf3_native_aica_set_sync(void (*sync)(uint32_t budget_left)) { aica_sync = sync; }
 void vf3_native_set_spg_status(uint32_t (*sample)(uint32_t budget_left)) { spg_status = sample; }
+void vf3_native_set_ta_itp_current(uint32_t (*read_current)(void)) { ta_itp_current = read_current; }
 
 static void aica_sync_bus(uint32_t address)
 {
@@ -457,6 +459,9 @@ static uint32_t device_read(void *context, uint32_t address, unsigned size)
         if (spg_status && machine.cur) return spg_status(machine.cur->budget);
         return SPG_VBLANK_IN_LINE;
     }
+    /* TA_ITP_CURRENT supplies the SDK's background parameter destination. */
+    if ((address & 0x1FFFFFFFu) == 0x005F8138u && ta_itp_current)
+        return ta_itp_current();
     if ((address & 0x1FFFFFFFu) == 0x005F6900u) {
         if (getenv("VF3_ASICLOG") && (machine.istnrm & ~8u)) fprintf(stderr, "istnrm read %08x\n", machine.istnrm);
         return machine.istnrm;

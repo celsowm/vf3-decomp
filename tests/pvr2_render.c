@@ -1,6 +1,6 @@
 /* tests/pvr2_render.c - rasterise a captured TA command stream.
  *
- * usage: vf3pvr <ta.bin> <pvr2_state.bin> <out.ppm> [--scanout]
+ * usage: vf3pvr <ta.bin> <pvr2_state.bin> <out.ppm> [--scanout] [--vram FILE] | --self-test
  *
  * The TA file holds the 32-byte blocks the hardware received (little-endian
  * words); the state file holds the PVR2's register file and its VRAM, as the
@@ -53,10 +53,45 @@ static int write_ppm(const char *path, const vf3_pvr2 *pvr, unsigned w, unsigned
     return 0;
 }
 
+static int check_itp_current(void)
+{
+    enum { ISP_BASE = 0x128, ITP_CURRENT = 0x138, LIST_INIT = 0x144 };
+    vf3_pvr2 pvr;
+    vf3_pvr2_init(&pvr);
+    if (!pvr.regs) {
+        vf3_pvr2_free(&pvr);
+        return 1;
+    }
+    vf3_pvr2_reg_store(&pvr, ISP_BASE, 0x00400000);
+    vf3_pvr2_reg_store(&pvr, LIST_INIT, 0);
+    const uint32_t before = pvr.regs[ITP_CURRENT / 4];
+    vf3_pvr2_reg_store(&pvr, LIST_INIT, 0x80000000);
+    vf3_pvr2_reg_store(&pvr, ISP_BASE, 0);
+    vf3_pvr2_reg_store(&pvr, ITP_CURRENT, 0);
+    const uint32_t latched = pvr.regs[ITP_CURRENT / 4];
+    vf3_pvr2_reg_store(&pvr, LIST_INIT, 0x80000000);
+    const uint32_t after = pvr.regs[ITP_CURRENT / 4];
+    vf3_pvr2_free(&pvr);
+
+    const int valid = before == 0 && latched == 0x00400000 && after == 0;
+    fprintf(valid ? stdout : stderr, "PVR ISP parameter pointer latch: %s\n", valid ? "ok" : "failed");
+    return !valid;
+}
+
 int main(int argc, char **argv)
 {
-    if (argc < 4 || argc > 5 || (argc == 5 && strcmp(argv[4], "--scanout"))) {
-        fprintf(stderr, "usage: %s <ta.bin> <pvr2_state.bin> <out.ppm> [--scanout]\n", argv[0]);
+    if (argc == 2 && !strcmp(argv[1], "--self-test"))
+        return check_itp_current();
+    int scanout = 0;
+    const char *vram_path = NULL;
+    int arg = 4;
+    for (; arg < argc; ++arg) {
+        if (!strcmp(argv[arg], "--scanout") && !scanout) scanout = 1;
+        else if (!strcmp(argv[arg], "--vram") && !vram_path && arg + 1 < argc) vram_path = argv[++arg];
+        else break;
+    }
+    if (argc < 4 || arg != argc) {
+        fprintf(stderr, "usage: %s <ta.bin> <pvr2_state.bin> <out.ppm> [--scanout] [--vram FILE] | --self-test\n", argv[0]);
         return 2;
     }
     unsigned n = 0;
@@ -70,6 +105,18 @@ int main(int argc, char **argv)
         free(words);
         vf3_pvr2_free(&pvr);
         return 2;
+    }
+    if (vram_path) {
+        FILE *vram = fopen(vram_path, "rb");
+        const int valid = vram && fread(pvr.vram, 1, pvr.vram_bytes, vram) == pvr.vram_bytes &&
+                          fgetc(vram) == EOF && !ferror(vram);
+        if (vram) fclose(vram);
+        if (!valid) {
+            fprintf(stderr, "cannot read %u bytes of raw VRAM from %s\n", pvr.vram_bytes, vram_path);
+            free(words);
+            vf3_pvr2_free(&pvr);
+            return 2;
+        }
     }
     printf("framebuffer %ux%u, stride %u, base %08x, pack %u, clip %u..%u %u..%u\n",
            pvr.fb_width, pvr.fb_height, pvr.fb_stride, pvr.fb_base, pvr.pack_mode,
@@ -92,7 +139,7 @@ int main(int argc, char **argv)
     printf("triangles %u, pixels %u, textured %u\n",
            pvr.stats.triangles, pixels, pvr.stats.textured);
     unsigned width = VF3_PVR2_WIDTH, height = VF3_PVR2_HEIGHT;
-    if (argc == 5) vf3_pvr2_scanout_size(&pvr, &width, &height);
+    if (scanout) vf3_pvr2_scanout_size(&pvr, &width, &height);
     if (write_ppm(argv[3], &pvr, width, height) != 0) {
         vf3_ta_free(&list);
         free(words);

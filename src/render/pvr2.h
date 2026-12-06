@@ -72,6 +72,8 @@ void vf3_pvr2_free(vf3_pvr2 *p);
 /* Load the PVR2's state (the register file and the VRAM) from a file the
  * reference emulator's instrument wrote.  Returns 0 on success. */
 int vf3_pvr2_load_state(vf3_pvr2 *p, const char *path);
+/* Save registers and VRAM in the same format as a reference checkpoint. */
+int vf3_pvr2_save_state(const vf3_pvr2 *p, const char *path);
 /* Read the frame buffer's configuration out of the register file. */
 void vf3_pvr2_read_config(vf3_pvr2 *p);
 /* One TA FIFO word: the game writes the FIFO in 32-byte bursts. */
