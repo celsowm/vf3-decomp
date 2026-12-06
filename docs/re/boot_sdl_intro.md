@@ -784,6 +784,16 @@ are not cycle-coherent at this word, so the zero-seeded replay cannot explain
 the preceding ARM reads. Preserve both observations and resolve the capture
 boundary before drawing a timing conclusion.
 
+The full-boot ARM trace locates the earlier cursor advance. At cycle
+`1,168,619,648`, PC `0x0664` reads cursor `0x34`, PC `0x0668` reads command
+`0x000018a0` from slot `0x434`, PCs `0x0680`/`0x0688` copy and clear that
+slot, and PC `0x0698` advances `0x44` to `0x38`. Thus the `0x38` seen later
+comes from ordinary ARM queue consumption. The full-boot PCM-enabled SH-4
+queue log records one SH-4 write to `0x44` (zero at PC `0x0c040512`); the
+ARM bus trace has no later store that clears the cursor. Together those logs
+make the helper-entry AICA snapshot internally inconsistent with the live
+queue execution and disqualify it as an exact replay seed for this path.
+
 The native helper emits no SH-4 write to `0x44`; it only writes the queue slot
 at `0x454`. Therefore the cursor's origin and the ARM scheduling gap remain
 unresolved. Do not seed or force `0x44` to `0x38`: recover the retail event
@@ -801,11 +811,11 @@ python tools/aica_state_seed.py `
     --out extract/analysis/intro_audio_helper_pair/aica_seed.bin
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
     --hle-bios --reference-frame 150 --reference-title --reference-arm `
-    --reference-arm-window 1955700000 1955812000 --timeout 60 `
-    --out extract/analysis/intro_audio_helper_arm_leadin
+    --reference-arm-window 0 1955812000 --reference-pcm --timeout 60 `
+    --out extract/analysis/intro_audio_helper_arm_boottrace
 python tools/oracle/arm_trace.py `
-    extract/analysis/intro_audio_helper_arm_leadin/reference_arm.bin `
-    --out extract/analysis/intro_audio_helper_arm_leadin/report.json
+    extract/analysis/intro_audio_helper_arm_boottrace/reference_arm.bin `
+    --cycle-range 1168600000 1168630000
 cmake --build build --target vf3introaicadispatch
 .\build\vf3introaicadispatch.exe `
     extract/analysis/intro_audio_helper_pair/aica_seed.bin `
