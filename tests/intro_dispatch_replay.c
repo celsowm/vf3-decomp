@@ -530,9 +530,11 @@ int main(int argc, char **argv)
                       strcmp(argv[3], "event-object-355ca-native") &&
                       strcmp(argv[3], "event-object-357bc-native") &&
                       strcmp(argv[3], "event-object-431da-native") &&
+                      strcmp(argv[3], "event-cache-050e8a-native") &&
+                      strcmp(argv[3], "event-cache-0510b0-native") &&
                       strcmp(argv[3], "event-method-init") &&
                       strcmp(argv[3], "event-method-init-scan"))) {
-        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child|event-parser-scan|event-object-enumerate|event-method52-dispatch|event-method24-dispatch|event-current-set|event-method-init|event-method-init-scan|event-method-enumerate-native|event-object-355ca-native|event-object-357bc-native|event-object-431da-native>\n", argv[0]);
+        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child|event-parser-scan|event-object-enumerate|event-method52-dispatch|event-method24-dispatch|event-current-set|event-method-init|event-method-init-scan|event-method-enumerate-native|event-object-355ca-native|event-object-357bc-native|event-object-431da-native|event-cache-050e8a-native|event-cache-0510b0-native>\n", argv[0]);
         return 2;
     }
     if (!strcmp(argv[3], "event-parser-scan"))
@@ -549,6 +551,10 @@ int main(int argc, char **argv)
         return scene_native_differential_scan(argv[1], "0c0357be", 0x0c0357bcu);
     if (!strcmp(argv[3], "event-object-431da-native"))
         return scene_native_differential_scan(argv[1], "0c0431dc", 0x0c0431dau);
+    if (!strcmp(argv[3], "event-cache-050e8a-native"))
+        return scene_native_differential_scan(argv[1], "0c050e8c", 0x0c050e8au);
+    if (!strcmp(argv[3], "event-cache-0510b0-native"))
+        return scene_native_differential_scan(argv[1], "0c0510b2", 0x0c0510b0u);
     if (!strcmp(argv[3], "event-target-native")) {
         uint32_t input_regs[37], expected_regs[37], ignored_regs[37];
         uint8_t *ram = NULL, *reference = NULL, *reference_entry = NULL;

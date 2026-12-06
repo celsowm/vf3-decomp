@@ -1,0 +1,20 @@
+[
+  {
+    "name": "keep_the_retail_sixty_four_kib_threshold",
+    "subs": [
+      [
+        "R(1) = 0x10000u;",
+        "R(1) = 0x100000u;"
+      ]
+    ]
+  },
+  {
+    "name": "tail_to_the_large_range_cache_worker",
+    "subs": [
+      [
+        "vf3_matrix_family(0x0c050ee6u, s, ram)",
+        "vf3_matrix_family(0x0c050c60u, s, ram)"
+      ]
+    ]
+  }
+]
