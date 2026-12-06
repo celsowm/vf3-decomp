@@ -1,0 +1,24 @@
+[
+  {
+    "name": "normalize_lowercase_ascii_before_comparing",
+    "subs": [
+      [
+        "if (!(R(17) & 1u)) R(6) -= 0x20u;",
+        "if (!(R(17) & 1u)) R(6) += 0x20u;"
+      ],
+      [
+        "if (!(R(17) & 1u)) R(6) -= 0x20u;",
+        "if (!(R(17) & 1u)) R(6) += 0x20u;"
+      ]
+    ]
+  },
+  {
+    "name": "return_zero_when_the_strings_differ",
+    "subs": [
+      [
+        "R(0) = 0;\n            s->pc = R(16);",
+        "R(0) = 1;\n            s->pc = R(16);"
+      ]
+    ]
+  }
+]

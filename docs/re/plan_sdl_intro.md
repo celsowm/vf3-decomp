@@ -48,7 +48,7 @@ O primeiro trampoline dessa cadeia já foi reescrito. A captura de `0x0c035c60` 
 
 O enumerador `0x0c04379c` também tem agora port C em `src/fight/scene_object_enumerate.c`. Ele lê a contagem e chave do método `0x0c04360a`, varre registros de `0x2c` bytes e chama os parsers `0x0c04356e`/`0x0c043592`. O replay do checkpoint `intro_event_object_method_pair` passou com todos os 37 registradores e os 16 MiB de RAM iguais ao adapter gerado. A divergência inicial foi um argumento de chamada: o retail restaura `R4=R11` antes de cada parser, pois o parser avança R4 ao ler o registro. As mutações testam esse argumento e o stride. Os dois parsers filhos continuam traduzidos por adapter gerado; portanto o próximo trecho legível a portar começa neles.
 
-Para isolar o próximo parser, a captura em `extract/analysis/intro_event_parser_child_pair` registra 116 entradas em `0x0c043592` e os respectivos retornos em `0x0c0437ee`, em ordem. `event-parser-child` reproduz uma entrada pelo adapter gerado e compara registradores e RAM com a saída Flycast de mesmo índice. Os primeiros dois pares passam; isso valida o filho isolado, mas ainda não a sequência de chamadas feita pelo enumerador `0x0c04379c`, que continua sem port C.
+Os parsers `0x0c043592` e `0x0c04356e` foram reescritos em `src/fight/scene_object_string_match.c`. O primeiro compara strings ASCII sem distinção de caixa; o segundo exige igualdade de bytes. Ambos preservam os registradores temporários, flags e ponteiros observáveis. A captura `intro_event_parser_child_pair` tem 116 checkpoints de entrada e 115 saídas completas; o último arquivo de saída está vazio porque a captura terminou durante aquela chamada. `event-parser-scan` compara as 115 saídas do parser `0x0c043592` contra o adapter gerado e o Flycast, incluindo registradores e RAM, e exercita as duas rotinas em dez casos sintéticos, cobrindo caixa, mismatch e strings vazias. A captura da intro não alcançou `0x0c04356e`; a prova dessa variante vem do adapter gerado e dos casos sintéticos, não de uma chamada observada no jogo.
 
 ```powershell
 cmake --build build --target vf3introdispatch
@@ -87,9 +87,16 @@ python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.e
     --reference-title --timeout 120 --out extract/analysis/intro_event_parser_child_pair
 cmake --build build --target vf3introdispatch
 .\build\vf3introdispatch.exe `
-    extract/analysis/intro_event_parser_child_pair/reference_state.bin.0c043594.000001 `
-    extract/analysis/intro_event_parser_child_pair/reference_state.bin.0c0437f0.000001 `
-    event-parser-child
+    extract/analysis/intro_event_parser_child_pair/reference_state.bin.0c043594.000000 `
+    extract/analysis/intro_event_parser_child_pair/reference_state.bin.0c0437f0.000000 `
+    event-parser-scan
+python tools/mutate.py --port src/fight/scene_object_string_match.c `
+    --exe build/vf3introdispatch.exe `
+    --mutations tests/scene_object_string_match_mutations.json `
+    --target vf3introdispatch --timeout 300 `
+    --test-arg extract/analysis/intro_event_parser_child_pair/reference_state.bin.0c043594.000000 `
+    --test-arg extract/analysis/intro_event_parser_child_pair/reference_state.bin.0c0437f0.000000 `
+    --test-arg event-parser-scan
 cmake --build build --target vf3introdispatch
 .\build\vf3introdispatch.exe `
     extract/analysis/intro_event_object_method_pair/reference_state.bin.0c04379e.000000 `

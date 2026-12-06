@@ -14,6 +14,7 @@ int vf3_intro_demo_loop_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_scene_event_dispatch_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_scene_object_dispatch_c(vf3_matrix_state *, const vf3_ram_map *);
 int vf3_scene_object_enumerate_c(vf3_matrix_state *, const vf3_ram_map *);
+int vf3_scene_object_string_match_c(vf3_matrix_state *, const vf3_ram_map *, uint32_t);
 
 static vf3_matrix_state observed;
 static int reached;
@@ -110,6 +111,151 @@ static int capture_target(uint32_t entry, vf3_matrix_state *state,
     return 1;
 }
 
+static int parser_capture_scan(const char *first_entry_path)
+{
+    char entry_path[1024], exit_path[1024];
+    const char *slash = strrchr(first_entry_path, '\\');
+    const char *forward = strrchr(first_entry_path, '/');
+    if (!slash || (forward && forward > slash)) slash = forward;
+    if (!slash) return 2;
+    const size_t dir_len = (size_t)(slash - first_entry_path) + 1;
+    unsigned passed = 0;
+    for (unsigned specimen = 0;; ++specimen) {
+        if (snprintf(entry_path, sizeof entry_path,
+                     "%.*sreference_state.bin.0c043594.%06u",
+                     (int)dir_len, first_entry_path, specimen) >= (int)sizeof entry_path ||
+            snprintf(exit_path, sizeof exit_path,
+                     "%.*sreference_state.bin.0c0437f0.%06u",
+                     (int)dir_len, first_entry_path, specimen) >= (int)sizeof exit_path)
+            return 2;
+        uint32_t input_regs[37], expected_regs[37];
+        uint8_t *input_ram = NULL, *expected_ram = NULL;
+        if (!vf3_native_load_snapshot(entry_path, 0, input_regs, &input_ram)) {
+            if (specimen == 0) {
+                fprintf(stderr, "cannot open first parser capture: %s\n", entry_path);
+                return 2;
+            }
+            break;
+        }
+        FILE *exit_file = fopen(exit_path, "rb");
+        if (!exit_file) { free(input_ram); break; }
+        fseek(exit_file, 0, SEEK_END);
+        const long exit_bytes = ftell(exit_file);
+        fclose(exit_file);
+        if (exit_bytes == 0) { free(input_ram); break; }
+        if (!vf3_native_load_snapshot(exit_path, 0, expected_regs, &expected_ram)) {
+            fprintf(stderr, "cannot open matching parser return: %s\n", exit_path);
+            free(input_ram);
+            return 2;
+        }
+        uint8_t *generated_ram = malloc(VF3_NATIVE_RAM_LEN);
+        if (!generated_ram) { free(input_ram); free(expected_ram); return 2; }
+        memcpy(generated_ram, input_ram, VF3_NATIVE_RAM_LEN);
+        vf3_ram_win input_window = {.data = input_ram,
+                                    .base = VF3_NATIVE_RAM_BASE,
+                                    .len = VF3_NATIVE_RAM_LEN};
+        vf3_ram_win generated_window = {.data = generated_ram,
+                                        .base = VF3_NATIVE_RAM_BASE,
+                                        .len = VF3_NATIVE_RAM_LEN};
+        vf3_ram_map input_map = {.wins = &input_window, .n = 1};
+        vf3_ram_map generated_map = {.wins = &generated_window, .n = 1};
+        vf3_matrix_state readable = {0}, generated = {0};
+        memcpy(readable.v, input_regs, sizeof input_regs);
+        generated = readable;
+        readable.budget = generated.budget = 4000000;
+        readable.gbr = generated.gbr = 0x0c16b880u;
+        readable.gbr_known = generated.gbr_known = 1;
+        const int generated_ok = vf3_next_adapter(0x0c043592u, &generated,
+                                                   &generated_map);
+        const int readable_ok = vf3_scene_object_string_match_c(
+            &readable, &input_map, 0x0c043592u);
+        int failed = !generated_ok || !readable_ok || input_map.oob ||
+                     generated_map.oob || readable.pc != generated.pc ||
+                     readable.pc != 0x0c0437eeu;
+        for (unsigned reg = 0; reg < 37; ++reg)
+            failed |= readable.v[reg] != generated.v[reg] ||
+                      readable.v[reg] != expected_regs[reg];
+        failed |= memcmp(input_ram, generated_ram, VF3_NATIVE_RAM_LEN) != 0 ||
+                  memcmp(input_ram, expected_ram, VF3_NATIVE_RAM_LEN) != 0;
+        free(input_ram);
+        free(expected_ram);
+        free(generated_ram);
+        if (failed) {
+            fprintf(stderr, "string parser C/generated/oracle mismatch at sample %u\n",
+                    specimen);
+            return 1;
+        }
+        ++passed;
+    }
+    const char *lhs[] = {"Fight", "WOLF", "", "", "a"};
+    const char *rhs[] = {"fIGHT", "wolfX", "", "a", ""};
+    const uint32_t results[] = {1, 0, 1, 0, 0};
+    const uint32_t entries[] = {0x0c043592u, 0x0c04356eu};
+    const uint32_t returns[] = {0x0c0437eeu, 0x0c0437deu};
+    for (unsigned variant = 0; variant < sizeof entries / sizeof entries[0]; ++variant)
+    for (unsigned sample = 0; sample < sizeof results / sizeof results[0]; ++sample) {
+        uint8_t *c_ram = calloc(1, VF3_NATIVE_RAM_LEN);
+        uint8_t *generated_ram = calloc(1, VF3_NATIVE_RAM_LEN);
+        if (!c_ram || !generated_ram) { free(c_ram); free(generated_ram); return 2; }
+        const uint32_t lhs_addr = VF3_NATIVE_RAM_BASE + 0x1000u;
+        const uint32_t rhs_addr = VF3_NATIVE_RAM_BASE + 0x1100u;
+        memcpy(c_ram + (lhs_addr - VF3_NATIVE_RAM_BASE), lhs[sample],
+               strlen(lhs[sample]) + 1);
+        memcpy(c_ram + (rhs_addr - VF3_NATIVE_RAM_BASE), rhs[sample],
+               strlen(rhs[sample]) + 1);
+        memcpy(generated_ram, c_ram, VF3_NATIVE_RAM_LEN);
+        vf3_ram_win c_window = {.data = c_ram, .base = VF3_NATIVE_RAM_BASE,
+                                .len = VF3_NATIVE_RAM_LEN};
+        vf3_ram_win generated_window = {.data = generated_ram,
+                                        .base = VF3_NATIVE_RAM_BASE,
+                                        .len = VF3_NATIVE_RAM_LEN};
+        vf3_ram_map c_map = {.wins = &c_window, .n = 1};
+        vf3_ram_map generated_map = {.wins = &generated_window, .n = 1};
+        vf3_matrix_state c_state = {0}, generated_state = {0};
+        for (unsigned reg = 0; reg < 37; ++reg)
+            c_state.v[reg] = 0x100u + reg;
+        c_state.v[4] = lhs_addr;
+        c_state.v[5] = rhs_addr;
+        c_state.v[16] = returns[variant];
+        c_state.v[17] = 0x60000100u;
+        c_state.budget = 4000000;
+        c_state.gbr = 0x0c16b880u;
+        c_state.gbr_known = 1;
+        generated_state = c_state;
+        const int c_ok = vf3_scene_object_string_match_c(
+            &c_state, &c_map, entries[variant]);
+        const int generated_ok = vf3_next_adapter(entries[variant],
+                                                   &generated_state,
+                                                   &generated_map);
+        int failed = !c_ok || !generated_ok || c_map.oob || generated_map.oob ||
+                     c_state.v[0] != (variant == 0 ? results[sample] :
+                                      sample == 2 ? 1u : 0u) ||
+                     c_state.pc != returns[variant] ||
+                     c_state.pc != generated_state.pc ||
+                     memcmp(c_state.v, generated_state.v, sizeof c_state.v) ||
+                     memcmp(c_ram, generated_ram, VF3_NATIVE_RAM_LEN);
+        free(c_ram);
+        free(generated_ram);
+        if (failed) {
+            fprintf(stderr, "synthetic parser variant %u case %u failed\n",
+                    variant, sample);
+            fprintf(stderr, "pc=%08x/%08x r0=%08x/%08x T=%u/%u oob=%u/%u\n",
+                    c_state.pc, generated_state.pc, c_state.v[0],
+                    generated_state.v[0], c_state.v[17] & 1u,
+                    generated_state.v[17] & 1u, c_map.oob, generated_map.oob);
+            for (unsigned reg = 0; reg < 37; ++reg)
+                if (c_state.v[reg] != generated_state.v[reg])
+                    fprintf(stderr, "r%u=%08x/%08x\n", reg,
+                            c_state.v[reg], generated_state.v[reg]);
+            return 1;
+        }
+    }
+    printf("intro string parser C/generated/oracle replay: %u captured + %u synthetic PASS\n",
+           passed, (unsigned)(sizeof results / sizeof results[0]) *
+                   (unsigned)(sizeof entries / sizeof entries[0]));
+    return passed ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 4 || (strcmp(argv[3], "dispatch") && strcmp(argv[3], "logo") &&
@@ -119,10 +265,13 @@ int main(int argc, char **argv)
                       strcmp(argv[3], "event-target-native") &&
                       strcmp(argv[3], "event-virtual-dispatch") &&
                       strcmp(argv[3], "event-parser-child") &&
+                      strcmp(argv[3], "event-parser-scan") &&
                       strcmp(argv[3], "event-object-enumerate"))) {
-        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child|event-object-enumerate>\n", argv[0]);
+        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child|event-parser-scan|event-object-enumerate>\n", argv[0]);
         return 2;
     }
+    if (!strcmp(argv[3], "event-parser-scan"))
+        return parser_capture_scan(argv[1]);
     if (!strcmp(argv[3], "event-target-native")) {
         uint32_t input_regs[37], expected_regs[37], ignored_regs[37];
         uint8_t *ram = NULL, *reference = NULL, *reference_entry = NULL;
@@ -176,21 +325,38 @@ int main(int argc, char **argv)
     state.gbr = 0x0c16b880u;
     state.gbr_known = 1;
     if (!strcmp(argv[3], "event-parser-child")) {
-        const int ok = vf3_next_adapter(0x0c043592u, &state, &map);
-        int failed = !ok || map.oob || state.pc != 0x0c0437eeu;
+        vf3_matrix_state generated = state;
+        uint8_t *generated_ram = malloc(VF3_NATIVE_RAM_LEN);
+        if (!generated_ram) return 2;
+        memcpy(generated_ram, ram, VF3_NATIVE_RAM_LEN);
+        vf3_ram_win generated_window = {.data = generated_ram,
+                                        .base = VF3_NATIVE_RAM_BASE,
+                                        .len = VF3_NATIVE_RAM_LEN};
+        vf3_ram_map generated_map = {0};
+        generated_map.wins = &generated_window;
+        generated_map.n = 1;
+        const int generated_ok = vf3_next_adapter(0x0c043592u, &generated,
+                                                   &generated_map);
+        const int readable_ok = vf3_scene_object_string_match_c(
+            &state, &map, 0x0c043592u);
+        int failed = !generated_ok || !readable_ok || map.oob ||
+                     map.oob != generated_map.oob || state.pc != generated.pc ||
+                     state.pc != 0x0c0437eeu || state.failed_pc != generated.failed_pc;
         for (unsigned i = 0; i < 37; ++i) {
-            if (state.v[i] != expected[i]) {
-                fprintf(stderr, "register %u: got %08x expected %08x\n",
-                        i, state.v[i], expected[i]);
+            if (state.v[i] != expected[i] || state.v[i] != generated.v[i]) {
+                fprintf(stderr, "register %u: readable %08x generated %08x oracle %08x\n",
+                        i, state.v[i], generated.v[i], expected[i]);
                 failed = 1;
             }
         }
-        if (memcmp(ram, reference, VF3_NATIVE_RAM_LEN)) {
+        if (memcmp(ram, reference, VF3_NATIVE_RAM_LEN) ||
+            memcmp(ram, generated_ram, VF3_NATIVE_RAM_LEN)) {
             (void)compare_ram_range(ram, reference, VF3_NATIVE_RAM_BASE,
                                     VF3_NATIVE_RAM_LEN);
             failed = 1;
         }
-        printf("intro parser child generated/oracle replay: %s\n",
+        free(generated_ram);
+        printf("intro string parser C/generated/oracle replay: %s\n",
                failed ? "FAIL" : "PASS");
         free(ram);
         free(reference);
