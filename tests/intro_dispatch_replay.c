@@ -478,6 +478,16 @@ static int scene_native_differential_scan(const char *first_entry_path,
         if (memcmp(ram_c, ram_generated, VF3_NATIVE_RAM_LEN)) {
             (void)compare_ram_range(ram_c, ram_generated, VF3_NATIVE_RAM_BASE,
                                     VF3_NATIVE_RAM_LEN);
+            for (uint32_t i = 0; i < VF3_NATIVE_RAM_LEN; ++i) {
+                if (ram_c[i] == ram_generated[i]) continue;
+                const uint32_t start = i > 8u ? i - 8u : 0u;
+                fprintf(stderr, "native differential bytes @%08x:",
+                        VF3_NATIVE_RAM_BASE + start);
+                for (uint32_t j = start; j < start + 24u && j < VF3_NATIVE_RAM_LEN; ++j)
+                    fprintf(stderr, " %02x/%02x", ram_c[j], ram_generated[j]);
+                fputc('\n', stderr);
+                break;
+            }
             failed = 1;
         }
         free(ram_c);
@@ -518,9 +528,10 @@ int main(int argc, char **argv)
                       strcmp(argv[3], "event-current-set") &&
                       strcmp(argv[3], "event-method-enumerate-native") &&
                       strcmp(argv[3], "event-object-355ca-native") &&
+                      strcmp(argv[3], "event-object-357bc-native") &&
                       strcmp(argv[3], "event-method-init") &&
                       strcmp(argv[3], "event-method-init-scan"))) {
-        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child|event-parser-scan|event-object-enumerate|event-method52-dispatch|event-method24-dispatch|event-current-set|event-method-init|event-method-init-scan|event-method-enumerate-native|event-object-355ca-native>\n", argv[0]);
+        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child|event-parser-scan|event-object-enumerate|event-method52-dispatch|event-method24-dispatch|event-current-set|event-method-init|event-method-init-scan|event-method-enumerate-native|event-object-355ca-native|event-object-357bc-native>\n", argv[0]);
         return 2;
     }
     if (!strcmp(argv[3], "event-parser-scan"))
@@ -533,6 +544,8 @@ int main(int argc, char **argv)
         return scene_method_native_scan(argv[1]);
     if (!strcmp(argv[3], "event-object-355ca-native"))
         return scene_native_differential_scan(argv[1], "0c0355cc", 0x0c0355cau);
+    if (!strcmp(argv[3], "event-object-357bc-native"))
+        return scene_native_differential_scan(argv[1], "0c0357be", 0x0c0357bcu);
     if (!strcmp(argv[3], "event-target-native")) {
         uint32_t input_regs[37], expected_regs[37], ignored_regs[37];
         uint8_t *ram = NULL, *reference = NULL, *reference_entry = NULL;

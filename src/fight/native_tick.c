@@ -817,6 +817,7 @@ static int readable_hook(uint32_t entry, vf3_matrix_state *s, const vf3_ram_map 
 {
     if (machine.readable_root &&
         (entry & 0x1FFFFFFFu) == (machine.readable_root & 0x1FFFFFFFu)) {
+        if (getenv("VF3_TRACE_ENTRIES")) fprintf(stderr, "readable C root %08x\n", entry);
         *handled = 1;
         return vf3_matrix_family_readable(entry, s, ram);
     }

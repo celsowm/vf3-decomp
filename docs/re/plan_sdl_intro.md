@@ -56,6 +56,27 @@ O método de cena `0x0c03513a`, selecionado pelo slot `object+56`, também está
 
 O callback também executa `0x0c0355ca` após essa enumeração. `src/fight/scene_object_flag_value.c` reproduz o accessor: objeto nulo ou flag de meia-palavra em `+72` zerada retorna 0; caso contrário copia o valor em `+12` para o ponteiro de saída e retorna 1. A captura `intro_scene_object_355ca_pair` fornece 38 snapshots completos. `event-object-355ca-native` força a raiz pelo router C e compara com o dono gerado `motion_adapter`, usando o tick nativo em ambos; todos os 38 passam em registradores, PC e RAM. As mutações de campo copiado e de retorno estão em `tests/scene_object_flag_value_mutations.json`.
 
+O método seguinte, `0x0c0357bc`, também foi reescrito (`src/fight/scene_object_transfer.c`). Ele valida o objeto e o alinhamento do buffer, calcula a janela disponível, chama o método virtual em `object[0]+20` com o offset inicial no delay slot do `jsr` e atualiza os campos de estado e comprimento. Na captura Flycast `intro_scene_object_357bc_pair`, os 32 checkpoints de entrada passam pelo router C e pelo dono `motion_adapter` com igualdade dos 37 registradores, PC, OOB e 16 MiB de RAM. As duas mutações cobrem o argumento do `jsr` e o campo do comprimento. A chamada virtual interna (`0x0c0431da`) ainda executa código gerado e alcança serviços de cache/GD; este resultado fecha somente o método `0x0c0357bc` nos estados capturados.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc-series 0x0c0a7f5a:1:0:0 `
+    --reference-state-pc-series 0x0c0357bc:1:0:0 `
+    --reference-state-pc-series 0x0c0a7ff6:1:0:0 `
+    --reference-title --timeout 120 --out extract/analysis/intro_scene_object_357bc_pair
+cmake --build build --target vf3introdispatch
+.\build\vf3introdispatch.exe `
+    extract/analysis/intro_scene_object_357bc_pair/reference_state.bin.0c0357be.000000 `
+    unused event-object-357bc-native
+python tools.mutate.py --port src/fight/scene_object_transfer.c `
+    --exe build/vf3introdispatch.exe `
+    --mutations tests/scene_object_transfer_mutations.json `
+    --target vf3introdispatch --timeout 300 `
+    --test-arg extract/analysis/intro_scene_object_357bc_pair/reference_state.bin.0c0357be.000000 `
+    --test-arg unused --test-arg event-object-357bc-native
+```
+
 ```powershell
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
     --hle-bios --reference-frame 150 --reference-state-ta 148 `

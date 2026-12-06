@@ -1,0 +1,20 @@
+[
+  {
+    "name": "pass_the_start_offset_in_the_jsr_delay_slot",
+    "subs": [
+      [
+        "R(4) = R(10); /* jsr delay slot at 0x035832 */",
+        "R(4) = R(4); /* jsr delay slot at 0x035832 */"
+      ]
+    ]
+  },
+  {
+    "name": "activate_the_transfer_owner_at_object_offset_36",
+    "subs": [
+      [
+        "WRITE(R(2) + 36u, R(11), 4);",
+        "WRITE(R(2) + 40u, R(11), 4);"
+      ]
+    ]
+  }
+]
