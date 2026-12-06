@@ -428,7 +428,9 @@ static int current_set_replay(const char *entry_path)
     return passed ? 0 : 1;
 }
 
-static int scene_method_native_scan(const char *first_entry_path)
+static int scene_native_differential_scan(const char *first_entry_path,
+                                          const char *snapshot_pc,
+                                          uint32_t entry)
 {
     const char *slash = strrchr(first_entry_path, '\\');
     const char *forward = strrchr(first_entry_path, '/');
@@ -438,8 +440,8 @@ static int scene_method_native_scan(const char *first_entry_path)
     char path[1024];
     unsigned passed = 0;
     for (unsigned specimen = 0;; ++specimen) {
-        if (snprintf(path, sizeof path, "%.*sreference_state.bin.0c03513c.%06u",
-                     (int)dir_len, first_entry_path, specimen) >= (int)sizeof path)
+        if (snprintf(path, sizeof path, "%.*sreference_state.bin.%s.%06u",
+                     (int)dir_len, first_entry_path, snapshot_pc, specimen) >= (int)sizeof path)
             return 2;
         uint32_t regs[37];
         uint8_t *ram_c = NULL;
@@ -453,11 +455,13 @@ static int scene_method_native_scan(const char *first_entry_path)
         vf3_native_tick_result c_result, generated_result;
         vf3_native_set_stop(regs[16]);
         vf3_native_set_generated_root(0);
-        const int c_ok = vf3_native_tick_run(ram_c, regs, 0x0c03513au,
+        vf3_native_set_readable_root(entry);
+        const int c_ok = vf3_native_tick_run(ram_c, regs, entry,
                                               0x0c16b880u, &c_result);
-        vf3_native_set_generated_root(0x0c03513au);
+        vf3_native_set_readable_root(0);
+        vf3_native_set_generated_root(entry);
         const int generated_ok = vf3_native_tick_run(ram_generated, regs,
-                                                      0x0c03513au, 0x0c16b880u,
+                                                      entry, 0x0c16b880u,
                                                       &generated_result);
         vf3_native_set_generated_root(0);
         vf3_native_set_stop(0);
@@ -479,16 +483,23 @@ static int scene_method_native_scan(const char *first_entry_path)
         free(ram_c);
         free(ram_generated);
         if (failed) {
-            fprintf(stderr, "scene method native differential sample %u: C %d pc=%08x oob=%u; adapter %d pc=%08x oob=%u\n",
+            fprintf(stderr, "native C/adapter differential %08x sample %u: C %d pc=%08x oob=%u; adapter %d pc=%08x oob=%u\n",
+                    entry,
                     specimen, c_ok, c_result.pc, c_result.oob, generated_ok,
                     generated_result.pc, generated_result.oob);
             return 1;
         }
         ++passed;
     }
-    printf("intro scene-object method C/adapter native replay: %u captured entries PASS\n",
+    printf("intro native C/adapter replay %08x: %u captured entries PASS\n", entry,
            passed);
     return passed ? 0 : 1;
+}
+
+static int scene_method_native_scan(const char *first_entry_path)
+{
+    return scene_native_differential_scan(first_entry_path, "0c03513c",
+                                          0x0c03513au);
 }
 
 int main(int argc, char **argv)
@@ -506,9 +517,10 @@ int main(int argc, char **argv)
                       strcmp(argv[3], "event-method24-dispatch") &&
                       strcmp(argv[3], "event-current-set") &&
                       strcmp(argv[3], "event-method-enumerate-native") &&
+                      strcmp(argv[3], "event-object-355ca-native") &&
                       strcmp(argv[3], "event-method-init") &&
                       strcmp(argv[3], "event-method-init-scan"))) {
-        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child|event-parser-scan|event-object-enumerate|event-method52-dispatch|event-method24-dispatch|event-current-set|event-method-init|event-method-init-scan|event-method-enumerate-native>\n", argv[0]);
+        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native|event-virtual-dispatch|event-parser-child|event-parser-scan|event-object-enumerate|event-method52-dispatch|event-method24-dispatch|event-current-set|event-method-init|event-method-init-scan|event-method-enumerate-native|event-object-355ca-native>\n", argv[0]);
         return 2;
     }
     if (!strcmp(argv[3], "event-parser-scan"))
@@ -519,6 +531,8 @@ int main(int argc, char **argv)
         return current_set_replay(argv[1]);
     if (!strcmp(argv[3], "event-method-enumerate-native"))
         return scene_method_native_scan(argv[1]);
+    if (!strcmp(argv[3], "event-object-355ca-native"))
+        return scene_native_differential_scan(argv[1], "0c0355cc", 0x0c0355cau);
     if (!strcmp(argv[3], "event-target-native")) {
         uint32_t input_regs[37], expected_regs[37], ignored_regs[37];
         uint8_t *ram = NULL, *reference = NULL, *reference_entry = NULL;
