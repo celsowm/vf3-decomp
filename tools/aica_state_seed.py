@@ -41,11 +41,28 @@ def extract(source: Path) -> bytes:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="raw state written by Flycast's AICA serializer")
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=Path, help="write the native-tick seed")
+    parser.add_argument("--inspect-ram", type=lambda value: int(value, 0), action="append",
+                        default=[], metavar="OFFSET",
+                        help="print a 32-bit ARAM word from the captured state; repeatable")
     args = parser.parse_args()
-    data = extract(args.source)
-    args.out.write_bytes(data)
-    print(f"wrote {args.out} ({len(data)} bytes): registers, ARAM, mixer channels, ARM7 seed")
+    if args.out is None and not args.inspect_ram:
+        parser.error("provide --out, --inspect-ram, or both")
+    try:
+        data = extract(args.source)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    if args.inspect_ram:
+        reg_bytes, ram_bytes, _, _ = struct.unpack_from("<4I", data, 8)
+        ram_start = 24 + reg_bytes
+        for offset in args.inspect_ram:
+            if offset < 0 or offset > ram_bytes - 4 or offset & 3:
+                parser.error(f"invalid aligned ARAM word offset: 0x{offset:x}")
+            value, = struct.unpack_from("<I", data, ram_start + offset)
+            print(f"ARAM[0x{offset:04x}] = 0x{value:08x}")
+    if args.out is not None:
+        args.out.write_bytes(data)
+        print(f"wrote {args.out} ({len(data)} bytes): registers, ARAM, mixer channels, ARM7 seed")
     return 0
 
 

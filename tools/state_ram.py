@@ -71,6 +71,7 @@ def main() -> int:
     parser.add_argument("--pair", type=int, default=0)
     parser.add_argument("--raw", action="store_true", help="read a raw 16 MiB SDL RAM dump")
     parser.add_argument("--registers", action="store_true", help="show the first entry's SH-4 registers")
+    parser.add_argument("--dump-ram", type=Path, help="write the selected capture entry as raw 16 MiB RAM")
     args = parser.parse_args()
     if args.raw and (args.pair or args.registers):
         parser.error("raw RAM dumps have no register records or pairs")
@@ -86,15 +87,18 @@ def main() -> int:
         for index in range(0, len(names), 4):
             print("  ".join(f"{name}={word:08x}" for name, word in
                             zip(names[index:index + 4], registers[index:index + 4])))
-        if args.address is None:
+        if args.address is None and args.dump_ram is None:
             return 0
-    if args.address is None:
-        parser.error("provide a RAM address or use --registers")
-    addr = args.address & 0x1FFFFFFF
-    n = args.length
     ram = args.path.read_bytes() if args.raw else entry_ram(args.path, args.pair)
     if len(ram) != RAM_LEN:
         parser.error(f"expected {RAM_LEN} bytes of guest RAM, got {len(ram)}")
+    if args.dump_ram is not None:
+        args.dump_ram.write_bytes(ram)
+        print(f"wrote {args.dump_ram} ({len(ram)} bytes)")
+    if args.address is None:
+        return 0
+    addr = args.address & 0x1FFFFFFF
+    n = args.length
     print("%08X  base %08X  %d bytes" % (addr, RAM_BASE, len(ram)))
     for off in range(0, n, 16):
         a = addr + off
