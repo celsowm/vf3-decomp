@@ -39,7 +39,10 @@ O subestado 4 agora é comparado até a entrada do serviço em `0x0c0c61a8`. Nes
 
 ### Correção do caminho do callback de evento
 
+
 A captura `extract/analysis/intro_event_dispatch_pair/reference_state.bin.0c0a7f5c.000000` entra em `0x0c0a7f5a` com ID `0x168`. O limite não é `0x96`: a meia-palavra retail em `0x0c0a7fa6` vale `0x019a` (410), tanto nos bytes da `extract/gamedata/1ST_READ.BIN` quanto na RAM desse checkpoint. Portanto `0x168 < 0x19a` e o callback segue o ramo longo, com chamadas a serviços; o retorno curto de `0xbf000002` não é o caminho da intro. O modo `event-target-trace` do `vf3introdispatch` registra o caminho executado: `0x0c035c60`, `0x0c04379c`, `0x0c04360a`, `0x0c043592` (duas vezes), `0x0c035bf2`, `0x0c035b32`, `0x0c0355ca`, `0x0c0357bc`, `0x0c0431da`, `0x0c050e8a`, `0x0c050ee6` e `0x0c0510b0`. O replay para porque é RAM-only: o mapa acumula 2.056 acessos fora da janela e o retorno folha de `0x0c0510b0` rejeita esse mapa; o serviço também acessa hardware em `0x1f00001c`. Isso identifica a dependência que precisa ser fornecida pelo tick nativo antes de provar o callback. A leitura do limite vem da comparação do dump `fight_adapters_1` com os bytes retail e com `vf3_native_load_snapshot`, não de ajuste visual.
+
+A execução do mesmo checkpoint por `vf3_native_tick_run` fornece os dispositivos. Com `--stop 0x0c0c6206`, ela termina no endereço de retorno correto, usa 514 leituras de dispositivo, 14 chamadas legíveis e zero OOB. A comparação com a captura Flycast desse retorno ainda falha em `R1`, `R5`, `R6`, `R7` e na RAM em `0x0c00e000`; esse é agora o checkpoint diferencial do callback, e os efeitos dos serviços continuam sem paridade.
 
 ```powershell
 cmake --build build --target vf3introdispatch
@@ -47,6 +50,16 @@ cmake --build build --target vf3introdispatch
     extract/analysis/intro_event_dispatch_pair/reference_state.bin.0c0a7f5c.000000 `
     extract/analysis/intro_event_dispatch_pair/reference_state.bin.0c0a7f5c.000000 `
     event-target-trace
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc-series 0x0c0a7f5a:1:0:0 `
+    --reference-state-pc-series 0x0c0c6206:1:0:0 `
+    --reference-title --timeout 60 --out extract/analysis/intro_event_target_return_pair
+cmake --build build --target vf3introdispatch
+.\build\vf3introdispatch.exe `
+    extract/analysis/intro_event_target_return_pair/reference_state.bin.0c0a7f5c.000000 `
+    extract/analysis/intro_event_target_return_pair/reference_state.bin.0c0c6208.000000 `
+    event-target-native
 ```
 
 O replay isolado do subestado 4 ainda não prova a rotina toda: ela alcança serviços com leituras de hardware, enquanto o teste de snapshot só oferece a janela de RAM. Ao continuar esse replay sem o mapa de dispositivos, o primeiro acesso fora da RAM é `0x1f00001c`; o caminho posterior também entra em `0x0c0510b0`. A captura de fronteira termina em `0x0c09690a` para comparar a rotina de controle antes do próximo serviço. A validação de todo o subestado, inclusive o efeito do serviço, requer executar com o modelo de dispositivos do tick nativo e comparar os intervalos de RAM escritos por esse caminho.

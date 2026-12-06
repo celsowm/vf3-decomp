@@ -72,9 +72,45 @@ int main(int argc, char **argv)
     if (argc != 4 || (strcmp(argv[3], "dispatch") && strcmp(argv[3], "logo") &&
                       strcmp(argv[3], "substate4-boundary") && strcmp(argv[3], "substate5") &&
                       strcmp(argv[3], "latch") && strcmp(argv[3], "event-callback") &&
-                      strcmp(argv[3], "event-target-trace"))) {
-        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace>\n", argv[0]);
+                      strcmp(argv[3], "event-target-trace") &&
+                      strcmp(argv[3], "event-target-native"))) {
+        fprintf(stderr, "usage: %s <entry> <target> <dispatch|logo|substate4-boundary|substate5|latch|event-callback|event-target-trace|event-target-native>\n", argv[0]);
         return 2;
+    }
+    if (!strcmp(argv[3], "event-target-native")) {
+        uint32_t input_regs[37], expected_regs[37];
+        uint8_t *ram = NULL, *reference = NULL;
+        if (!vf3_native_load_snapshot(argv[2], 0, expected_regs, &reference) ||
+            !vf3_native_load_snapshot(argv[1], 0, input_regs, &ram)) {
+            fprintf(stderr, "cannot load callback entry/return checkpoints\n");
+            free(ram); free(reference);
+            return 2;
+        }
+        vf3_native_set_stop(0x0c0c6206u);
+        vf3_native_tick_result result;
+        const int tick_ok = vf3_native_tick_run(ram, input_regs, 0x0c0a7f5au,
+                                                0x0c16b880u, &result);
+        vf3_native_set_stop(0);
+        int failed = !tick_ok || !result.ok || result.pc != 0x0c0c6206u ||
+                     result.oob != 0;
+        for (unsigned i = 0; i < 37; ++i) {
+            if (result.regs[i] != expected_regs[i]) {
+                fprintf(stderr, "register %u: %08x expected %08x\n",
+                        i, result.regs[i], expected_regs[i]);
+                failed = 1;
+            }
+        }
+        if (memcmp(ram, reference, VF3_NATIVE_RAM_LEN)) {
+            (void)compare_ram_range(ram, reference, VF3_NATIVE_RAM_BASE,
+                                    VF3_NATIVE_RAM_LEN);
+            failed = 1;
+        }
+        fprintf(stderr, "native callback: %u device reads, %u readable calls, %u oob\n",
+                result.device_reads, result.readable_calls, result.oob);
+        free(ram); free(reference);
+        printf("intro event-target native/device replay: %s\n",
+               failed ? "FAIL" : "PASS");
+        return failed;
     }
     uint32_t input[37], expected[37];
     uint8_t *ram = NULL, *reference = NULL;
