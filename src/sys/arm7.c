@@ -343,7 +343,9 @@ static uint32_t arm_data_processing(vf3_arm7 *cpu, uint32_t insn)
     default:  result = ~b; break;                                           /* MVN */
     }
 
-    if (set_flags || opcode >= 0x8) {
+    /* TST, TEQ, CMP and CMN encode S. Logical and move instructions with
+     * S clear preserve the flags that a later conditional instruction reads. */
+    if (set_flags) {
         switch (opcode) {
         case 0x2: case 0xA:
             set_nzcv(cpu, result, a >= b, sub_overflow(a, b, result));

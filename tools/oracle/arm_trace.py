@@ -25,11 +25,51 @@ def records(path):
                        address=addr,value=value,size=size,store=bool(store))
 
 
+def native_writes(path):
+    with path.open('rb') as stream:
+        while payload := stream.read(40):
+            if len(payload) != 40:
+                raise ValueError('truncated native ARM trace')
+            sample, address, value, size, pc = struct.unpack('<5Q', payload)
+            if address & 0x80000000:
+                address = 0x800000 | (address & 0x7fff)
+            yield sample, address, value, size, pc
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('trace',type=Path)
-    ap.add_argument('--out',type=Path,required=True)
+    ap.add_argument('--out',type=Path)
+    ap.add_argument('--address', type=lambda value: int(value, 0), action='append',
+                    help='show events at these bus addresses; repeatable')
+    ap.add_argument('--pc', type=lambda value: int(value, 0), action='append',
+                    help='show events from these ARM instruction addresses; repeatable')
+    ap.add_argument('--stores-only', action='store_true', help='select stores in an address query')
+    ap.add_argument('--native', action='store_true', help='query the native write trace, with timestamps in PCM frames')
+    ap.add_argument('--limit', type=int, default=40, help='maximum rows in an address query')
     args=ap.parse_args()
+    if args.limit < 1:
+        ap.error('--limit must be positive')
+    if args.native and not (args.address or args.pc):
+        ap.error('--native requires an address or PC query')
+    if args.address or args.pc:
+        seen = 0
+        writes = ((row['callback_cycle'], row['address'], row['value'], row['size'], row['pc'], row['store'])
+                  for row in records(args.trace))
+        if args.native:
+            writes = ((*row, True) for row in native_writes(args.trace))
+        for clock, address, value, size, pc, store in writes:
+            if ((args.address and address not in args.address) or
+                    (args.pc and pc not in args.pc) or (args.stores_only and not store)):
+                continue
+            kind = 'store' if store else 'read'
+            print(f"{clock:12}  {pc:08x}  {kind:5}  {address:06x}/{size}  {value:08x}")
+            seen += 1
+            if seen == args.limit:
+                break
+        return
+    if args.out is None:
+        ap.error('provide --out for a report or --address/--pc for an event query')
     counts=Counter()
     queue=[]
     voice=[]

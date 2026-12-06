@@ -33,11 +33,16 @@
 
 /* The register file's offsets (the file is a byte array; the 32-bit
  * registers are little-endian). */
+#define REG_PARAM_BASE      0x20u
+#define REG_FB_R_CTRL       0x44u
 #define REG_FB_W_CTRL       0x48u
 #define REG_FB_W_LINESTRIDE 0x4Cu
 #define REG_FB_W_SOF1       0x60u
 #define REG_FB_X_CLIP       0x68u
 #define REG_FB_Y_CLIP       0x6Cu
+#define REG_FPU_SHAD_SCALE  0x74u
+#define REG_ISP_BACKGND_D   0x88u
+#define REG_ISP_BACKGND_T   0x8Cu
 #define REG_PT_ALPHA_REF    0x11Cu
 #define REG_TA_OL_BASE      0x124u
 #define REG_TA_ISP_BASE     0x128u
@@ -49,6 +54,13 @@ void vf3_pvr2_init(vf3_pvr2 *p)
     p->depth = malloc((size_t)VF3_PVR2_PIXELS * sizeof *p->depth);
     p->vram = calloc(VF3_PVR2_VRAM_SIZE, 1);
     p->regs = calloc(VF3_PVR2_REG_SIZE / 4, sizeof *p->regs);
+    if (p->regs) {
+        /* SPG reset values from the Dreamcast PVR register model. The SDK
+         * polls SPG_STATUS before it writes its own timing configuration. */
+        p->regs[0xCCu / 4u] = 0x00150104u;
+        p->regs[0xD8u / 4u] = 0x01060359u;
+        p->regs[0xDCu / 4u] = 0x01500104u;
+    }
     if (p->fb) memset(p->fb, 0, (size_t)VF3_PVR2_PIXELS * sizeof *p->fb);
     if (p->depth) memset(p->depth, 0, (size_t)VF3_PVR2_PIXELS * sizeof *p->depth);
     /* the defaults the hardware comes up with: a 640x480 frame buffer at the
@@ -290,13 +302,14 @@ static uint8_t float_to_u8(float v)
     return (uint8_t)(v * 255.0f);
 }
 
-/* The colour as the frame buffer's 5-6-5: rounded to the nearest level, the
- * way the reference's pixels sit (a plain shift lands one level low). */
-static uint16_t pack565(float r, float g, float b)
+/* Dithered output is already biased for the RGB565 writeback's bit shifts.
+ * Keep the existing nearest-level conversion for the non-dithered path. */
+static uint16_t pack565(float r, float g, float b, int truncate)
 {
-    const uint32_t r5 = ((uint32_t)float_to_u8(r) * 31u + 127u) / 255u;
-    const uint32_t g6 = ((uint32_t)float_to_u8(g) * 63u + 127u) / 255u;
-    const uint32_t b5 = ((uint32_t)float_to_u8(b) * 31u + 127u) / 255u;
+    const uint32_t r8 = float_to_u8(r), g8 = float_to_u8(g), b8 = float_to_u8(b);
+    const uint32_t r5 = truncate ? r8 >> 3 : (r8 * 31u + 127u) / 255u;
+    const uint32_t g6 = truncate ? g8 >> 2 : (g8 * 63u + 127u) / 255u;
+    const uint32_t b5 = truncate ? b8 >> 3 : (b8 * 31u + 127u) / 255u;
     return (uint16_t)(r5 << 11 | g6 << 5 | b5);
 }
 
@@ -693,7 +706,7 @@ static int depth_passes(unsigned mode, float frag, float stored)
  * destination factor from its DstInstr.  The framebuffer holds RGB565, so
  * the colours are read back as the 5-6-5 the hardware would have. */
 static void blend(uint16_t *dst, float sr, float sg, float sb, float sa,
-                  unsigned src_instr, unsigned dst_instr)
+                  unsigned src_instr, unsigned dst_instr, int truncate)
 {
     const uint32_t d = *dst;
     const float dr = (float)(((d >> 11) & 0x1Fu) * 255u / 31u) / 255.0f;
@@ -726,7 +739,12 @@ static void blend(uint16_t *dst, float sr, float sg, float sb, float sa,
     const float g = sg * sf[1] + dg * df[1];
     const float b = sb * sf[2] + db * df[2];
     const float a = sa * sf[3] + da * df[3];
-    *dst = pack565(r, g, b);
+    *dst = pack565(r, g, b, truncate);
+}
+
+static float dither_color(float color, float offset)
+{
+    return fminf(255.0f, fmaxf(0.0f, floorf(color * 255.0f + offset))) / 255.0f;
 }
 
 /* The fog coefficient for a pixel of depth 1/w = z.  The density register
@@ -779,6 +797,12 @@ static void draw_triangle(vf3_pvr2 *p, const rvertex *a, const rvertex *b,
     const float area = (b->x - a->x) * (c->y - a->y) - (b->y - a->y) * (c->x - a->x);
     if (area == 0.0f) return;
     const float inv = 1.0f / area;
+    /* The RGB565 framebuffer dither uses a 4x4 matrix. Its RGB offsets
+     * cover one quantization step, as in Flycast's framebuffer shader. */
+    const int dither = (reg32(p, REG_FB_W_CTRL) & 15u) == 9u;
+    static const uint8_t dither_table[4][4] = {
+        {5, 13, 7, 15}, {9, 1, 11, 3}, {6, 14, 4, 12}, {10, 2, 8, 0}
+    };
 
     for (int y = y0; y < y1; ++y) {
         for (int x = x0; x < x1; ++x) {
@@ -875,16 +899,19 @@ static void draw_triangle(vf3_pvr2 *p, const rvertex *a, const rvertex *b,
                 if (float_to_u8(ca) < s->alpha_ref) continue;
             }
 
-            uint32_t out = ((uint32_t)float_to_u8(ca) << 24) |
-                           ((uint32_t)float_to_u8(cr) << 16) |
-                           ((uint32_t)float_to_u8(cg) << 8) |
-                           (uint32_t)float_to_u8(cb);
+            if (dither) {
+                const float offset = dither_table[y & 3][x & 3];
+                cr = dither_color(cr, offset * 0.5f);
+                cg = dither_color(cg, offset * 0.25f);
+                cb = dither_color(cb, offset * 0.5f);
+                ca = dither_color(ca, 1.0f);
+            }
             if (s->src_instr != 1 || s->dst_instr != 0) {
                 uint16_t dst = p->fb[index];
-                blend(&dst, cr, cg, cb, ca, s->src_instr, s->dst_instr);
+                blend(&dst, cr, cg, cb, ca, s->src_instr, s->dst_instr, dither);
                 p->fb[index] = dst;
             } else {
-                p->fb[index] = pack565(cr, cg, cb);
+                p->fb[index] = pack565(cr, cg, cb, dither);
             }
             if (!s->z_write_dis) p->depth[index] = z;
             ++p->stats.pixels;
@@ -1000,17 +1027,54 @@ static void draw_sprite(vf3_pvr2 *p, const vf3_ta_prim *prim,
         fprintf(stderr, "  -> pixels %u depth_mode %u cull %u zwd %d\n", p->stats.pixels, s.depth_mode, s.cull_mode, s.z_write_dis);
 }
 
+static uint32_t vram_parameter(const vf3_pvr2 *p, uint32_t address)
+{
+    const uint8_t *b = p->vram + vram_map(address & (VF3_PVR2_VRAM_SIZE - 1u));
+    return (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+}
+
+/* ISP_BACKGND_T points to a primitive in the parameter buffer. The game's
+ * opaque solid plane has the same packed color at all three vertices. */
+static void draw_solid_background(vf3_pvr2 *p)
+{
+    const uint32_t depth_bits = reg32(p, REG_ISP_BACKGND_D);
+    float depth;
+    memcpy(&depth, &depth_bits, sizeof depth);
+    if (!(depth > 0.0f) || !isfinite(depth) || p->vram_bytes != VF3_PVR2_VRAM_SIZE)
+        return;
+
+    const uint32_t tag = reg32(p, REG_ISP_BACKGND_T);
+    const uint32_t base = (reg32(p, REG_PARAM_BASE) & 0xF00000u) + ((tag >> 3) & 0x1FFFFFu) * 4u;
+    const uint32_t skip = (tag >> 24) & 7u;
+    const uint32_t isp = vram_parameter(p, base);
+    const uint32_t tsp = vram_parameter(p, base + 4u);
+    if (!skip || (isp & 0x03000000u) || ((tsp >> 26) & 0x3Fu) != 8u || ((tsp >> 22) & 3u) != 2u)
+        return;
+
+    const int intensity_shadow = (tag & 0x08000000u) && (reg32(p, REG_FPU_SHAD_SCALE) & 0x100u);
+    const uint32_t stride = (3u + skip * (intensity_shadow ? 2u : 1u)) * 4u;
+    const uint32_t color_at = base + 24u + (tag & 7u) * stride;
+    const uint32_t color = vram_parameter(p, color_at);
+    if (color != vram_parameter(p, color_at + stride) || color != vram_parameter(p, color_at + 2u * stride))
+        return;
+
+    const uint16_t packed = (uint16_t)(((color >> 8) & 0xF800u) | ((color >> 5) & 0x07E0u) | ((color >> 3) & 0x001Fu));
+    const float background_depth = (isp & 0x04000000u) ? 0.0f : fmaxf(depth - 1e-6f, 1e-11f);
+    for (unsigned y = p->clip_y0; y <= p->clip_y1; ++y) {
+        for (unsigned x = p->clip_x0; x <= p->clip_x1; ++x) {
+            const unsigned index = y * VF3_PVR2_WIDTH + x;
+            p->fb[index] = packed;
+            p->depth[index] = background_depth;
+        }
+    }
+}
+
 unsigned vf3_pvr2_rasterise(vf3_pvr2 *p, const vf3_ta_list *list)
 {
     if (!p->fb) return 0;
-    /* The frame buffer is the VRAM the PVR2 renders into, and the PVR2 does
-     * not clear it: the game draws over what is there.  So the model does not
-     * clear it either - a frame that renders nothing (a list of modifier
-     * volumes only, an idle frame) keeps the picture the last frame left.
-     * The depth buffer is our own (the hardware keeps its depth in the VRAM,
-     * which the game clears with writes the model does not see), so it is
-     * cleared here, per list. */
+    /* Reset per-render depth, then draw the surface named by the ISP tag. */
     memset(p->depth, 0, (size_t)VF3_PVR2_PIXELS * sizeof *p->depth);
+    draw_solid_background(p);
     p->stats.pixels = 0;
     p->stats.triangles = 0;
     p->stats.textured = 0;
@@ -1053,12 +1117,35 @@ const uint16_t *vf3_pvr2_framebuffer(const vf3_pvr2 *p)
 }
 
 /* One pixel as the host wants it: 0xAARRGGBB, out of the framebuffer's 5-6-5. */
-uint32_t vf3_pvr2_pixel(const vf3_pvr2 *p, unsigned x, unsigned y)
+static uint32_t expand_pixel(uint32_t v, uint32_t read_control)
 {
-    if (!p->fb || x >= VF3_PVR2_WIDTH || y >= VF3_PVR2_HEIGHT) return 0xFF000000u;
-    const uint32_t v = p->fb[y * VF3_PVR2_WIDTH + x];
+    if ((read_control & 1u) && ((read_control >> 2) & 3u) == 1u) {
+        const uint32_t concat = (read_control >> 4) & 7u;
+        const uint32_t r = ((v >> 11) << 3) | concat;
+        const uint32_t g = (((v >> 5) & 63u) << 2) | (concat & 3u);
+        const uint32_t b = ((v & 31u) << 3) | concat;
+        return 0xFF000000u | (r << 16) | (g << 8) | b;
+    }
     const uint32_t r = ((v >> 11) & 0x1Fu) * 255u / 31u;
     const uint32_t g = ((v >> 5) & 0x3Fu) * 255u / 63u;
     const uint32_t b = (v & 0x1Fu) * 255u / 31u;
     return 0xFF000000u | (r << 16) | (g << 8) | b;
+}
+
+uint32_t vf3_pvr2_pixel(const vf3_pvr2 *p, unsigned x, unsigned y)
+{
+    if (!p->fb || x >= VF3_PVR2_WIDTH || y >= VF3_PVR2_HEIGHT) return 0xFF000000u;
+    return expand_pixel(p->fb[y * VF3_PVR2_WIDTH + x], reg32(p, REG_FB_R_CTRL));
+}
+
+void vf3_pvr2_frame_argb(const vf3_pvr2 *p, uint32_t out[VF3_PVR2_PIXELS])
+{
+    if (!p->fb) {
+        for (unsigned i = 0; i < VF3_PVR2_PIXELS; ++i)
+            out[i] = 0xFF000000u;
+        return;
+    }
+    const uint32_t read_control = reg32(p, REG_FB_R_CTRL);
+    for (unsigned i = 0; i < VF3_PVR2_PIXELS; ++i)
+        out[i] = expand_pixel(p->fb[i], read_control);
 }

@@ -92,6 +92,7 @@ uint32_t vf3_gd_req_cmd(vf3_gdrom *gd, uint32_t command, const uint32_t params[4
     st->status = VF3_GDC_BUSY;
     st->command = command;
     st->multi_read_count = 0;
+    gd->dma_cycles_left = 0;
     return st->last_request_id;
 }
 
@@ -112,6 +113,13 @@ int32_t vf3_gd_get_cmd_stat(vf3_gdrom *gd, uint32_t request_id, uint32_t ext[4])
     return ret;
 }
 
+/* Flycast REIOS getGdromTicks: disc cadence for five-sector batches,
+ * then the G1 bus cadence for the final batch. */
+static uint32_t dma_interval(uint32_t sectors)
+{
+    return sectors > 5u ? 1000000u : sectors * VF3_GD_SECTOR * 2u;
+}
+
 void vf3_gd_exec_server(vf3_gdrom *gd)
 {
     vf3_gd_state *st = &gd->st;
@@ -127,6 +135,7 @@ void vf3_gd_exec_server(vf3_gdrom *gd)
             st->multi_read_total = st->params[1];
             st->result[2] = 0;
             st->result[3] = 0;
+            gd->dma_cycles_left = dma_interval(st->multi_read_count);
         }
         return;
     default:
@@ -155,5 +164,19 @@ uint32_t vf3_gd_sched_step(vf3_gdrom *gd)
         st->status = VF3_GDC_COMPLETE;
     }
     st->result[2] = (st->multi_read_total - st->multi_read_count) * VF3_GD_SECTOR;
+    gd->dma_cycles_left = dma_interval(st->multi_read_count);
     return sect;
+}
+
+void vf3_gd_advance_cycles(vf3_gdrom *gd, uint32_t cycles)
+{
+    gd->clock_cycles += cycles;
+    while (gd->st.status == VF3_GDC_BUSY && gd->st.multi_read_count && gd->dma_cycles_left) {
+        if (cycles < gd->dma_cycles_left) {
+            gd->dma_cycles_left -= cycles;
+            return;
+        }
+        cycles -= gd->dma_cycles_left;
+        vf3_gd_sched_step(gd);
+    }
 }

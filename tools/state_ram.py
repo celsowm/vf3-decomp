@@ -16,12 +16,23 @@ Usage:
 """
 from __future__ import annotations
 
+import argparse
 import struct
-import sys
 from pathlib import Path
 
 RAM_BASE = 0x0C000000
 RAM_LEN = 0x01000000
+
+
+def entry_registers(path: Path) -> tuple[int, list[int]]:
+    with path.open("rb") as stream:
+        header = stream.read(22 * 8)
+    if len(header) != 22 * 8:
+        raise ValueError("incomplete register header")
+    marker, *registers = struct.unpack("<22Q", header)
+    if marker & 0xFFFF != 0xFA30:
+        raise ValueError("first record is not an entry register marker")
+    return marker >> 16, registers
 
 
 def entry_ram(path: Path, pair: int = 0) -> bytes:
@@ -53,13 +64,37 @@ def entry_ram(path: Path, pair: int = 0) -> bytes:
 
 
 def main() -> int:
-    path = Path(sys.argv[1])
-    addr = int(sys.argv[2], 0) & 0x1FFFFFFF
-    n = int(sys.argv[3], 0) if len(sys.argv) > 3 else 0x40
-    pair = 0
-    if "--pair" in sys.argv:
-        pair = int(sys.argv[sys.argv.index("--pair") + 1])
-    ram = entry_ram(path, pair)
+    parser = argparse.ArgumentParser(description="Inspect a captured Flycast state.")
+    parser.add_argument("path", type=Path)
+    parser.add_argument("address", nargs="?", type=lambda value: int(value, 0))
+    parser.add_argument("length", nargs="?", default=0x40, type=lambda value: int(value, 0))
+    parser.add_argument("--pair", type=int, default=0)
+    parser.add_argument("--raw", action="store_true", help="read a raw 16 MiB SDL RAM dump")
+    parser.add_argument("--registers", action="store_true", help="show the first entry's SH-4 registers")
+    args = parser.parse_args()
+    if args.raw and (args.pair or args.registers):
+        parser.error("raw RAM dumps have no register records or pairs")
+    if args.registers:
+        if args.pair:
+            parser.error("--registers reads only the first entry")
+        try:
+            pc, registers = entry_registers(args.path)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        names = [f"r{i}" for i in range(16)] + ["pr", "sr", "fpscr", "macl", "mach"]
+        print(f"pc={pc:08x}")
+        for index in range(0, len(names), 4):
+            print("  ".join(f"{name}={word:08x}" for name, word in
+                            zip(names[index:index + 4], registers[index:index + 4])))
+        if args.address is None:
+            return 0
+    if args.address is None:
+        parser.error("provide a RAM address or use --registers")
+    addr = args.address & 0x1FFFFFFF
+    n = args.length
+    ram = args.path.read_bytes() if args.raw else entry_ram(args.path, args.pair)
+    if len(ram) != RAM_LEN:
+        parser.error(f"expected {RAM_LEN} bytes of guest RAM, got {len(ram)}")
     print("%08X  base %08X  %d bytes" % (addr, RAM_BASE, len(ram)))
     for off in range(0, n, 16):
         a = addr + off

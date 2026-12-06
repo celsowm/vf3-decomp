@@ -2,9 +2,10 @@
 """ta_split.py - cut a reference TA capture into frames.
 
 The instrument (tools/refemu/vf3dump.c) writes every 32-byte TA block the
-reference received, and after each frame a marker block whose first word is
-0xDEADBE01 and whose second word is the frame number.  Frame N is the run of
-blocks between marker N-1 and marker N.
+reference received, and at every TA_LIST_INIT a marker block whose first word
+is 0xDEADBE01 and whose second word is the marker index. Frame N is the run of
+blocks between markers N-1 and N. New captures include the SH-4 cycles in
+words 2 and 3, and the captured PCM sample cursor in words 4 and 5.
 
   python tools/ta_split.py ref_ta.bin 299 300 --out-dir frames/   # ta_fr299.bin ...
   python tools/ta_split.py ref_ta.bin --list                      # marker table
@@ -13,12 +14,14 @@ from __future__ import annotations
 
 import argparse
 import mmap
+import re
 import struct
 import sys
 from pathlib import Path
 
 MARKER = b'\x01\xbe\xad\xde'      # 0xDEADBE01, little-endian
 BLOCK = 32
+SDL_FIELD = re.compile(r"vf3sdl: frame (\d+): (\d+) TA words")
 
 
 def find_markers(m) -> dict[int, int]:
@@ -50,20 +53,72 @@ def split(path: Path, frames: list[int], out_dir: Path) -> list[Path]:
         return out
 
 
+def sdl_field_spans(path: Path, expected_bytes: int) -> dict[int, tuple[int, int]]:
+    spans = {}
+    offset = 0
+    with path.open(errors="replace") as log:
+        for line in log:
+            match = SDL_FIELD.search(line)
+            if not match:
+                continue
+            field, words = map(int, match.groups())
+            length = words * 4
+            if field in spans:
+                raise ValueError(f"repeated SDL field {field}")
+            spans[field] = (offset, length)
+            offset += length
+    if not spans or offset != expected_bytes:
+        raise ValueError(f"SDL log covers {offset} TA bytes, capture contains {expected_bytes}")
+    return spans
+
+
+def split_sdl(path: Path, field_log: Path, frames: list[int], out_dir: Path, listing: bool) -> int:
+    try:
+        spans = sdl_field_spans(field_log, path.stat().st_size)
+        if not listing:
+            out_dir.mkdir(parents=True, exist_ok=True)
+        with path.open("rb") as capture:
+            for field in frames or sorted(spans):
+                if field not in spans:
+                    raise ValueError(f"field {field} is missing from {field_log}")
+                offset, length = spans[field]
+                if listing:
+                    print(f"field {field}: bytes {offset}..{offset + length}, {length // 4} words")
+                else:
+                    target = out_dir / f"ta_field{field}.bin"
+                    capture.seek(offset)
+                    target.write_bytes(capture.read(length))
+                    print(f"{target} ({length // 4} words)")
+    except (OSError, ValueError) as error:
+        sys.exit(f"ta_split: {error}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or '').split('\n')[0])
     ap.add_argument('capture', type=Path)
     ap.add_argument('frames', type=int, nargs='*')
     ap.add_argument('--out-dir', type=Path, default=Path('.'))
     ap.add_argument('--list', action='store_true', help='print the markers and exit')
+    ap.add_argument('--sdl-field-log', type=Path, help='pair a raw SDL TA stream with its field log')
     a = ap.parse_args()
+    if a.sdl_field_log:
+        if not a.list and not a.frames:
+            ap.error('give SDL field numbers or --list')
+        return split_sdl(a.capture, a.sdl_field_log, a.frames, a.out_dir, a.list)
     if a.list:
         with a.capture.open('rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
             marks = find_markers(m)
-        prev = -1
-        for fr in sorted(marks):
-            print(f'frame {fr}: marker block {marks[fr]}, {marks[fr] - prev - 1} blocks')
-            prev = marks[fr]
+            frames = a.frames or sorted(marks)
+            for fr in frames:
+                if fr not in marks:
+                    ap.error(f'no marker for frame {fr}')
+                marker = marks[fr]
+                prev = marks.get(fr - 1, -1)
+                cycles, samples = struct.unpack_from('<QQ', m, marker * BLOCK + 8)
+                clock = f', SH-4 cycle {cycles}' if cycles else ''
+                audio = f', PCM frame {samples}' if samples else ''
+                print(f'frame {fr}: marker block {marker}, {marker - prev - 1} blocks{clock}{audio}')
         return 0
     if not a.frames:
         ap.error('give frame numbers or --list')

@@ -104,6 +104,10 @@ void vf3_native_aica_poke(uint32_t offset, uint32_t value);
  * 0x00700000 register window, which the machine model now serves. */
 #include <stdint.h>
 void vf3_native_aica_mix(int16_t *dst, unsigned frames);
+/* Let a host synchronize the chip with the SH-4 before sound-bus accesses. */
+void vf3_native_aica_set_sync(void (*sync)(uint32_t budget_left));
+/* Provide the SPG register sampled against the host's guest clock. */
+void vf3_native_set_spg_status(uint32_t (*sample)(uint32_t budget_left));
 /* How many of the 64 channels the driver has keyed (0: nothing to play). */
 unsigned vf3_native_aica_keyed(void);
 /* Live-ARM7 execution stats (runtime diagnostic). */

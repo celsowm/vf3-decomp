@@ -15,19 +15,24 @@ Example:
 from __future__ import annotations
 
 import argparse
+import mmap
 import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import sys
+import wave
 
+from ta_split import BLOCK, MARKER
 
 ROOT = Path(__file__).resolve().parents[1]
 ANALYSIS = ROOT / "extract" / "analysis"
 DEFAULT_EMULATOR = ROOT / "tools" / "emu" / "flycast-build" / "flycast_v3.exe"
 DEFAULT_ROM = ROOT / "rom" / "vf3.gdi"
 EXITF_RE = re.compile(r"^\s*(\d+)\s+EXITF\s*(?:#.*)?$", re.IGNORECASE)
+PVR_CAPTURE_BYTES = 8 + 32768 + 8 * 1024 * 1024
 
 
 def repo_path(path: Path) -> Path:
@@ -87,7 +92,38 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=int, default=900,
                         help="maximum run time in seconds (default: 900)")
     parser.add_argument("--reference-frame", type=int,
-                        help="capture TA and PVR state at this frame in the reference build")
+                        help="capture TA and PVR state at this list-init index; omit --state for cold boot")
+    parser.add_argument("--pvr-checkpoint", type=int, action="append", default=[], metavar="INDEX",
+                        help="also capture PVR state at this cold-boot list-init index; repeatable")
+    parser.add_argument("--hle-bios", action="store_true",
+                        help="cold boot through Flycast REIOS for comparison with the SDL host")
+    parser.add_argument("--reference-rgb", action="store_true",
+                        help="record actual OpenGL frames with a TEST_AUTOMATION reference build")
+    parser.add_argument("--reference-pcm", action="store_true",
+                        help="capture AICA samples through the selected TA marker with the PCM hook")
+    parser.add_argument("--reference-keyon-aram", action="store_true",
+                        help="dump the sound RAM on the first AICA key-on during PCM capture")
+    parser.add_argument("--reference-aica-command", type=lambda value: int(value, 0), metavar="WORD",
+                        help="capture AICA state when the SH-4 posts this command word")
+    parser.add_argument("--reference-arm", action="store_true",
+                        help="capture ARM7 bus events with the Flycast ARM observer")
+    parser.add_argument("--reference-arm-read-pc", type=lambda value: int(value, 0), metavar="PC",
+                        help="also retain nonzero ARM RAM reads at this instruction address")
+    parser.add_argument("--reference-arm-window", nargs=2, type=int, metavar=("START", "END"),
+                        help="limit ARM7 bus events to this half-open SH-4 cycle range")
+    parser.add_argument("--reference-gd", action="store_true",
+                        help="log REIOS DMA read requests and their SH-4 cycle timestamps")
+    parser.add_argument("--reference-title", action="store_true",
+                        help="log the retail title state at each captured TA list initialization")
+    parser.add_argument("--reference-ta-sprites", action="store_true",
+                        help="log the SH-4 PC and PR for sprite headers submitted to the TA")
+    parser.add_argument("--reference-state-pc", type=lambda value: int(value, 0),
+                        action="append", default=[], metavar="PC",
+                        help="dump Flycast registers and RAM on the first execution of PC; repeatable")
+    parser.add_argument("--reference-state-ta", type=int, metavar="INDEX",
+                        help="start matching state PCs after this TA list-init marker")
+    parser.add_argument("--reference-write-range", nargs=2, type=lambda value: int(value, 0),
+                        metavar=("ADDRESS", "BYTES"), help="log SH-4 writes that touch this main RAM range")
     parser.add_argument("--trace-instructions", action="store_true",
                         help="record every guest PC/opcode and print a histogram")
     parser.add_argument("--watch", type=Path,
@@ -122,6 +158,43 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("--ram-pairs requires --watch and a positive count")
         if args.timeout <= 0:
             raise ValueError("--timeout must be positive")
+        if args.hle_bios and state is not None:
+            raise ValueError("--hle-bios requires a cold boot without --state")
+        if (args.reference_rgb or args.reference_pcm) and args.reference_frame is None:
+            raise ValueError("--reference-rgb and --reference-pcm require --reference-frame")
+        if args.reference_keyon_aram and not args.reference_pcm:
+            raise ValueError("--reference-keyon-aram requires --reference-pcm")
+        if args.reference_aica_command is not None and (not args.reference_pcm or
+                not 0 <= args.reference_aica_command <= 0xffffffff):
+            raise ValueError("--reference-aica-command requires --reference-pcm and a 32-bit command word")
+        if args.reference_arm and args.reference_frame is None:
+            raise ValueError("--reference-arm requires --reference-frame")
+        if args.reference_arm_read_pc is not None and (not args.reference_arm or
+                not 0 <= args.reference_arm_read_pc <= 0xFFFFFFFF or args.reference_arm_read_pc & 3):
+            raise ValueError("--reference-arm-read-pc requires --reference-arm and an aligned 32-bit PC")
+        if args.reference_arm_window and (not args.reference_arm or
+                not 0 <= args.reference_arm_window[0] < args.reference_arm_window[1]):
+            raise ValueError("--reference-arm-window requires --reference-arm and increasing nonnegative cycles")
+        if args.reference_gd and not args.hle_bios:
+            raise ValueError("--reference-gd requires --hle-bios")
+        if args.reference_title and args.reference_frame is None:
+            raise ValueError("--reference-title requires --reference-frame")
+        if args.reference_ta_sprites and args.reference_frame is None:
+            raise ValueError("--reference-ta-sprites requires --reference-frame")
+        if args.reference_state_pc and (args.reference_frame is None or
+                len(args.reference_state_pc) > 8 or
+                any(pc & 1 or not 0 <= pc <= 0xFFFFFFFF for pc in args.reference_state_pc)):
+            raise ValueError("--reference-state-pc requires --reference-frame and up to eight aligned 32-bit PCs")
+        if args.reference_state_ta is not None and (not args.reference_state_pc or
+                not 0 <= args.reference_state_ta < args.reference_frame):
+            raise ValueError("--reference-state-ta requires a state PC and a marker before --reference-frame")
+        if args.reference_write_range:
+            address, length = args.reference_write_range
+            if (args.reference_frame is None or not 0 <= address <= 0xffffffff or length <= 0 or
+                    not 0x0c000000 <= (address & 0x1fffffff) <= 0x0d000000 - length):
+                raise ValueError("--reference-write-range requires --reference-frame and a main RAM range")
+        if args.pvr_checkpoint and (state is not None or args.reference_frame is None):
+            raise ValueError("--pvr-checkpoint requires --reference-frame without --state")
         try:
             out.relative_to(ANALYSIS.resolve())
         except ValueError as exc:
@@ -129,10 +202,13 @@ def main(argv: list[str] | None = None) -> int:
         if out.exists():
             raise ValueError(f"refusing to replace existing output directory: {out}")
         if args.reference_frame is not None:
-            if not state or args.reference_frame <= 0:
-                raise ValueError("--reference-frame requires a state and a positive frame number")
+            if args.reference_frame <= 0:
+                raise ValueError("--reference-frame requires a positive frame number")
             if play or watch or args.trace_instructions or args.ram_pairs:
                 raise ValueError("reference builds use TA and PVR capture without observer options")
+            pvr_indices = sorted({args.reference_frame, *args.pvr_checkpoint})
+            if len(pvr_indices) > 16 or pvr_indices[0] <= 0 or pvr_indices[-1] > 0xFFFFFFFF:
+                raise ValueError("the reference recorder supports up to 16 positive 32-bit PVR indices")
             trace_frames = 0
         else:
             if not play:
@@ -160,16 +236,54 @@ def main(argv: list[str] | None = None) -> int:
            if not key.upper().startswith("VF3_")}
     if args.reference_frame is not None:
         # The reference executable uses Flycast's standard state autoload.
-        shutil.copy2(state, out / "data/vf3.state")
+        if state is not None:
+            shutil.copy2(state, out / "data/vf3.state")
         env["VF3_TA_DUMP"] = str(out / "reference_ta.bin")
         env["VF3_PVR_DUMP"] = str(out / "reference_pvr.bin")
         env["VF3_PVR_DUMP_FRAME"] = str(args.reference_frame)
+        if state is None:
+            # Cold boot has no state-load callback. Sample VRAM on the
+            # TA_LIST_INIT marker before the selected block stream.
+            env["VF3_PVR_DUMP_AT"] = str(out / "reference_pvr.bin")
+            env["VF3_PVR_DUMP_AT_FRAMES"] = ",".join(map(str, pvr_indices))
     else:
         env["VF3_PLAY"] = str(play)
         if state is not None:
             env["VF3_STATE"] = str(state)
     trace_path = out / "instruction_trace.bin"
     summary_path = out / "instruction_trace_summary.txt"
+    pcm_path = out / "reference_aica.pcm"
+    aram_path = out / "reference_keyon.aram"
+    aica_command_path = out / "reference_aica_command.bin"
+    arm_path = out / "reference_arm.bin"
+    if args.reference_pcm:
+        env["VF3_PCM_DUMP"] = str(pcm_path)
+    if args.reference_keyon_aram:
+        env["VF3_KEYON_ARAM"] = str(aram_path)
+    if args.reference_aica_command is not None:
+        env["VF3_AICA_COMMAND_WORD"] = hex(args.reference_aica_command)
+        env["VF3_AICA_COMMAND_STATE"] = str(aica_command_path)
+    if args.reference_arm:
+        env["VF3_ARM_TRACE"] = str(arm_path)
+    if args.reference_arm_read_pc is not None:
+        env["VF3_ARM_READ_PC"] = hex(args.reference_arm_read_pc)
+    if args.reference_arm_window:
+        env["VF3_ARM_WIN"] = ",".join(map(str, args.reference_arm_window))
+    if args.reference_gd:
+        env["VF3_GDREAD_TRACE"] = "1"
+    if args.reference_title:
+        env["VF3_TITLE_TRACE"] = "1"
+    if args.reference_ta_sprites:
+        env["VF3_TA_SPRITE_TRACE"] = "1"
+    if args.reference_state_pc:
+        env["VF3_DUMP_STATE"] = str(out / "reference_state.bin")
+        # The interpreter's hook receives the PC after fetching the opcode.
+        env["VF3_DUMP_PC"] = ",".join(hex((pc + 2) & 0xFFFFFFFF) for pc in args.reference_state_pc)
+    if args.reference_state_ta is not None:
+        env["VF3_DUMP_TA_INDEX"] = str(args.reference_state_ta)
+    if args.reference_write_range:
+        address, length = args.reference_write_range
+        env["VF3_DUMP_WRITE_RANGE"] = f"{address:x},{length:x}"
     if args.trace_instructions or watch:
         env["VF3_INTERPRETER"] = "1"
         env["VF3_FULL"] = "1"
@@ -182,25 +296,89 @@ def main(argv: list[str] | None = None) -> int:
         env["VF3_RAMN"] = env["VF3_RAMNEXIT"] = str(args.ram_pairs)
 
     log_path = out / "run.log"
+    command = [str(isolated_exe)]
+    if args.hle_bios:
+        command.extend(("-config", "config:UseReios=yes"))
+    if args.reference_state_pc or args.reference_write_range:
+        command.extend(("-config", "config:Dynarec.Enabled=no"))
+    rgb_path = out / "reference_rgb.bin"
+    if args.reference_rgb:
+        command.extend(("-config", "record:rawvid=reference_rgb.bin"))
+    command.append(str(rom))
+    timed_out = False
     try:
         with log_path.open("w", encoding="utf-8", errors="replace") as log:
-            result = subprocess.run([str(isolated_exe), str(rom)], cwd=out,
+            result = subprocess.run(command, cwd=out,
                                     env=env, stdout=log, stderr=subprocess.STDOUT,
                                     timeout=args.timeout, check=False)
     except subprocess.TimeoutExpired:
-        if args.reference_frame is not None:
-            ta = out / "reference_ta.bin"
-            pvr = out / "reference_pvr.bin"
-            if ta.is_file() and ta.stat().st_size > 32 and pvr.is_file() and pvr.stat().st_size == 8421384:
-                print(f"reference TA: {ta}")
-                print(f"reference PVR: {pvr}")
-                return 0
-        print(f"flycast_capture: timed out after {args.timeout}s; log={log_path}",
-              file=sys.stderr)
-        return 2
+        timed_out = True
     except OSError as exc:
         print(f"flycast_capture: could not run Flycast: {exc}; log={log_path}",
               file=sys.stderr)
+        return 2
+
+    if args.reference_frame is not None and (timed_out or result.returncode == 0):
+        ta = out / "reference_ta.bin"
+        pvr_paths = ([out / "reference_pvr.bin"] if state is not None else
+                     [out / f"reference_pvr.bin.{index}" for index in pvr_indices])
+        if not (ta.is_file() and ta.stat().st_size > 32 and
+                all(path.is_file() and path.stat().st_size == PVR_CAPTURE_BYTES for path in pvr_paths)):
+            print(f"flycast_capture: incomplete TA or PVR capture; log={log_path}", file=sys.stderr)
+            return 2
+        marker = MARKER + struct.pack("<I", pvr_indices[-1])
+        with ta.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as capture:
+            pos = capture.find(marker)
+            while pos >= 0 and pos % BLOCK:
+                pos = capture.find(marker, pos + 1)
+            if pos < 0 or pos + BLOCK > len(capture):
+                print(f"flycast_capture: TA marker {pvr_indices[-1]} missing; log={log_path}",
+                      file=sys.stderr)
+                return 2
+            pcm_frames, = struct.unpack_from("<Q", capture, pos + 16)
+        if args.reference_rgb and (not rgb_path.is_file() or not rgb_path.stat().st_size):
+            print("flycast_capture: no RGB frames; use a TEST_AUTOMATION OpenGL build",
+                  file=sys.stderr)
+            return 2
+        if args.reference_keyon_aram:
+            if not aram_path.is_file() or aram_path.stat().st_size != 0x200000:
+                print(f"flycast_capture: incomplete AICA key-on RAM dump; log={log_path}", file=sys.stderr)
+                return 2
+            print(f"reference first key-on AICA RAM: {aram_path}")
+        if args.reference_aica_command is not None:
+            if not aica_command_path.is_file() or aica_command_path.stat().st_size <= 16:
+                print(f"flycast_capture: missing AICA command state; log={log_path}", file=sys.stderr)
+                return 2
+            print(f"reference AICA command state: {aica_command_path}")
+        if args.reference_arm:
+            if not arm_path.is_file() or arm_path.stat().st_size < 48:
+                print(f"flycast_capture: missing ARM bus trace; log={log_path}", file=sys.stderr)
+                return 2
+            print(f"reference ARM bus trace: {arm_path}")
+        print(f"reference TA: {ta}")
+        for path in pvr_paths:
+            print(f"reference PVR: {path}")
+        if args.reference_rgb:
+            print(f"reference RGB: {rgb_path}")
+        if args.reference_pcm:
+            if not pcm_frames or not pcm_path.is_file() or pcm_path.stat().st_size < pcm_frames * 4:
+                print(f"flycast_capture: incomplete AICA sample capture; log={log_path}", file=sys.stderr)
+                return 2
+            wav_path = out / "reference_aica.wav"
+            with pcm_path.open("rb") as pcm, wave.open(str(wav_path), "wb") as wav:
+                wav.setparams((2, 2, 44100, pcm_frames, "NONE", "not compressed"))
+                remaining = pcm_frames * 4
+                while remaining:
+                    chunk = pcm.read(min(remaining, 65536))
+                    if not chunk:
+                        print(f"flycast_capture: truncated PCM at marker {pvr_indices[-1]}", file=sys.stderr)
+                        return 2
+                    wav.writeframesraw(chunk)
+                    remaining -= len(chunk)
+            print(f"reference AICA: {wav_path} ({pcm_frames} stereo frames)")
+        return 0
+    if timed_out:
+        print(f"flycast_capture: timed out after {args.timeout}s; log={log_path}", file=sys.stderr)
         return 2
 
     saved_states = sorted((out / "data").glob("vf3_*.state"))

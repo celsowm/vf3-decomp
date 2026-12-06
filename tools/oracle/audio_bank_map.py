@@ -41,17 +41,29 @@ def map_checkpoint(row,assets):
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('checkpoint',type=Path)
+    ap.add_argument('--raw-aram', action='store_true', help='read a raw 2 MiB AICA RAM capture')
     ap.add_argument('--assets',type=Path,default=Path('extract/gamedata'))
     ap.add_argument('--out',type=Path,required=True)
     args=ap.parse_args()
     assets=[(p,p.read_bytes()) for p in sorted(args.assets.glob('*.BIN'))
             if p.open('rb').read(4)==b'DTPK']
-    rows=[map_checkpoint(row,assets) for row in checkpoints(args.checkpoint)]
+    if args.raw_aram:
+        wave = args.checkpoint.read_bytes()
+        if len(wave) != ARAM_BYTES:
+            ap.error(f'raw AICA RAM must contain {ARAM_BYTES} bytes')
+        rows = [dict(identity=[args.checkpoint.name], aram=digest(wave),
+                     resident_banks=residents(wave, assets), enabled_voices=None)]
+    else:
+        rows=[map_checkpoint(row,assets) for row in checkpoints(args.checkpoint)]
     result=dict(coverage_credit=False,source=dict(path=str(args.checkpoint),sha256=sha(args.checkpoint)),
                 bank_identity_requires_complete_byte_equality=True,checkpoints=rows)
     args.out.write_text(json.dumps(result,indent=2)+'\n')
     for row in rows:
-        print(f"{row['identity'][0]}: {len(row['resident_banks'])} complete banks; {len(row['enabled_voices'])} enabled voices")
+        bank_count = f"{row['identity'][0]}: {len(row['resident_banks'])} complete banks"
+        if row['enabled_voices'] is None:
+            print(bank_count)
+        else:
+            print(f"{bank_count}; {len(row['enabled_voices'])} enabled voices")
 
 
 if __name__=='__main__': main()

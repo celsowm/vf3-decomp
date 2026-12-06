@@ -51,7 +51,7 @@ static uint8_t *read_file(const char *path, size_t *size)
     return data;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     uint8_t *data, *seed;
     size_t size = 0, seed_size = 0, offset;
@@ -63,19 +63,22 @@ int main(void)
     long peak = 0;
     uint32_t i;
 
-    data = read_file(FIXTURE, &size);
+    const char *fixture_path = argc > 1 ? argv[1] : FIXTURE;
+    const char *seed_path = argc > 2 ? argv[2] : SEED;
+    data = read_file(fixture_path, &size);
     if (!data) {
-        fprintf(stderr, "aica_live_replay: %s missing (run from the repo root)\n", FIXTURE);
+        fprintf(stderr, "aica_live_replay: cannot read %s\n", fixture_path);
         return 1;
     }
-    seed = read_file(SEED, &seed_size);
-    if (!seed) {
-        fprintf(stderr, "aica_live_replay: %s missing\n", SEED);
+    seed = read_file(seed_path, &seed_size);
+    if (!seed || seed_size < 256u) {
+        fprintf(stderr, "aica_live_replay: missing or incomplete seed %s\n", seed_path);
         free(data);
+        free(seed);
         return 1;
     }
     if (size < 32 || memcmp(data, "VF3MIX1\0", 8) != 0) {
-        fprintf(stderr, "aica_live_replay: %s is not the fixture\n", FIXTURE);
+        fprintf(stderr, "aica_live_replay: %s is not the fixture\n", fixture_path);
         free(data); free(seed);
         return 1;
     }
@@ -84,6 +87,13 @@ int main(void)
     channel_bytes = read32(data + 16);
     write_count = read32(data + 20);
     frames = read32(data + 24);
+    if (reg_bytes != VF3_AICA_REG_SIZE || ram_bytes != VF3_AICA_RAM_SIZE || channel_bytes != 64u * 72u ||
+        !frames || 32u + reg_bytes + ram_bytes + channel_bytes + (uint64_t)write_count * 20u +
+        (uint64_t)frames * 4u != size) {
+        fprintf(stderr, "aica_live_replay: invalid fixture sizes\n");
+        free(data); free(seed);
+        return 1;
+    }
 
     offset = 32;
     registers = data + offset; offset += reg_bytes;

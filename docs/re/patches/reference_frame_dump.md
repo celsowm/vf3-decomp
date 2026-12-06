@@ -1,8 +1,8 @@
-# The reference emulator's two hooks
+# Reference emulator capture hooks
 
 The reference frames and the machine state come from a Flycast build.  Flycast
 is GPL and this repository is not, so the diff against it is **not** kept
-here: what follows is the description of the two hooks, and the instrument
+here: what follows is the description of the hooks, and the instrument
 itself is ours (`tools/refemu/vf3dump.c`, `tools/refemu/vf3dump.h`).
 
 A Flycast checkout (upstream `e88b0ced`) needs three edits to carry the
@@ -21,6 +21,70 @@ instrument.  In `core/hw/sh4/`:
 
 The build itself needs `-DTEST_AUTOMATION=ON` (upstream's own switch) for the
 raw frame dump and the input replay.
+
+## AICA sample capture for opening comparisons
+
+Add `#include "hw/sh4/vf3dump.h"` to `core/hw/aica/sgc_if.cpp`. In
+`AICA_Sample`, save the existing mute condition as `outputMuted` and skip
+the final mix only when `outputMuted && !vf3DumpPcmEnabled()`. Call
+`vf3DumpPcm(mixl, mixr)` after both channels are clamped to 16 bits, and
+guard the original `WriteSample(mixr, mixl)` with `!outputMuted`. This
+records the AICA output before Flycast applies host volume or resampling,
+including on reference builds with their host playback muted. The TA marker
+records the sample cursor along with the SH-4 cycle timestamp. A cold capture
+with `tools/flycast_capture.py --reference-frame <index> --reference-pcm`
+exports the stereo PCM up to the marker as a 44.1 kHz WAV.
+
+In `ChannelEx::KEY_ON` in the same file, call
+`vf3DumpKeyOn(ChannelNumber, SA, ccd->PCMS, ccd->LEA)` after the AEG release
+guard. This associates the actual channel start with the PCM sample cursor
+when `--reference-pcm` is enabled.
+
+`--reference-keyon-aram` also exports the full sound RAM at the first
+channel key-on. For the SH-4 side of the command ring, add the same header
+to `core/hw/holly/sb_mem.cpp`. In the Area 0 write handler, call
+`vf3DumpAicaQueueWrite(addr & ARAM_MASK, data, sizeof(T))` when the AICA RAM
+offset is below `0x500`, immediately before `WriteMemArr`. The hook logs the
+ring cursors, mailbox and command slots during `--reference-pcm` capture.
+
+## Opening scene and disc clocks
+
+Add `#include "hw/sh4/vf3dump.h"` to `core/reios/gdrom_hle.cpp`. In
+`GDROM_HLE_ReadDMA`, call `vf3DumpGdRead(fad, nsect, buffer)` after reading
+the request parameters. `--reference-gd` enables the resulting DMA log, which
+reports the request's SH-4 cycle, FAD, sector count and guest destination.
+`tools/boot_reads.py --reference-format reios` reads those lines.
+
+`--reference-title` logs the scene context at each TA marker. The state,
+next state, sub-state and signed countdown come from RAM at `0x0c29b864`,
+the context used by the retail dispatcher at `0x0c0968d0`.
+
+`--reference-ta-sprites` logs the SH-4 PC and PR when a sprite header
+reaches `vf3DumpTaBlock`. The first opening logo uses the DMA path seen
+at PC `0x0c06315a`, with PR `0x0c059ab2`.
+
+Install the ARM bus observer with `tools/oracle/install_arm_trace.py`.
+`--reference-arm-window START END` limits its memory capture to the
+half-open SH-4 cycle window. The observer closes the trace at the end of
+the window, so a later time limit can stop Flycast without truncating
+the last event. `--reference-arm-read-pc PC` retains nonzero reads at a
+selected ARM instruction in addition to the standard protocol reads.
+
+`--reference-state-pc` captures registers and RAM on the first execution of
+the requested instruction. It selects the interpreter and converts the
+instruction address to the post-fetch PC expected by the hook. For multiple
+PCs, the dump filename contains that post-fetch PC. A path that never
+executes produces no dump. Delay-slot execution bypasses this hook.
+`--reference-state-ta INDEX` starts observing those PCs after the
+specified TA marker, so repeated code can be sampled in a known frame.
+
+In `core/hw/mem/addrspace.cpp`, include `hw/sh4/vf3dump.h` and call
+`vf3DumpRamWrite(addr, data, sizeof(T))` at the start of `writet`.
+`--reference-write-range ADDRESS BYTES` selects the interpreter and logs
+writes that overlap a main RAM range, with the current TA marker, PC and PR.
+In `core/hw/sh4/storeq.cpp`, include `vf3dump.h` and call
+`vf3DumpRamSq(dest, &ctx->sq_buffer[(dest >> 5) & 1])` in both
+`sqWrite_nommu_area_3` handlers to capture store-queue bursts to RAM.
 
 ## One upstream bug has to be fixed to build at all
 

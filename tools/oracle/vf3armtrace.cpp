@@ -21,6 +21,7 @@ bool initialized, truncated;
 uint64_t ordinal;
 uint64_t gWinStart = 0, gWinEnd = 0;
 bool gWinSet = false;
+unsigned watchedReadPc = ~0u;
 
 void finish() {
     std::fprintf(stderr, "[vf3armtrace] events=%llu truncated=%u\n",
@@ -62,6 +63,8 @@ void vf3ArmTraceMemory(unsigned addr, unsigned data, unsigned size, bool store) 
         }
         const char *hist = std::getenv("VF3_ARM_HIST");
         const char *win = std::getenv("VF3_ARM_WIN");
+        if (const char *pc = std::getenv("VF3_ARM_READ_PC"))
+            watchedReadPc = (unsigned)std::strtoul(pc, nullptr, 0);
         if (hist) {
             histEnabled = true;
             if (!out) std::atexit(finish); // dump the histogram even with no mem trace
@@ -81,10 +84,16 @@ void vf3ArmTraceMemory(unsigned addr, unsigned data, unsigned size, bool store) 
         if (cycle > gWinEnd + 4535 * 64)
             std::exit(0);
     }
-    if (!out) return;
+    if (out && gWinSet && cycle >= gWinEnd) {
+        if (std::fclose(out)) std::abort();
+        out = nullptr;
+        std::fprintf(stderr, "[vf3armtrace] window closed events=%llu truncated=%u\n",
+            (unsigned long long)ordinal, unsigned(truncated));
+    }
+    if (!out || (gWinSet && cycle < gWinStart)) return;
     addr &= 0x00ffffff;
     // Retain all wave-RAM stores and protocol reads; hardware-register stores.
-    if (!store && (addr & 0x1fffff) >= 0x600) return;
+    if (!store && (addr & 0x1fffff) >= 0x600 && (vf3ArmTracePc != watchedReadPc || !data)) return;
     if (addr >= 0x800000 && (!store || addr >= 0x808000)) return;
     if (ordinal >= 2000000) { truncated = true; return; }
     uint64_t seq = ++ordinal;

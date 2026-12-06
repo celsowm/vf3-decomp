@@ -48,27 +48,33 @@ def main() -> int:
     ap.add_argument('--top', type=int, default=8)
     ap.add_argument('--from-frame', type=int, default=0)
     ap.add_argument('--to-frame', type=int, default=-1)
+    ap.add_argument('--flip-ref', action='store_true',
+                    help='flip the bottom-up rows of a raw OpenGL capture')
     ap.add_argument('--out', type=Path, help='write the best reference frame as a PPM')
     a = ap.parse_args()
 
     ours = read_ours(a.ours)
-    blob = a.ref.read_bytes()
     frame_bytes = a.width * a.height * 3
-    frames = len(blob) // frame_bytes
+    frames = a.ref.stat().st_size // frame_bytes
     if frames == 0:
         raise SystemExit(f'{a.ref}: no {a.width}x{a.height}x3 frame in it')
     last = frames if a.to_frame < 0 else min(frames, a.to_frame + 1)
+    if not 0 <= a.from_frame < last:
+        ap.error('empty reference frame range')
     print(f'{a.ref}: {frames} frames of {a.width}x{a.height}; scanning {a.from_frame}..{last - 1}')
 
     best = []
-    for i in range(a.from_frame, last):
-        ref = np.frombuffer(blob[i * frame_bytes:(i + 1) * frame_bytes],
-                            dtype=np.uint8).reshape(a.height, a.width, 3).astype(np.int16)
-        d = np.abs(ours - ref)
-        m = d.max(axis=2)
-        within = float((m <= a.tolerance).mean())
-        mae = float(d.mean())
-        best.append((within, -mae, i, int(m.max())))
+    with a.ref.open('rb') as stream:
+        stream.seek(a.from_frame * frame_bytes)
+        for i in range(a.from_frame, last):
+            ref = np.frombuffer(stream.read(frame_bytes), dtype=np.uint8).reshape(a.height, a.width, 3)
+            if a.flip_ref:
+                ref = ref[::-1]
+            d = np.abs(ours - ref.astype(np.int16))
+            m = d.max(axis=2)
+            within = float((m <= a.tolerance).mean())
+            mae = float(d.mean())
+            best.append((within, -mae, i, int(m.max())))
 
     best.sort(reverse=True)
     print(f'tolerance {a.tolerance} levels')
@@ -78,7 +84,11 @@ def main() -> int:
 
     if a.out is not None:
         i = best[0][2]
-        ref = blob[i * frame_bytes:(i + 1) * frame_bytes]
+        with a.ref.open('rb') as stream:
+            stream.seek(i * frame_bytes)
+            ref = stream.read(frame_bytes)
+        if a.flip_ref:
+            ref = np.frombuffer(ref, dtype=np.uint8).reshape(a.height, a.width, 3)[::-1].tobytes()
         a.out.write_bytes(f'P6\n{a.width} {a.height}\n255\n'.encode() + ref)
         print(f'wrote {a.out} (reference frame {i})')
     return 0

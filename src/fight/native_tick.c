@@ -320,6 +320,18 @@ static int aica_real_io(void)
 #define AICA_REG_ARMRST 0x00702C00u
 static uint32_t aica_armrst;           /* the register as the guest left it */
 static int aica_log_on(void) { return getenv("VF3_AICALOG") != NULL; }
+static void (*aica_sync)(uint32_t budget_left);
+static uint32_t (*spg_status)(uint32_t budget_left);
+
+void vf3_native_aica_set_sync(void (*sync)(uint32_t budget_left)) { aica_sync = sync; }
+void vf3_native_set_spg_status(uint32_t (*sample)(uint32_t budget_left)) { spg_status = sample; }
+
+static void aica_sync_bus(uint32_t address)
+{
+    if (aica_sync && vf3_family_budget_hook && machine.cur &&
+        (aica_register(address) || (address >= AICA_RAM_BASE && address - AICA_RAM_BASE < AICA_RAM_LEN)))
+        aica_sync(machine.cur->budget);
+}
 
 /* The ARM7's start-up: the driver image has to be in the sound RAM (the guest
  * uploads it before it releases the reset), and its identification field (the
@@ -373,6 +385,18 @@ void vf3_native_tmu_set(uint32_t tcnt)
 static uint8_t onchip_regs[0x01000000];
 static int is_onchip(uint32_t address) { return (address & 0x1F000000u) == 0x1F000000u; }
 
+static uint16_t bsc_port_a(void)
+{
+    /* Dreamcast BSC port A, with the composite cable used by the reference
+     * boot. Bits 8-9 are external cable inputs. The low input bits depend on
+     * the port configuration and output latch (Flycast bsc.cpp). */
+    const unsigned control = onchip_regs[0x80002Cu] & 0x0fu;
+    const unsigned data = onchip_regs[0x800030u] & 0x0fu;
+    const int inputs_high = control == 0x8u || (control == 0xbu && data != 2u) ||
+                            (control == 0xcu && data == 2u);
+    return (3u << 8) | (inputs_high ? 3u : 0u);
+}
+
 static const uint8_t *bios_image;
 static size_t bios_len;
 void vf3_native_set_bios(const uint8_t *image, size_t len) { bios_image = image; bios_len = len; }
@@ -380,6 +404,7 @@ void vf3_native_set_bios(const uint8_t *image, size_t len) { bios_image = image;
 static uint32_t device_read(void *context, uint32_t address, unsigned size)
 {
     (void)context; (void)size;
+    aica_sync_bus(address & 0x1FFFFFFFu);
     if (bios_image && (address & 0x1FFFFFFFu) < 0x00200000u && (address & 0x1FFFFFFFu) + size <= bios_len) {
         uint32_t v = 0;
         memcpy(&v, bios_image + (address & 0x1FFFFFFFu), size > 4 ? 4 : size);
@@ -389,6 +414,7 @@ static uint32_t device_read(void *context, uint32_t address, unsigned size)
     if (getenv("VF3_DEVLOG")) fprintf(stderr, "devread %08x size %u pc %08x\n", address, size, machine.cur ? machine.cur->pc : 0);
     if (tmu_on && (address & 0x1FFFFFFFu) == 0x1FD8000Cu)   /* TCNT0: counts down at CPU/256 */
         return (uint32_t)(0xFFFFFFFFu - (tmu_cycles >> 8));
+    if ((address & 0x1FFFFFFFu) == 0x1F800030u) return bsc_port_a();   /* BSC PDTRA */
     /* PVR SPG_STATUS: the vertical-blank handler samples the scanline (low 10 bits) it was raised on. The emulator's
      * recording shows line 260 (0x104) at the vblank-in interrupt; the run models no beam, so that is what a read
      * inside the interrupt sees. */
@@ -397,12 +423,12 @@ static uint32_t device_read(void *context, uint32_t address, unsigned size)
         aica_ensure();
         return vf3_aica_read(&aica_model, (address & 0x1FFFFFFFu) - 0x00700000u, size);
     }
-    if (!aica_real_io() && (address & 0x1FFFFFFFu) == AICA_UPLOAD_LEN) {
+    if (!aica_sync && !aica_real_io() && (address & 0x1FFFFFFFu) == AICA_UPLOAD_LEN) {
         if (!aica_upload_polls_left) return 0;
         --aica_upload_polls_left;
         return aica_upload_len;
     }
-    if (!aica_real_io() && (address & 0x1FFFFFFFu) == AICA_MBOX_STATE) {
+    if (!aica_sync && !aica_real_io() && (address & 0x1FFFFFFFu) == AICA_MBOX_STATE) {
         uint32_t cmd;
         memcpy(&cmd, aica_ram + (AICA_MBOX_CMD - AICA_RAM_BASE), 4);
         ++aica_mbox_polls;
@@ -423,9 +449,14 @@ static uint32_t device_read(void *context, uint32_t address, unsigned size)
     /* PVR2 ID and revision: the video init (0x8C063446) takes its mode from them */
     if ((address & 0x1FFFFFFFu) == 0x005F8000u) return 0x17FD11DBu;
     if ((address & 0x1FFFFFFFu) == 0x005F8004u) return 0x11u;
+    /* Holly's system-bus revision selects the retail TA memory layout. */
+    if ((address & 0x1FFFFFFFu) == 0x005F689Cu && spg_status) return 0x0Bu;  /* SB_SBREV */
     if ((address & 0x1FFFFFFFu) == 0x005F6910u) return machine.iml2;
     if ((address & 0x1FFFFFFFu) == 0x005F6C18u) return machine.maple_mdst;   /* SB_MDST */
-    if ((address & 0x1FFFFFFFu) == 0x005F810Cu) return SPG_VBLANK_IN_LINE;
+    if ((address & 0x1FFFFFFFu) == 0x005F810Cu) {
+        if (spg_status && machine.cur) return spg_status(machine.cur->budget);
+        return SPG_VBLANK_IN_LINE;
+    }
     if ((address & 0x1FFFFFFFu) == 0x005F6900u) {
         if (getenv("VF3_ASICLOG") && (machine.istnrm & ~8u)) fprintf(stderr, "istnrm read %08x\n", machine.istnrm);
         return machine.istnrm;
@@ -507,6 +538,7 @@ static void dma2_ch2_transfer(void)
 static void device_write(void *context, uint32_t address, unsigned size, uint32_t value)
 {
     (void)context; (void)size;
+    aica_sync_bus(address & 0x1FFFFFFFu);
     ++machine.writes;
     if (is_onchip(address)) memcpy(onchip_regs + (address & 0x00FFFFFFu), &value, size > 4 ? 4 : size);
     if (getenv("VF3_DEVLOG")) fprintf(stderr, "devwrite %08x size %u value %08x%c", address, size, value, 10);
@@ -514,7 +546,13 @@ static void device_write(void *context, uint32_t address, unsigned size, uint32_
         tmu_cycles = (uint64_t)(0xFFFFFFFFu - value) << 8;    if ((address & 0x1FFFFFFFu) == AICA_MBOX_CMD) aica_mbox_polls = 0;
     if ((address & 0x1FFFFFFFu) == AICA_REG_ARMRST) {
         aica_armrst = value & 1u;
-        if (!aica_armrst) aica_arm_boot();   /* 0 releases the ARM7 */
+        if (aica_sync) {
+            aica_ensure();
+            if (aica_armrst) vf3_aica_arm_reset(&aica_arm);
+            else aica_arm.running = 1;
+        } else if (!aica_armrst) {
+            aica_arm_boot();
+        }
     }
     if (aica_register(address & 0x1FFFFFFFu)) {
         /* The register file: one writer's window on one chip.  The SH-4's
@@ -537,8 +575,9 @@ static void device_write(void *context, uint32_t address, unsigned size, uint32_
         if (aica_log_on() && aica_up && aica_arm.running) {
             const uint32_t off = (address & 0x1FFFFFFFu) - AICA_RAM_BASE;
             if (off < 0x800u || (off >= 0x400u && off < 0x500u))
-                fprintf(stderr, "aica sh4 ram %04x = %08x / %u pc %08x\n", off,
-                        value, size, machine.cur ? machine.cur->pc : 0u);
+                fprintf(stderr, "aica sh4 ram %04x = %08x / %u pc %08x sample %llu\n", off,
+                        value, size, machine.cur ? machine.cur->pc : 0u,
+                        (unsigned long long)aica_arm.samples);
         }
         {
             const uint32_t off = (address & 0x1FFFFFFFu) - AICA_RAM_BASE;
@@ -778,10 +817,12 @@ static int readable_hook(uint32_t entry, vf3_matrix_state *s, const vf3_ram_map 
     default: break;
     }
     /* The native walker is opt-in while its real-data coverage is developed. */
-    const char *native_display = getenv("VF3_NATIVE_DISPLAY_LIST");
-    if ((entry & 0x1fffffffu) == 0x0c048260u && native_display && strcmp(native_display, "0") != 0) {
-        int native_ok = vf3_native_display_bridge(s, ram);
-        if (native_ok >= 0) { ++machine.readable_calls; ++machine.native_display_calls; *handled = 1; return native_ok; }
+    if ((entry & 0x1fffffffu) == 0x0c048260u) {
+        const char *native_display = getenv("VF3_NATIVE_DISPLAY_LIST");
+        if (native_display && strcmp(native_display, "0") != 0) {
+            int native_ok = vf3_native_display_bridge(s, ram);
+            if (native_ok >= 0) { ++machine.readable_calls; ++machine.native_display_calls; *handled = 1; return native_ok; }
+        }
     }
     const uint32_t saved_readable = machine.readable_entry;
     if (vf3_readable_find(entry)) machine.readable_entry = entry;
@@ -888,17 +929,21 @@ void vf3_native_aica_mix(int16_t *dst, unsigned frames)
     unsigned i;
     static int32_t peak;                /* the loudest sample since the last report */
     aica_ensure();
-    aica_register_kit();
+    if (!aica_sync) aica_register_kit();
     if (aica_log_on()) {
         static unsigned fields;
-        if ((fields++ % 120u) == 0u) {
+        static uint64_t samples;
+        const unsigned field = aica_sync ? (unsigned)(samples / 735u) : fields++;
+        const int report = aica_sync ? samples / 88200u != (samples + frames) / 88200u : (field % 120u) == 0u;
+        samples += frames;
+        if (report) {
             unsigned slot, keyed = 0;
             for (slot = 0; slot < VF3_AICA_SLOT_COUNT; ++slot)
                 keyed += aica_model.keyed[slot] ? 1u : 0u;
             fprintf(stderr, "aica mix: field %u samples %llu keyed %u "
                     "arm pc %08x writes %llu (chan %llu) fiq %u latch %d "
                     "sci %04x pd %04x q %08x/%08x [%08x %08x %08x %08x]\n",
-                    fields - 1u, (unsigned long long)aica_arm.samples, keyed,
+                    field, (unsigned long long)aica_arm.samples, keyed,
                     aica_arm.cpu.last_pc,
                     (unsigned long long)aica_arm.reg_writes,
                     (unsigned long long)aica_arm.channel_writes,
@@ -1119,14 +1164,19 @@ void vf3_native_set_poll_hook(void (*hook)(void *), void *ctx) { poll_hook = hoo
  * what no module claims.  Both come through here, so the two doors cannot
  * answer the same call differently.
  *
- * The transfer is clocked the way the loader's poll loop clocks it: a busy
- * GET_CMD_STAT advances the drive (see sys/bios_syscall.h).
+ * The SDL host advances the drive on the frame-event clock. Offline callers
+ * can drive transfers by polling (see sys/bios_syscall.h).
  */
 int vf3_native_gd_syscall(uint32_t entry, vf3_matrix_state *s, const vf3_ram_map *ram)
 {
     if (!machine.gd || (entry & 0x0FFFFFFFu) != VF3_BIOS_SYSCALL_VECTOR) return 0;
     const vf3_guest_mem gm = { (void *)ram, gd_mem_read, gd_mem_write };
     const uint32_t args[8] = { 0, 0, 0, 0, s->v[4], s->v[5], s->v[6], s->v[7] };
+    const char *gd_trace = getenv("VF3_GDTRACE");
+    const int trace_dma = gd_trace && !strcmp(gd_trace, "dma");
+    const int arming = trace_dma && args[7] == VF3_GD_EXEC_SERVER &&
+        machine.gd->st.status == VF3_GDC_BUSY && machine.gd->st.command == VF3_GDCC_DMAREAD &&
+        !machine.gd->st.multi_read_count;
     uint32_t r0 = 0;
     /* the sector copy lands in the RAM window of this call */
     const vf3_ram_map *saved_map = gd_map;
@@ -1135,9 +1185,19 @@ int vf3_native_gd_syscall(uint32_t entry, vf3_matrix_state *s, const vf3_ram_map
     const int served = getenv("VF3_GD_NOCLOCK") ? vf3_bios_gd_syscall(machine.gd, &gm, args, &r0)
                                                  : vf3_bios_gd_syscall_clocked(machine.gd, &gm, args, &r0);
     gd_map = saved_map;
-    if (served && getenv("VF3_GDTRACE")) fprintf(stderr, "gdsys r7 %u r4 %08x r5 %08x -> r0 %08x st %d left %u%c", s->v[7], s->v[4], s->v[5], r0, machine.gd->st.status, machine.gd->st.multi_read_count, 10);
-    if (served && s->v[7] == 0 && getenv("VF3_GDTRACE")) fprintf(stderr, "  req cmd %u params %08x %08x %08x %08x%c", s->v[4], vf3_matrix_read(ram, s->v[5], 4), vf3_matrix_read(ram, s->v[5] + 4, 4), vf3_matrix_read(ram, s->v[5] + 8, 4), vf3_matrix_read(ram, s->v[5] + 12, 4), 10);
     if (!served) return 0;
+    if (arming && machine.gd->st.multi_read_count) {
+        fprintf(stderr, "[vf3gd] DMA cycle %llu fad %06x count %u dest %08x\n",
+                (unsigned long long)machine.gd->clock_cycles, machine.gd->st.multi_read_sector,
+                machine.gd->st.multi_read_count, machine.gd->st.multi_read_offset);
+    } else if (gd_trace && !trace_dma) {
+        fprintf(stderr, "gdsys r7 %u r4 %08x r5 %08x -> r0 %08x st %d left %u pr %08x\n",
+                args[7], args[4], args[5], r0, machine.gd->st.status, machine.gd->st.multi_read_count, s->v[16]);
+        if (args[7] == VF3_GD_REQ_CMD)
+            fprintf(stderr, "  req cmd %u params %08x %08x %08x %08x\n", args[4],
+                    vf3_matrix_read(ram, args[5], 4), vf3_matrix_read(ram, args[5] + 4, 4),
+                    vf3_matrix_read(ram, args[5] + 8, 4), vf3_matrix_read(ram, args[5] + 12, 4));
+    }
     ++machine.bios_calls;
     /* the commands that leave r0 alone must not have it overwritten */
     if (vf3_bios_gd_r0_answered(s->v[7])) s->v[0] = r0;

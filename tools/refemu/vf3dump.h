@@ -8,6 +8,15 @@
 
 void vf3DumpInit();
 void vf3DumpCheck(u32 pc);
+void vf3DumpRamWrite(u32 address, u64 value, unsigned bytes);
+void vf3DumpRamSq(u32 dest, const void *block32);
+
+/* The AICA's signed 16-bit sample pair before host volume and resampling. */
+bool vf3DumpPcmEnabled();
+void vf3DumpPcm(s16 left, s16 right);
+void vf3DumpKeyOn(u32 channel, u32 address, u32 format, u32 loopEnd);
+void vf3DumpAicaQueueWrite(u32 offset, u32 value, unsigned bytes);
+void vf3DumpGdRead(u32 fad, u32 count, u32 destination);
 
 /* The Tile Accelerator's input: the 32-byte blocks the hardware receives, in
  * the order it receives them.  The hook sits in the emulator's TA parse path

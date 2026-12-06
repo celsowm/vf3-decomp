@@ -97,6 +97,8 @@ static void dispatch_asic(vf3_frame_events *ev, const uint32_t regs[37])
 
 uint32_t vf3_frame_events_slice(vf3_frame_events *ev, unsigned steps, const uint32_t regs[37])
 {
+    if (ev->cap && ev->frames >= ev->cap)
+        return 0;
     /* The cycle clock runs on the Dreamcast's cycles, not on the port's
      * instructions: one guest step costs cyc_per_insn cycles (see the header). */
     const uint32_t cyc = (uint32_t)(((uint64_t)steps * ev->cyc_per_insn) >> 16);
@@ -125,7 +127,7 @@ uint32_t vf3_frame_events_slice(vf3_frame_events *ev, unsigned steps, const uint
     for (unsigned n = vf3_native_take_render(); n; --n) vf3_native_raise_asic(ASIC_RENDER_END);
 
     if (!ev->asic_first) {
-        while (ev->now >= ev->next) {
+        while (ev->now >= ev->next && (!ev->cap || ev->frames < ev->cap)) {
             ev->next += VF3_CYCLES_PER_FRAME;
             ++ev->frames;
             take_vblank(ev, regs);
@@ -134,7 +136,7 @@ uint32_t vf3_frame_events_slice(vf3_frame_events *ev, unsigned steps, const uint
     }
     dispatch_asic(ev, regs);
     if (ev->asic_first) {
-        while (ev->now >= ev->next) {
+        while (ev->now >= ev->next && (!ev->cap || ev->frames < ev->cap)) {
             ev->next += VF3_CYCLES_PER_FRAME;
             ++ev->frames;
             take_vblank(ev, regs);

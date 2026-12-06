@@ -2,8 +2,8 @@
 """Read the AICA (sound) RAM out of a Flycast savestate.
 
 The AICA RAM is not part of the SH-4's RAM dump, but Flycast serializes it
-into the savestate, so the state file is the only place where the sound
-driver's own view of the sound RAM can be read back.
+into the savestate. The tool also reads raw ARAM captures from the SDL host
+and from the first Flycast key-on.
 
 Format (flycast/core/nullDC.cpp and flycast/core/archive/rzip.cpp):
 
@@ -20,6 +20,7 @@ Usage:
     python tools/aica_state.py <savestate>              # header dump
     python tools/aica_state.py <savestate> --dump out.bin  # the whole 2 MiB
     python tools/aica_state.py <savestate> --range 0x40:0x90
+    python tools/aica_state.py <capture.aram> --raw --range 0xc300:0xc400
 """
 from __future__ import annotations
 
@@ -78,12 +79,18 @@ def main() -> int:
         print(__doc__)
         return 1
     path = sys.argv[1]
-    blob = load_state(path)
-    version, ram_size = struct.unpack_from("<II", blob, 0)
-    ram = aica_ram(blob)
-    print("state %s: version %d, RAM size 0x%08x, blob %d bytes"
-          % (path, version, ram_size, len(blob)))
-    print("AICA RAM at %d, last byte 0x%02x" % (AICA_RAM_OFF, ram[-1]))
+    if "--raw" in sys.argv:
+        with open(path, "rb") as stream:
+            ram = stream.read()
+        if len(ram) != ARAM_SIZE:
+            raise SystemExit(f"{path}: expected {ARAM_SIZE} raw sound RAM bytes")
+    else:
+        blob = load_state(path)
+        version, ram_size = struct.unpack_from("<II", blob, 0)
+        ram = aica_ram(blob)
+        print("state %s: version %d, RAM size 0x%08x, blob %d bytes"
+              % (path, version, ram_size, len(blob)))
+        print("AICA RAM at %d, last byte 0x%02x" % (AICA_RAM_OFF, ram[-1]))
 
     if "--dump" in sys.argv:
         out = sys.argv[sys.argv.index("--dump") + 1]
