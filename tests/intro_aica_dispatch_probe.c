@@ -79,9 +79,12 @@ int main(int argc, char **argv)
     for (unsigned at = 0xa0e8; at <= 0xa104; at += 4) {
         uint32_t v; memcpy(&v, model->ram + at, 4); fprintf(stderr, "ARAM[%04x]=%08x\n", at, v);
     }
+    for (unsigned at = 0x40; at <= 0x4c; at += 4) {
+        uint32_t v; memcpy(&v, model->ram + at, 4); fprintf(stderr, "ARAM[%04x]=%08x\n", at, v);
+    }
     for (unsigned at = 0x438; at <= 0x45c; at += 4) {
         uint32_t v; memcpy(&v, model->ram + at, 4); fprintf(stderr, "ARAM[%04x]=%08x\n", at, v);
     }
-    vf3_arm7_pc_hist_dump(30);
+    vf3_arm7_pc_hist_dump(100);
     free(seed); free(ram); free(expected_ram); return 0;
 }

@@ -754,31 +754,33 @@ registers, ARAM, channels and ARM7 state into a native-tick seed. A SH-4-only
 replay still uses the native model's mailbox fallback, so its matching return
 registers are not a valid hardware comparison. With the AICA clocked, the
 native helper times out with `r0=0xffffff00`; after correcting the ARM seed's
-fetch PC and NZCV source, its ARM7 is at PC `0x0990`, while Flycast's captured
-ARM7 is at `0x11e4`. The paired replay still differs in six SH-4 register
-words and 226 main-RAM bytes. The bounded
-reference ARM trace contains 113,494 bus records and 629 queue accesses. The
-reference ARM reads the command pointer `0x18a0` from ARAM `0x454` twice at
-PCs `0x668` and `0x674`, then clears that slot at `0x688`. The native ARM7
-remains in its `0x988..0x9a0` slot scan and never reaches the corresponding
-queue consumer. The selector remains on its adapter route until the ARM7
-service path and the helper's RAM writes match the retail state.
+fetch PC and NZCV source, its ARM7 begins at Flycast's saved fetch PC
+`0x0988`. The saved `CYCL_CNT` is `0xfffffffc`; the native ARM timeslice phase
+is seeded from its negation because Flycast adds the sample budget and
+dispatches while positive, while the native interpreter subtracts the budget
+and dispatches while negative. The paired replay still differs in six SH-4
+register words and 226 main-RAM bytes.
 
-The native replay does publish `0x18a0` at ARAM `0x454`; a post-run read of
-the shared AICA RAM confirms the pointer is present, but the ARM leaves it
-there and stays at `0x0990`. This rules out a missing SH-4 queue write and the
-initial sound-RAM seed; the remaining gap is in the ARM event or interrupt
-path. No readable selector route is promoted from this replay.
+The earlier diagnosis that the native ARM never reached the queue consumer
+was false. It executes `0x0664` and `0x0668`, but reads cursor `0` from ARAM
+`0x44` and checks empty slot `0x400`. In the reference ARM trace the first
+read of `0x44` returns `0x38`; PC `0x0668` then reads command `0x011100a0`
+from `0x438`, PC `0x0688` clears that slot, and PC `0x0698` advances the
+cursor to `0x3c`. The SH-4 helper writes `0x18a0` at `0x454`, and the native
+replay reproduces that write. Its native ARM first reaches `0x0664` at sample
+2576, where the cursor is still zero. The reference trace's first queue
+consume is 8,064 SH-4 cycles after the captured helper entry. These timestamps
+use different clocks and do not yet establish why the native event sequence
+arrives later.
 
-The ARM bus trace narrows the callback transition further. In the reference,
-the first observed callback saves `0x05f8` at ARAM `0xa0fc` from PC `0x05ec`,
-then enters the command dispatcher at `0x3b4c`. On the next callback, PC
-`0x05f8` schedules `0x0604`; the dispatcher reaches `0x0668`, reads the
-queued command and clears it. The native run's hot-PC histogram instead has
-the periodic path at `0x0c20`/`0x5d9c`; it does not execute `0x05ec`,
-`0x3b4c`, `0x05f8` or `0x0668`. The missing behavior is now localized to
-selecting/dispatching the ARM callback that drains the shared queue, after
-the SH-4 has published it.
+The AICA snapshot at the helper entry also has a zero cursor, but the ARM
+trace contains no earlier store to `0x44` before the first observed read of
+`0x38`. The native helper emits no SH-4 write to `0x44`; it only writes the
+queue slot at `0x454`. Therefore the cursor's origin and the ARM scheduling
+gap remain unresolved. Do not seed or force `0x44` to `0x38`: recover the
+retail event that establishes it first. The selector remains on its adapter
+route until the ARM event sequence and the helper's RAM writes match the
+retail state.
 
 ```powershell
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `

@@ -286,8 +286,12 @@ void vf3_native_aica_live_seed(const uint8_t *seed, uint32_t words)
     aica_arm.aica_interr = (int)aica_rep_r32(seed + (n + 2u) * 4u);
     aica_arm.e68k_out    = (int)aica_rep_r32(seed + (n + 3u) * 4u);
     aica_arm.running = 1;                /* ARMRST released in the reference */
-    /* tail words 4..8: irqEnable, fiqEnable, mode, Arm7Enabled, arm7ClockTicks */
-    cpu->arm7_clock_ticks = (int32_t)aica_rep_r32(seed + (n + 8u) * 4u);
+    /* Flycast's active ARM7 recompiler budgets each sample from CYCL_CNT:
+     * it adds 512, retires blocks while the counter is positive, and stores
+     * the signed remainder in that slot. vf3_arm7_run uses the opposite-sign
+     * phase (negative means instructions are due), so invert the captured
+     * CYCL_CNT instead of using the interpreter-only arm7ClockTicks tail. */
+    cpu->arm7_clock_ticks = -(int32_t)arm[48];
     aica_arm.samples = 0;
     aica_arm.reg_writes = 0;
     aica_arm.channel_writes = 0;
