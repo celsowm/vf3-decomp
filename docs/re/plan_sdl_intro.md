@@ -228,6 +228,10 @@ cmake --build build --target vf3introdispatch vf3sdl
 - Rodar um boot neutro completo pelo executável SDL e um boot de referência com a configuração do manifesto. Comparar o scanout campo a campo desde a entrada do jogo até o primeiro quadro 3D estável, incluindo os campos em que o mesmo buffer continua em exibição. Comparar o PCM alinhado no mesmo intervalo.
 - **Aceite.** A sequência de campos tem zero pixels divergentes, o PCM coincide amostra a amostra e os testes de TA, PVR, eventos de vídeo e AICA passam. A auditoria do boot confirma que o controle da intro foi executado em C legível. Publicar os commits validados com as medições e os comandos para reproduzi-las.
 
+### Dispatcher de método no slot 24
+
+O trampoline `0x0c035b32` tem o mesmo corpo do dispatcher de método: o disassembly retail salva `R14`, lê o singleton em `0x0c035d60`, retorna zero se nulo ou salta pela função em `object+24`. Ele agora usa o helper C existente com offset 24. O replay sintético a partir do checkpoint Flycast do dispatcher vizinho confirma igualdade de registradores e RAM contra a tradução gerada; as mutações do helper foram detectadas (2/2). Isso cobre a implementação do trampoline, mas não prova que a intro retail percorre esse slot: ainda falta capturar sua entrada e retorno no Flycast.
+
 ## Ordem de trabalho
 
 A primeira entrega é o mapa de chamadas da intro e a primeira transição executada em C pelo SDL, com replay contra o Flycast. Usar os replays curtos de rotina durante a reescrita e rodar os três casos de vídeo ao integrar as correções do PVR. Reservar o boot completo para validar cada etapa. Quando faltar evidência, registrar o evento, registrador ou comando necessário e manter o comportamento em investigação identificado como prévia.

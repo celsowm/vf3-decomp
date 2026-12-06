@@ -1594,6 +1594,7 @@ static int vf3_matrix_family_core(uint32_t entry,vf3_matrix_state*s,const vf3_ra
     if(entry==0x0c0c61a8u) return vf3_scene_event_dispatch_c(s,ram);
     if(entry==0x0c035c60u) return vf3_scene_object_dispatch_c(s,ram);
     if(entry==0x0c035bf2u) return vf3_scene_object_method_dispatch_c(s,ram,52);
+    if(entry==0x0c035b32u) return vf3_scene_object_method_dispatch_c(s,ram,24);
     if(entry==0x0c04379cu) return vf3_scene_object_enumerate_c(s,ram);
     if(entry==0x0c043592u || entry==0x0c04356eu) return vf3_scene_object_string_match_c(s,ram,entry);
     if(entry==0x0c0350deu) return vf3_scene_object_initialize_c(s,ram);
