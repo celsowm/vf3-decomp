@@ -1002,6 +1002,50 @@ dispatch audit. The live AICA caveat above also remains: the isolated
 helper's all-register match used a seed captured after command submission and
 does not prove the live ARM schedule or audio parity.
 
+### Readable scene event dispatch
+
+The sub-state 4 capture enters `0x0c0c61a8` with selector 28. In its RAM
+snapshot, the scene event list at `0x0c1106a8` has `{ data=0x168, type=8 }`
+followed by `{ data=0x168, type=28 }`; the current-record word at
+`0x0c110594` is zero. The retail function checks the selector table at
+`0x0c1025f0`, walks 8-byte records until a zero type, dispatches the matching
+record, updates the current-record word, and queues the selected handler-table
+command. These values come from
+`extract/analysis/intro_substate4_service_native_pair/reference_state.bin.0c0c61aa`.
+
+`src/fight/scene_event_dispatch.c` now mirrors that dispatch in readable C and
+`matrix_family.c` routes `0x0c0c61a8` to it. The `event-callback` mode in
+`vf3introdispatch` replays from the same boot's entry snapshot to the callback
+boundary at `0x0c0a7f5a`; all 37 SH-4 register words and the 36-byte scene
+dispatcher stack frame match. `tools/mutate.py` catches both a changed event
+type comparison and a changed callback payload. This proves the C dispatcher
+through its first callback boundary. The callback at `0x0c0a7f5a` and helper
+at `0x0c0409d2` still use generated adapters, and the following service
+effects remain unverified, so the intro's no-generated-control-path gate is
+still open.
+
+Reproduce the paired reference capture, replay and mutation gate with:
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc-series 0x0c0c61a8:1:0:0 `
+    --reference-state-pc-series 0x0c0a7f5a:1:0:0 `
+    --reference-title --timeout 60 --out extract/analysis/intro_event_dispatch_pair
+cmake --build build --target vf3introdispatch
+.\build\vf3introdispatch.exe `
+    extract/analysis/intro_event_dispatch_pair/reference_state.bin.0c0c61aa.000000 `
+    extract/analysis/intro_event_dispatch_pair/reference_state.bin.0c0a7f5c.000000 `
+    event-callback
+python tools/mutate.py --port src/fight/scene_event_dispatch.c `
+    --exe build/vf3introdispatch.exe `
+    --mutations tests/scene_event_dispatch_mutations.json `
+    --target vf3introdispatch `
+    --test-arg extract/analysis/intro_event_dispatch_pair/reference_state.bin.0c0c61aa.000000 `
+    --test-arg extract/analysis/intro_event_dispatch_pair/reference_state.bin.0c0a7f5c.000000 `
+    --test-arg event-callback
+```
+
 For ARM sequence windows, `tools/oracle/arm_seq_window.py` prints indexed PCs
 from a `VF3_ARMSEQ` capture. `tools/oracle/arm_write_compare.py` includes each
 reference cycle / native sample in the first differing write report while

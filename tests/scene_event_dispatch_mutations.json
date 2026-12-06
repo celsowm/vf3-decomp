@@ -1,0 +1,20 @@
+[
+  {
+    "name": "dispatch_only_the_matching_event_type",
+    "subs": [
+      [
+        "scene_event_condition(s, R(4) == R(2));",
+        "scene_event_condition(s, R(4) != R(2));"
+      ]
+    ]
+  },
+  {
+    "name": "forward_the_registered_event_payload",
+    "subs": [
+      [
+        "R(5) = READ(R(10), 4) + R(13);",
+        "R(5) = 0;"
+      ]
+    ]
+  }
+]
