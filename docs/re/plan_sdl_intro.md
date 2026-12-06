@@ -77,7 +77,7 @@ python tools.mutate.py --port src/fight/scene_object_transfer.c `
     --test-arg unused --test-arg event-object-357bc-native
 ```
 
-O alvo virtual `0x0c0431da` está em C (`src/fight/scene_object_buffer_prepare.c`). Ele monta o descritor temporário de 16 bytes, seleciona o método 16/17 pelo estado de entrada, chama o resolvedor `0x0c04308c` e direciona o buffer às rotinas de invalidação `0x0c050e8a`/`0x0c050c60` conforme o alinhamento e a região. Na captura `intro_scene_object_431da_pair`, os 32 checkpoints passam no diferencial C versus `next_adapter` com igualdade dos 37 registradores, PC, OOB e toda a RAM. As mutações cobrem o comprimento escalado e o ID do método. As rotinas de cache e o resolvedor ainda são adapters gerados; este port cobre a seleção e o descritor nesta rotina, não o serviço de cache completo.
+O alvo virtual `0x0c0431da` está em C (`src/fight/scene_object_buffer_prepare.c`). Ele monta o descritor temporário de 16 bytes, seleciona o método 16/17 pelo estado de entrada, chama o resolvedor `0x0c04308c` e direciona o buffer às rotinas de invalidação `0x0c050e8a`/`0x0c050c60` conforme o alinhamento e a região. O resolvedor também está em C (`src/fight/scene_dispatch_vector.c`): zera `R6/R7`, lê o vetor retail em `0x8c0000bc` e despacha o endereço lido, sem fixar o destino. Na captura `intro_scene_object_431da_pair`, os 32 checkpoints passam no diferencial C versus `next_adapter` com igualdade dos 37 registradores, PC, OOB e toda a RAM; a mutação do endereço do vetor é detectada. A invalidação alternativa `0x0c050c60` continua gerada.
 
 ```powershell
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
@@ -93,6 +93,15 @@ cmake --build build --target vf3introdispatch
 python tools.mutate.py --port src/fight/scene_object_buffer_prepare.c `
     --exe build/vf3introdispatch.exe `
     --mutations tests/scene_object_buffer_prepare_mutations.json `
+    --target vf3introdispatch --timeout 300 `
+    --test-arg extract/analysis/intro_scene_object_431da_pair/reference_state.bin.0c0431dc.000000 `
+    --test-arg unused --test-arg event-object-431da-native
+.\build\vf3introdispatch.exe `
+    extract/analysis/intro_scene_object_431da_pair/reference_state.bin.0c0431dc.000000 `
+    unused event-object-431da-native
+python tools.mutate.py --port src/fight/scene_dispatch_vector.c `
+    --exe build/vf3introdispatch.exe `
+    --mutations tests/scene_dispatch_vector_mutations.json `
     --target vf3introdispatch --timeout 300 `
     --test-arg extract/analysis/intro_scene_object_431da_pair/reference_state.bin.0c0431dc.000000 `
     --test-arg unused --test-arg event-object-431da-native

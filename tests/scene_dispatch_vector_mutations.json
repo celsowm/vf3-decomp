@@ -1,0 +1,11 @@
+[
+  {
+    "name": "read_the_retail_dispatch_vector",
+    "subs": [
+      [
+        "0x8c0000bcu",
+        "0x8c0000b8u"
+      ]
+    ]
+  }
+]
