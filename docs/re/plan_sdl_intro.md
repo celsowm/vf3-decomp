@@ -98,7 +98,7 @@ python tools.mutate.py --port src/fight/scene_object_buffer_prepare.c `
     --test-arg unused --test-arg event-object-431da-native
 ```
 
-O wrapper de invalidação `0x0c050e8a` e seu epílogo comum `0x0c0510b0` agora têm ports C em `src/fight/cache_line_invalidate.c`. O primeiro salva os argumentos na frame de 36 bytes, verifica tamanho, calcula a faixa de cache de 32 bytes e usa o tail-call para `0x0c050ee6` nos blocos de pelo menos 64 KiB. O epílogo compartilha a liberação da frame. Os 32 checkpoints de cada entrada capturada passam contra os respectivos adapters; as mutações cobrem o limite de tamanho, o destino do tail-call e o tamanho da frame. `0x0c050ee6` e os workers de cache que ele alcança continuam gerados, portanto isso ainda não é uma implementação C do serviço completo de cache.
+O wrapper de invalidação `0x0c050e8a`, o worker de faixa `0x0c050ee6` e o epílogo comum `0x0c0510b0` agora têm ports C em `src/fight/cache_line_invalidate.c` e `src/fight/cache_range_maintenance.c`. O wrapper salva os argumentos na frame de 36 bytes, verifica tamanho, calcula a faixa de cache de 32 bytes e usa o tail-call para `0x0c050ee6` nos blocos de pelo menos 64 KiB. O worker segue os scans de tags e o restauro do SR do executável. A máquina host mantém memória coerente; por isso `OC.BP` não precisa alterar estado de cache no host, enquanto as leituras das tags passam pelo mapa de dispositivos. Os 32 checkpoints do worker e do wrapper passam contra os adapters, e as mutações da máscara de SR e do cálculo do fim de faixa são detectadas (2/2). O replay integral do callback com GD-ROM também mantém os 37 registradores finais e o payload DMA iguais ao Flycast: 201 chamadas GD, 1.028 leituras de dispositivo, 605 chamadas C legíveis e zero OOB. Os caminhos de cache não exercitados por essa captura e outros workers permanecem em aberto.
 
 ```powershell
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
@@ -127,6 +127,20 @@ python tools.mutate.py --port src/fight/cache_line_invalidate.c `
     --target vf3introdispatch --timeout 300 `
     --test-arg extract/analysis/intro_scene_cache_method_pair/reference_state.bin.0c0510b2.000000 `
     --test-arg unused --test-arg event-cache-0510b0-native
+```
+
+O worker `0x0c050ee6` é testado sobre os mesmos snapshots, comparando C e adapter em todos os registradores e na RAM:
+
+```powershell
+.\build\vf3introdispatch.exe `
+    extract/analysis/intro_scene_cache_method_pair/reference_state.bin.0c050ee8.000000 `
+    unused event-cache-050ee6-native
+python tools.mutate.py --port src/fight/cache_range_maintenance.c `
+    --exe build/vf3introdispatch.exe `
+    --mutations tests/cache_range_maintenance_mutations.json `
+    --target vf3introdispatch --timeout 300 `
+    --test-arg extract/analysis/intro_scene_cache_method_pair/reference_state.bin.0c050ee8.000000 `
+    --test-arg unused --test-arg event-cache-050ee6-native
 ```
 
 ```powershell
