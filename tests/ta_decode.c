@@ -1,6 +1,6 @@
 /* tests/ta_decode.c - decode a captured Tile Accelerator command stream.
  *
- * usage: vf3ta <file.bin> [limit [texture-byte-address]]
+ * usage: vf3ta <file.bin> [limit [texture-byte-address]] | --self-test
  *
  * The file holds the TA words the port captured (one 32-bit word each, little
  * endian).  The tool decodes them with our own TA decoder and prints what the
@@ -14,10 +14,42 @@
 
 #include "render/ta.h"
 
+static int check_modifier_volume(void)
+{
+    static const uint32_t stream[] = {
+        /* The lower object-control bits resemble a 64-byte polygon header. */
+        0x8100006cu, 0x20000000u, 0xdeadbeefu, 0, 0, 0, 0, 0,
+        0xe0000000u, 0x3f800000u, 0x40000000u, 0x40400000u,
+                     0x40800000u, 0x40a00000u, 0x40c00000u, 0x40e00000u,
+        0x41000000u, 0x41100000u, 0x7f800000u, 0x7f800000u, 0, 0, 0, 0,
+        0xf0000000u, 0x41200000u, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0x80000000u, 0, 0, 0, 0, 0, 0, 0,
+        0xf0000000u, 0x41300000u, 0, 0, 0, 0, 0xffabcdefu, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+    };
+    vf3_ta_list list;
+    const int result = vf3_ta_decode(stream, sizeof stream / sizeof *stream, &list);
+    const int valid = result == 0 && list.count == 2 && list.vcount == 7 && list.invalid == 0 &&
+                      list.prims[0].is_modvol && list.prims[0].param.param_words == 8 &&
+                      list.prims[0].param.tsp == 0 && list.prims[0].count == 6 &&
+                      list.verts[2].x == 7 && list.verts[2].y == 8 && list.verts[2].z == 9 &&
+                      list.verts[3].x == 10 && list.prims[1].vstart == 6 &&
+                      list.prims[1].count == 1 && list.verts[6].x == 11 &&
+                      list.verts[6].colour == 0xffabcdefu;
+    vf3_ta_free(&list);
+    fprintf(valid ? stdout : stderr, "TA modifier-volume parameter and triangle layout: %s\n",
+            valid ? "ok" : "failed");
+    return !valid;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "--self-test"))
+        return check_modifier_volume();
     if (argc < 2) {
-        fprintf(stderr, "usage: %s <ta.bin> [limit [texture-byte-address]]\n", argv[0]);
+        fprintf(stderr, "usage: %s <ta.bin> [limit [texture-byte-address]] | --self-test\n", argv[0]);
         return 2;
     }
     FILE *f = fopen(argv[1], "rb");

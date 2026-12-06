@@ -24,7 +24,7 @@ def main() -> int:
     parser.add_argument("--reference-span", nargs=2, type=int, metavar=("START", "END"),
                         help="compare only this half-open reference block range")
     parser.add_argument("--limit", type=int, default=20, help="maximum alignment rows to display")
-    parser.add_argument("--words", action="store_true", help="show changed words or the first four unmatched blocks per side")
+    parser.add_argument("--words", action="store_true", help="show words for up to four blocks per side of each span")
     args = parser.parse_args()
     try:
         reference, sdl = blocks(args.reference), blocks(args.sdl)
@@ -49,7 +49,7 @@ def main() -> int:
         if not args.words or kind == "equal":
             continue
         if kind == "replace" and ref_end - ref_start == sdl_end - sdl_start:
-            for r, s in zip(range(ref_start, ref_end), range(sdl_start, sdl_end)):
+            for r, s in zip(range(ref_start, min(ref_end, ref_start + 4)), range(sdl_start, sdl_end)):
                 for word, (expected, actual) in enumerate(zip(struct.unpack("<8I", reference[r]),
                                                                struct.unpack("<8I", sdl[s]))):
                     if expected != actual:

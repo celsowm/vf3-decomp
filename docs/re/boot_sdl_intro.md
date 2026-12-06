@@ -524,6 +524,62 @@ python tools/pvr2_frame_diff.py extract/analysis/vf3_intro_holly_diff/raster23.p
     "$ref/scanout25.ppm" --period 4
 ```
 
+### Cold SDL scanout at countdown 126
+
+Before correcting `TA_ITP_CURRENT`, the cold boot's field 268 had the
+same 352 TA bytes as Flycast frame 24 and the same 524,288 bytes of logo
+texture at VRAM64 `0x5f0080`. The direct SDL output still differed from
+Flycast scanout `.25` at 13,658 of 304,640 pixels, with a maximum channel
+error of 20.
+
+Flycast checkpoints `.25` and `.26` select different parameter banks.
+The SDL VRAM, replayed with `.26` registers and the same TA words,
+produces the same raster as the offline comparison using `.25` with
+Flycast VRAM. This checks the contents used by the draw in isolation
+from the SDL host's per-field register state and presentation. An SDL
+checkpoint then showed `PARAM_BASE=0x00400000` with a zero-filled
+background parameter in that bank. The program blends over the
+previous image when the model cannot decode that parameter.
+
+The SDK reads `TA_ITP_CURRENT` at `0x0c063fc0` and copies 48 words
+starting at `0x0c064016` to the selected 32-bit VRAM address. At the
+Flycast write-loop checkpoint, `r4=0x00400000` and `r2=0xa5000000`,
+so the loop writes the white background to `0xa5400000`. The SDL
+device bus had returned zero at `0xa05f8138` and the 48 words were
+written to `0xa5000000` instead. The PVR model now latches
+`TA_ISP_BASE` into `TA_ITP_CURRENT` on a `TA_LIST_INIT` strobe, as
+Flycast does, and the SDL guest bus exposes the latched value.
+
+The fixed cold boot reaches field 268 with the same `PARAM_BASE` and
+`TA_ITP_CURRENT` (`0x00400000`), the same first 128 VRAM64 bytes
+covering the interleaved background records, and the full logo texture
+still byte-exact. The direct SDL output now differs at 167 of 304,640
+pixels, with a maximum channel error of 8.
+
+```powershell
+$ref = 'extract/analysis/vf3_intro_scanout_phase_ref'
+$sdl = 'extract/analysis/intro_itp268'
+$ta = 'extract/analysis/intro_itp268_diff'
+$env:VF3_TALOG = '1'
+.\build\vf3sdl.exe --assets build/vf3_assets --frames 268 --headless --fps 0 `
+    --dump-pvr "$sdl.pvr" --dump-vram "$sdl.vram" --dump-frame "$sdl.ppm" `
+    --ta-out "$sdl.ta" 2> "$sdl.log"
+python tools/ta_split.py "$sdl.ta" 268 --sdl-field-log "$sdl.log" --out-dir $ta
+python tools/pvr2_vram_diff.py "$ref/reference_pvr.bin.25" "$sdl.pvr" `
+    --register 0x20 --register 0x138 --range 0 0x80 --range 0x5f0080 0x80000
+python tools/pvr2_frame_diff.py "$sdl.ppm" "$ref/scanout25.ppm" --period 4
+.\build\vf3pvr.exe "$ta/ta_field268.bin" "$ref/reference_pvr.bin.26" `
+    "$sdl.mixed.ppm" --scanout --vram "$sdl.vram"
+python tools/pvr2_frame_diff.py "$sdl.mixed.ppm" "$ref/scanout25.ppm" --period 4
+.\build\vf3pvr.exe --self-test
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 26 --reference-state-ta 23 `
+    --reference-state-pc 0x0c064014 --reference-state-pc 0x0c064022 `
+    --reference-title --timeout 17 --out extract/analysis/vf3_intro_bg_param_ref
+python tools/state_ram.py `
+    extract/analysis/vf3_intro_bg_param_ref/reference_state.bin.0c064016 --registers
+```
+
 ## First music command
 
 The command `0xa8` enters the AICA mailbox at `0x45c`. From the Flycast
@@ -565,6 +621,96 @@ then left, so the comparison above swaps the diagnostic channels.
 The first matching title transition into substate 5 has countdown 1920.
 Its TA stream is SDL field 441 and Flycast frame 151. They contain
 22,858 and 23,369 blocks respectively. `ta_block_diff.py` aligns 5,781
-identical blocks in order. Further attract frames at the same relative
-field also differ. A separate comparison of camera, task state and
-submitted primitives is needed for this scene.
+identical blocks in order. The first omitted reference blocks (12–13)
+are vertices of the same strip, with the same `0xe0000160` control word.
+The same-position frame pairs 441/151, 442/152, 456/166 and 466/176 each
+match their counterpart's primitive count (756, 992, 993 and 753).
+Their command streams still differ.
+
+Over the first 16 TA intervals in substate 5, the median Flycast
+interval is 13,345,472 SH-4 cycles and the median SDL interval is
+3,446,568 modeled cycles. Flycast's VBlank handler at `0x0c063d8a`
+and end-of-render handler at `0x0c064324` both see zero at
+`0x0c16cc68` and `0x0c16cc6c` in captures after marker 151.
+The VBlank handler decrements the first word and reloads it from the
+second before each release. These observations rule out a preset
+four-field divider in those words during the measured interval.
+
+The capture also exercises 155 modifier-volume parameters in each
+of frames 441/151. A modifier-volume list uses 32-byte headers,
+regardless of their resemblance to polygon object controls. Each
+64-byte vertex parameter carries a triangle, with six ignored words
+after its third vertex. The TA decoder now stores the three vertices
+together and reports the actual vertex count. The software rasterizer
+still skips those triangles during drawing.
+
+The reference trace of word `0xe0000160` locates the first matching
+vertex at PC `0x0c056ae4` and the two missing bursts at `0x0c056b22`.
+The first call to the strip
+builder at `0x0c0568a0` starts with queue cursor `0xe0000160`. From
+that same captured register and RAM state, the old port emits 16 of
+the 34 reference blocks. The third vertex writer at `0x0c056b20`
+starts with `pref @r12`. Restoring that instruction flushes the previous
+slot before preparing the next one. The captured strip now emits all
+34 blocks byte for byte. The flat-RAM and store-queue variants of the
+helper are tested in `vf3nativepushoffset`. Its mutation gate catches
+11 of 11 changes, including removal of the queue flush.
+
+The cold boot with both fixes produces 23,360 blocks in field 441,
+502 more than before and nine fewer than Flycast's matching-position
+frame 151. The byte-identical prefix grows from 12 to 68 blocks. Field
+442 produces 23,263 blocks against 23,342 in Flycast frame 152. Both SDL
+fields now have four completed lists and zero invalid TA blocks.
+
+The field-442 SDL image exactly matches the software rasterizer's image
+when it replays Flycast frame 152 with reference PVR checkpoint `.154`.
+Both differ from the Flycast scanout at that checkpoint in 21,713 of
+304,640 pixels. With an eight-level per-channel tolerance there are
+1,814 differences. The measured pixel gap in this sample persists with
+Flycast commands and VRAM supplied directly to the rasterizer.
+
+```powershell
+$ref = 'extract/analysis/vf3_intro_keyon_aram_ref'
+$ta = 'extract/analysis/vf3_intro_holly_diff'
+python tools/title_timing_compare.py "$ref/run.log" `
+    extract/analysis/vf3_intro_fixed_arm_sdl.log --cadence 5
+python tools/ta_block_diff.py "$ta/ta_fr151.bin" "$ta/ta_field441.bin" --limit 8 --words
+.\build\vf3ta.exe --self-test
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 158 --reference-title --reference-state-ta 151 `
+    --reference-state-pc 0x0c063d88 --reference-state-pc 0x0c064322 `
+    --reference-write-range 0x0c16cc68 8 --timeout 28 `
+    --out extract/analysis/vf3_intro_attract_irq_ref
+python tools/state_ram.py `
+    extract/analysis/vf3_intro_attract_irq_ref/reference_state.bin.0c063d8a 0x0c16cc68 8
+$strip = 'extract/analysis/vf3_intro_first_strip_ref'
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 152 --reference-title --reference-state-ta 150 `
+    --reference-state-pc 0x0c0568a0 --reference-state-pc 0x0c056aa0 `
+    --reference-ta-word 0xe0000160 --timeout 18 --out $strip
+python tools/ta_split.py "$strip/reference_ta.bin" 151 --out-dir $strip
+$env:TICK_QACR0 = '0x10'
+$env:TICK_QACR1 = '0x10'
+.\build\vf3.exe "$strip/reference_state.bin.0c0568a2" --entry 0x0c0568a0 `
+    --ta-out "$strip/tri_strip_fixed.bin"
+python tools/ta_block_diff.py "$strip/ta_fr151.bin" "$strip/tri_strip_fixed.bin" --reference-span 11 45
+```
+
+```powershell
+$ref = 'extract/analysis/vf3_intro_attract_scanout_ref'
+$sdl = 'extract/analysis/intro_attract_sq442'
+$ta = 'extract/analysis/intro_attract_sq_diff'
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 155 --pvr-checkpoint 154 `
+    --reference-title --timeout 25 --out $ref
+$env:VF3_TALOG = '1'
+.\build\vf3sdl.exe --assets build/vf3_assets --frames 442 --headless --fps 0 `
+    --dump-pvr "$sdl.pvr" --dump-frame "$sdl.ppm" --ta-out "$sdl.ta" 2> "$sdl.log"
+python tools/ta_split.py "$sdl.ta" 441 442 --sdl-field-log "$sdl.log" --out-dir $ta
+python tools/ta_split.py "$ref/reference_ta.bin" 151 152 --out-dir $ref
+python tools/ta_block_diff.py "$ref/ta_fr151.bin" "$ta/ta_field441.bin" --limit 4
+python tools/pvr2_scanout.py "$ref/reference_pvr.bin.154" "$ref/scanout154.ppm"
+.\build\vf3pvr.exe "$ref/ta_fr152.bin" "$ref/reference_pvr.bin.154" "$ref/raster152_154.ppm" --scanout
+python tools/pvr2_frame_diff.py "$sdl.ppm" "$ref/raster152_154.ppm"
+python tools/pvr2_frame_diff.py "$sdl.ppm" "$ref/scanout154.ppm" --tolerance 8
+```
