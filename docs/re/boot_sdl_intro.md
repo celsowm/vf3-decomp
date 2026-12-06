@@ -771,6 +771,16 @@ native CPSR did not change the outcome: the ARM PC, instruction count, and
 write and the initial sound-RAM seed; the remaining gap is in the ARM event or
 interrupt path. No readable selector route is promoted from this replay.
 
+The ARM bus trace narrows the callback transition further. In the reference,
+the first observed callback saves `0x05f8` at ARAM `0xa0fc` from PC `0x05ec`,
+then enters the command dispatcher at `0x3b4c`. On the next callback, PC
+`0x05f8` schedules `0x0604`; the dispatcher reaches `0x0668`, reads the
+queued command and clears it. The native run's hot-PC histogram instead has
+the periodic path at `0x0c20`/`0x5d9c`; it does not execute `0x05ec`,
+`0x3b4c`, `0x05f8` or `0x0668`. The missing behavior is now localized to
+selecting/dispatching the ARM callback that drains the shared queue, after
+the SH-4 has published it.
+
 ```powershell
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
     --hle-bios --reference-frame 150 --reference-state-ta 148 `
