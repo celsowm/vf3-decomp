@@ -1595,34 +1595,36 @@ The attachment preview can run twice on the same matrix and scene exports
 from `flycast_attachment_matrices.py`. Use `--fighter akira` for the combined
 pass and add `--tagged-only` for the tagged meshes alone.
 
-## Wolf's torso and waist
+## Wolf's articulated body
 
-`ROB_WO2.POL` uses the same indexed first pass as Akira. Five records from
-slot 0 supply Wolf's jacket continuation, the skin and clothing at the
-waist, and the junction with both thighs. The SDL loads both packages
-through the same decoder and queues the linked meshes alongside the
-tagged meshes. The standalone preview retains its pre-existing Wolf jacket
-fit. At frame 112 on ST0C, removing that fit raises the hem during the punch.
-The fit remains a presentation adjustment for the preview pose.
+Slot 0 of `ROB_WO2.POL` supplies thirteen indexed nodes. The first
+display pass at `0x8C0B17C8` also draws five rows through model selectors.
+The previously integrated five nodes at the waist left eight indexed
+nodes absent from SDL, including the shoulder, sleeve and knee joins.
+The native draw path now submits all thirteen indexed nodes alongside
+the selected rigid meshes.
 
-| Attachment row | POL node | Source vertices | Strip triangles | Texture descriptors |
-| --- | --- | --- | --- | --- |
-| 0 | `0x0ce0` | 61 | 60 | 22, 21, 23, 20 |
-| 10 | `0x2d58` | 28 | 28 | 23, 20 |
-| 11 | `0x3668` | 58 | 60 | 23, 20, 12, 9 |
-| 12 | `0x3b28` | 32 | 32 | 18 |
-| 15 | `0x42c8` | 32 | 32 | 18 |
+| Attachment rows | POL node offsets | Source vertices | Strip triangles |
+| --- | --- | ---: | ---: |
+| 0 | `0x0ce0` | 61 | 60 |
+| 2, 3, 4 | `0x0fa0`, `0x1828`, `0x1ad0` | 84 | 120 |
+| 6, 7, 8 | `0x1d80`, `0x2620`, `0x28c8` | 84 | 120 |
+| 10, 11 | `0x2d58`, `0x3668` | 86 | 88 |
+| 12, 13 | `0x3b28`, `0x3e08` | 48 | 48 |
+| 15, 16 | `0x42c8`, `0x45a8` | 48 | 48 |
 
-Both thigh records resolve their negative indices against row 11's vertices.
-The pop at `0x0c0b1852` returns the vertex queue to the same pointer before
-row 15. The 211 vertex records and all 73 strips, including signed indices
-and UV words, agree with Flycast states 47 and 48. The SDL replay checks 212
-triangles across twelve texture batches in guard and punch poses. Frame 112
-of ST0C shows the waist as Wolf punches. The standalone pose player and
-lighting still use the preview paths.
+The game saves the queue after rows 0 and 11. Rows 2 and 6 each restore
+and save the jacket boundary, row 10 restores that boundary for the waist,
+and row 15 restores the pelvis boundary for the other thigh. The decoder
+resolves signed indices against those same queue positions. All 411 raw
+vertex records and 147 strips match Flycast states 47 and 48. The SDL test
+checks 484 projected triangles and their source attachment rows in guard
+and punch poses. Wolf's arm and leg joins now use the shared vertex
+references directly. The existing hem adjustment remains in the standalone
+preview, which still uses preview poses and lighting.
 
 ```powershell
-python tools/flycast_fighter_links.py extract/analysis/flycast_pose_capture_s26_v1/data/vf3_48.state --actor 0x0c20138c --pol extract/gamedata/ROB_WO2.POL --rows 0 10 11 12 15 --strips --opcodes
+python tools/flycast_fighter_links.py extract/analysis/flycast_pose_capture_s26_v1/data/vf3_48.state --actor 0x0c20138c --pol extract/gamedata/ROB_WO2.POL --strips --queue
 build/vf3nativeviewtest.exe
-build/vf3port.exe --stage ST0C --frames 112 --capture extract/analysis/wolf_jacket_restored.png
+build/vf3port.exe --stage ST0C --frames 112 --capture extract/analysis/wolf_complete_st0c.png
 ```

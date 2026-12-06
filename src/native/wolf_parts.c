@@ -1,34 +1,6 @@
 #include "wolf_parts.h"
 
-enum { WOLF_MESH_CAPACITY = 64 };
-
-static const vf3_fighter_seam_point wolf_shoulder[] = {
-    {{0.08350f, -0.00220f, -0.04065f}, {0.21690f,  0.00215f, 0.20215f}},
-    {{0.06270f,  0.06640f, -0.01930f}, {0.25340f, -0.07810f, 0.17510f}},
-    {{0.04960f,  0.08635f, -0.00570f}, {0.33468f, -0.10410f, 0.15180f}},
-    {{0.03620f,  0.06970f,  0.06540f}, {0.39368f, -0.07230f, 0.14070f}},
-    {{0.03070f,  0.02220f,  0.09940f}, {0.42077f, -0.00930f, 0.13280f}},
-    {{0.03050f, -0.04440f,  0.09830f}, {0.42118f,  0.06530f, 0.13270f}},
-    {{0.03800f, -0.08520f,  0.06810f}, {0.32390f,  0.12850f, 0.15750f}},
-    {{0.05410f, -0.08480f, -0.00390f}, {0.24017f,  0.09760f, 0.18020f}},
-};
-
-/* The two armholes differ slightly in the jacket mesh. */
-static const vf3_fighter_seam_point wolf_left_shoulder[] = {
-    {{0.08350f, -0.00220f, 0.04065f}, {0.21690f, 0.00215f, -0.20215f}},
-    {{0.06270f, 0.06640f, 0.01930f}, {0.25438f, -0.07820f, -0.17510f}},
-    {{0.04960f, 0.08635f, 0.00570f}, {0.33468f, -0.10410f, -0.15180f}},
-    {{0.03620f, 0.06970f, -0.06540f}, {0.39368f, -0.07230f, -0.14070f}},
-    {{0.03070f, 0.02220f, -0.09940f}, {0.42078f, -0.00930f, -0.13280f}},
-    {{0.03050f, -0.04440f, -0.09830f}, {0.42118f, 0.06530f, -0.13270f}},
-    {{0.03800f, -0.08520f, -0.06810f}, {0.32478f, 0.12840f, -0.15750f}},
-    {{0.05410f, -0.08480f, 0.00390f}, {0.24018f, 0.09760f, -0.18020f}},
-};
-
-static const vf3_fighter_mesh_seam wolf_seams[VF3_NATIVE_ATTACHMENT_COUNT] = {
-    [3] = {wolf_shoulder, SDL_arraysize(wolf_shoulder), 0, false},
-    [7] = {wolf_left_shoulder, SDL_arraysize(wolf_left_shoulder), 0, false},
-};
+enum { WOLF_MESH_CAPACITY = 96 };
 
 static const vf3_native_wolf_selector_entry wolf_selector_map[] = {
     { 0x0e21u, VF3_NATIVE_WOLF_PART_ROB_WO2, 50u, 7u },
@@ -63,17 +35,25 @@ int vf3_native_wolf_body_init(SDL_Renderer *renderer,
     const void *pol, uint32_t pol_size, const void *tex, size_t tex_size,
     vf3_fighter_raster *raster, vf3_fighter_view *out)
 {
-    /* ROB_WO2 slot 0. Both thighs start where row 11 left the vertex queue.
-     * The pop before row 15 discards the vertices written for rows 12 and 13. */
-    static const PolLinkNode waist[] = {
-        {0x0ce0u,  0, 0},
-        {0x2d58u, 10, 0},
-        {0x3668u, 11, 0},
+    /* ROB_WO2 slot 0, first display pass at 0x8C0B17C8. Each arm
+     * reuses the queue after the jacket and each leg after the pelvis. */
+    static const PolLinkNode body[] = {
+        {0x0ce0u,  0, POL_LINK_PUSH_AFTER},
+        {0x0fa0u,  2, POL_LINK_POP_BEFORE | POL_LINK_PUSH_BEFORE},
+        {0x1828u,  3, 0},
+        {0x1ad0u,  4, 0},
+        {0x1d80u,  6, POL_LINK_POP_BEFORE | POL_LINK_PUSH_BEFORE},
+        {0x2620u,  7, 0},
+        {0x28c8u,  8, 0},
+        {0x2d58u, 10, POL_LINK_POP_BEFORE},
+        {0x3668u, 11, POL_LINK_PUSH_AFTER},
         {0x3b28u, 12, 0},
-        {0x42c8u, 15, 1},
+        {0x3e08u, 13, 0},
+        {0x42c8u, 15, POL_LINK_POP_BEFORE},
+        {0x45a8u, 16, 0},
     };
     return vf3_fighter_view_init_linked(renderer, pol, pol_size, tex, tex_size,
-                                        raster, waist, SDL_arraysize(waist), out);
+                                        raster, body, SDL_arraysize(body), out);
 }
 
 static const PolModel *model_for_slot(const vf3_fighter_view *view,
@@ -113,6 +93,9 @@ int vf3_native_wolf_draw(
     if (!renderer || !mkao_wo2 || !rob_wo2 || !fighter || !matrices)
         return -1;
 
+    if (vf3_fighter_view_queue_links(draws, &draw_count, WOLF_MESH_CAPACITY,
+                                     rob_wo2, matrices, scene_matrix) != 0)
+        return -3;
     for (size_t entry = 0;
          entry < part_count + sizeof extra_parts / sizeof extra_parts[0];
          ++entry) {
@@ -147,9 +130,6 @@ int vf3_native_wolf_draw(
                 return -3;
     }
 
-    if (vf3_fighter_view_queue_links(draws, &draw_count, WOLF_MESH_CAPACITY,
-                                     rob_wo2, matrices, scene_matrix) != 0)
-        return -3;
     return vf3_fighter_view_draw_queued(renderer, draws, draw_count, fighter,
-                            matrices, scene_matrix, wolf_seams, center_x, ground_y, scale);
+                            matrices, scene_matrix, NULL, center_x, ground_y, scale);
 }

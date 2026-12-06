@@ -799,22 +799,20 @@ static void fit_piece(float matrix[16], float from_start, float from_end,
 
 static void fit_fighter_pieces(uint8_t kind, float matrices[][16])
 {
-    const int wolf = kind == 7;
-    /* The standalone pose still needs its jacket fit. The retail waist
-     * strips supply the skin and belt under the jacket in this pose. */
-    if (wolf)
+    if (kind == 7) {
+        /* Retain the existing hem adjustment for the preview poses. The
+         * indexed strips now supply the joins along the arms and legs. */
         fit_piece(matrices[0], 0.062f, 0.468f, -0.115f, 0.468f);
+        return;
+    }
     for (unsigned side = 0; side < 2; ++side) {
         const unsigned arm = 3 + 4 * side;
         const unsigned leg = 12 + 3 * side;
-        fit_piece(matrices[arm], wolf ? 0.031f : -0.031f,
-                  wolf ? 0.199f : 0.206f, -0.046f, wolf ? 0.280f : 0.272f);
-        fit_piece(matrices[arm + 1], wolf ? 0.022f : 0.049f, 0.279f,
+        fit_piece(matrices[arm], -0.031f, 0.206f, -0.046f, 0.272f);
+        fit_piece(matrices[arm + 1], 0.049f, 0.279f,
                   -0.040f, 0.279f);
-        fit_piece(matrices[leg], wolf ? 0.067f : -0.020f,
-                  wolf ? 0.360f : 0.374f, -0.113f, 0.421f);
-        fit_piece(matrices[leg + 1], wolf ? 0.051f : 0.023f,
-                  wolf ? 0.470f : 0.460f, -0.054f, wolf ? 0.470f : 0.460f);
+        fit_piece(matrices[leg], -0.020f, 0.374f, -0.113f, 0.421f);
+        fit_piece(matrices[leg + 1], 0.023f, 0.460f, -0.054f, 0.460f);
     }
 }
 

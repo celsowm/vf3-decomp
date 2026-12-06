@@ -9,6 +9,12 @@ from aica_state import load_state
 from flycast_pol_node_match import address, read_u32
 from flycast_ram import DEFAULT_IMAGE_ADDRESS, locate_ram, read_ram
 
+# 0x8c0b1828–0x8c0b1880. These rows use separate model selectors.
+DIRECT_ROWS = frozenset((1, 5, 9, 14, 17))
+POP_ROWS = frozenset((2, 6, 10, 15))
+PUSH_BEFORE = frozenset((2, 6))
+PUSH_AFTER = frozenset((0, 11))
+
 
 def fighter_links(ram, actor):
     mode = read_ram(ram, actor + 0x60, 1)[0]
@@ -17,7 +23,7 @@ def fighter_links(ram, actor):
     cursor = node
     for row in range(18):
         words = struct.unpack("<13I", read_ram(ram, node, 52)) if node else (0,) * 13
-        yield row, node, words[1]
+        yield row, node, 0 if row in DIRECT_ROWS else words[1]
         if row in (1, 5, 9):
             if row in (5, 9):
                 node = cursor
@@ -33,7 +39,7 @@ def fighter_links(ram, actor):
 
 
 def indexed_strips(data, start, report=None):
-    """Read the first-pass command subset used by Akira's hip connectors."""
+    """Read the first-pass fighter's signed indexed strips."""
     cursor = start
     while True:
         opcode, parameter = struct.unpack_from("<Hh", data, cursor)
@@ -76,11 +82,15 @@ def main():
     parser.add_argument("--commands", type=int, default=0, help="dump this many command halfwords")
     parser.add_argument("--strips", action="store_true", help="decode raw POL indexed strips")
     parser.add_argument("--opcodes", action="store_true", help="show indexed stream command offsets")
+    parser.add_argument("--queue", action="store_true",
+                        help="show the source attachment rows of signed references")
     parser.add_argument("--rows", type=int, nargs="+", help="select attachment rows")
     parser.add_argument("--basis", action="store_true", help="show the attachment matrix")
     args = parser.parse_args()
     if args.strips and not args.pol:
         parser.error("--strips requires --pol")
+    if args.queue and (not args.strips or args.rows):
+        parser.error("--queue requires --strips and the full attachment traversal")
     _, ram, _ = locate_ram(load_state(str(args.state)), args.image.read_bytes(),
                            DEFAULT_IMAGE_ADDRESS, None)
     pol = args.pol.read_bytes() if args.pol else None
@@ -96,6 +106,8 @@ def main():
     if table:
         print("dispatch " + " ".join(f"{i:02x}:{read_u32(ram, table + 4*i):08x}"
                                      for i in range(32)))
+    source_rows = []
+    queue_stack = []
     for row, node, record in links:
         if args.rows and row not in args.rows:
             continue
@@ -122,6 +134,23 @@ def main():
                     live_commands = read_ram(ram, commands, vertices - commands)
                     if list(indexed_strips(live_commands, 0)) != strips:
                         raise ValueError(f"live and file strips differ for row {row}")
+                    if args.queue:
+                        if row in POP_ROWS:
+                            del source_rows[queue_stack.pop():]
+                        base_index = len(source_rows)
+                        if row in PUSH_BEFORE:
+                            queue_stack.append(base_index)
+                        source_rows.extend([row] * count)
+                        if row in PUSH_AFTER:
+                            queue_stack.append(len(source_rows))
+                        used_rows = set()
+                        for _, _, corners in strips:
+                            for index, *_ in corners:
+                                index += base_index
+                                if not 0 <= index < len(source_rows):
+                                    raise ValueError(f"queue index out of bounds for row {row}")
+                                used_rows.add(source_rows[index])
+                        print(f"\n    queue base {base_index}, source rows {sorted(used_rows)}", end="")
                     for opcode in sorted({opcode for opcode, _, _ in strips}):
                         group = [(length, corners) for op, length, corners in strips
                                  if op == opcode]

@@ -135,8 +135,11 @@ def main(argv: list[str] | None = None) -> int:
                         help=f"matrix table offset (default {MATRIX_OFFSET:#x})")
     parser.add_argument("--count", type=int, default=DEFAULT_COUNT,
                         help=f"matrix rows to export (default {DEFAULT_COUNT})")
-    parser.add_argument("--matrix-bin", type=Path, required=True,
+    output_mode = parser.add_mutually_exclusive_group(required=True)
+    output_mode.add_argument("--matrix-bin", type=Path,
                         help="new output file for contiguous float32 matrix rows")
+    output_mode.add_argument("--bone-parameters", action="store_true",
+                             help="inspect the actor's joint offsets at +0xc0 through +0x17f")
     parser.add_argument("--scene-matrix-address", type=number,
                         default=SCENE_MATRIX_ADDRESS,
                         help=f"scene transform address (default {SCENE_MATRIX_ADDRESS:#x})")
@@ -147,16 +150,29 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not 1 <= args.count <= 64:
         parser.error("--count must be between 1 and 64")
+    if args.bone_parameters and args.scene_matrix_bin:
+        parser.error("--scene-matrix-bin requires --matrix-bin")
 
     try:
         state = args.state.resolve()
         image = args.image.resolve()
-        output = args.matrix_bin.resolve()
-        scene_output = args.scene_matrix_bin.resolve() if args.scene_matrix_bin else None
         if not state.is_file():
             raise ValueError(f"savestate does not exist: {state}")
         if not image.is_file():
             raise ValueError(f"game image does not exist: {image}")
+        if args.bone_parameters:
+            _, ram, _ = locate_ram(load_state(str(state)), image.read_bytes(),
+                                   args.image_address, None)
+            words = read_ram(ram, args.actor + 0xc0, 0xc0)
+            fields = {f"0x{0xc0 + index * 4:x}": {
+                          "word": f"0x{word:08x}",
+                          "float": struct.unpack_from("<f", words, index * 4)[0]}
+                      for index, (word,) in enumerate(struct.iter_unpack("<I", words))
+                      if word != 0}
+            print(json.dumps(fields, indent=2))
+            return 0
+        output = args.matrix_bin.resolve()
+        scene_output = args.scene_matrix_bin.resolve() if args.scene_matrix_bin else None
         report = export(state, image, args.image_address, args.actor,
                         args.selector_offset, args.matrix_offset, args.count,
                         output, args.scene_matrix_address, scene_output)

@@ -34,9 +34,14 @@ typedef struct {
 typedef struct {
     uint32_t node_offset;
     uint8_t attachment;
-    /* Both sides of a joint can start at the same queue position. */
-    uint8_t reuse_previous_base;
+    uint8_t queue_flags;
 } PolLinkNode;
+
+enum {
+    POL_LINK_POP_BEFORE = 1u,
+    POL_LINK_PUSH_BEFORE = 2u,
+    POL_LINK_PUSH_AFTER = 4u
+};
 
 /* One tagged POL slot payload. Keep this boundary after decoding: fighter
  * packages contain several independently indexed model payloads, and flattening
