@@ -121,7 +121,21 @@ int main(int argc, char **argv)
     bus.read = bus_read;
     bus.write = bus_write;
     vf3_arm7_init(&cpu, &bus);
-    cpu.r[15] = 0;
+
+    /* The BGM sequencer's LSRS sees a zero track opcode in 0x00000034.
+     * BIC strips the opcode while preserving Z for the following BNE. */
+    if (bus_read(NULL, 0x6020u, 4) == 0xe1b06c25u && bus_read(NULL, 0x6024u, 4) == 0xe3c554ffu) {
+        cpu.r[15] = 0x6020u;
+        cpu.r[5] = 0x34u;
+        vf3_arm7_step(&cpu);
+        vf3_arm7_step(&cpu);
+        vf3_arm7_step(&cpu);
+        if (cpu.r[15] != 0x602cu || cpu.r[5] != 0x34u) {
+            fprintf(stderr, "arm7_replay: BGM track offset branched to %08x\n", cpu.r[15]);
+            ++failures;
+        }
+        vf3_arm7_reset(&cpu);
+    }
 
     printf("arm7_replay: %s loaded at 0 (%llu bytes), reset pc 0x%08x\n",
             path, (unsigned long long)size, cpu.r[15]);

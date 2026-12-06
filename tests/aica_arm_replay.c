@@ -14,7 +14,7 @@
  *   - the interrupt registers keep the hardware's read-only and
  *     write-one-to-clear behaviour.
  *
- *   build/vf3aicaarm [firmware.bin]
+ *   build/vf3aicaarm [firmware.bin] [--mailbox [write-trace.bin]]
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,6 +68,75 @@ static uint32_t reg_word(uint32_t offset)
     return v;
 }
 
+static void tick(vf3_aica_arm *arm)
+{
+    int16_t right, left;
+    vf3_aica_arm_sample(arm, &right, &left);
+}
+
+static void set_word(unsigned offset, uint32_t value)
+{
+    memcpy(ram + offset, &value, sizeof value);
+}
+
+/* Isolate the cold SDL trace's first COIN.BIN request from the SH-4 host. */
+static int probe_first_mailbox(vf3_aica_arm *arm)
+{
+    const uint64_t init_sample = arm->samples;
+    const unsigned command_sample = 3462;
+    const unsigned limit = 40000;
+    while (arm->samples < command_sample) {
+        if (getenv("VF3_ARM_MAILBOX_BOOT") && arm->samples < 2560u)
+            printf("  boot sample %llu pc %04x r9 %08x r10 %08x r12 %08x cpsr %08x slot %u\n",
+                   (unsigned long long)arm->samples, arm->cpu.last_pc, arm->cpu.r[9],
+                   arm->cpu.r[10], arm->cpu.r[12], arm->cpu.cpsr, ram[0xa311]);
+        tick(arm);
+    }
+    set_word(0x60, 0x52);
+    set_word(0x400, 0x18a0);
+    printf("  COIN.BIN request at ARM sample %llu\n", (unsigned long long)arm->samples);
+    while (arm->samples < limit && vf3_aica_arm_word(arm, 0xb4) == 0) {
+        if ((arm->samples & 0x7ffu) == 0u)
+            printf("  sample %llu pc %04x ring cursor %04x r9 %08x r10 %08x cycles %llu insns %llu\n",
+                   (unsigned long long)arm->samples, arm->cpu.last_pc, vf3_aica_arm_word(arm, 0x44),
+                   arm->cpu.r[9], arm->cpu.r[10], (unsigned long long)arm->cpu.cycles,
+                   (unsigned long long)arm->cpu.instructions);
+        tick(arm);
+    }
+    if (!expect(vf3_aica_arm_word(arm, 0xb4) == 1u, "the firmware acknowledges the first command"))
+        return 1;
+    printf("  mailbox ready at ARM sample %llu\n", (unsigned long long)arm->samples);
+    expect(arm->samples - init_sample == 3490u, "INIT-to-ready interval matches the cold Flycast trace");
+
+    size_t size;
+    uint8_t *bank = load_file("extract/gamedata/COIN.BIN", &size);
+    if (!bank || size > RAM_LEN - 0x10000u) {
+        free(bank);
+        fprintf(stderr, "aica_arm_replay: cannot read COIN.BIN\n");
+        return 2;
+    }
+    memcpy(ram + 0x10000u, bank, size);
+    free(bank);
+    set_word(0xb0, 1u);
+    while (arm->samples < limit && vf3_aica_arm_word(arm, 0xb4) != 0) tick(arm);
+    printf("  registration at ARM sample %llu: bank %08x, slot state %08x\n",
+           (unsigned long long)arm->samples, vf3_aica_arm_word(arm, 0xc300),
+           vf3_aica_arm_word(arm, 0xc310));
+    expect(vf3_aica_arm_word(arm, 0xc300) == 0x10000u &&
+           vf3_aica_arm_word(arm, 0xc310) == 0xc000u,
+           "the firmware publishes both reference pointers");
+    return failures != 0;
+}
+
+static int write_arm_trace(const char *path)
+{
+    FILE *file = fopen(path, "wb");
+    if (!file) return 1;
+    const size_t count = (size_t)vf3_aica_arm_trace_count() * 5u;
+    const size_t written = fwrite(vf3_aica_arm_trace_get(), sizeof(uint64_t), count, file);
+    return fclose(file) != 0 || written != count;
+}
+
 int main(int argc, char **argv)
 {
     const char *path = argc > 1 ? argv[1] : "extract/gamedata/SNDDRV.BIN";
@@ -75,6 +144,8 @@ int main(int argc, char **argv)
     uint8_t *image;
     vf3_aica_arm arm;
     unsigned i;
+    const int mailbox = argc > 2 && strcmp(argv[2], "--mailbox") == 0;
+    const char *trace = mailbox && argc > 3 ? argv[3] : NULL;
 
     image = load_file(path, &size);
     if (!image) {
@@ -90,6 +161,7 @@ int main(int argc, char **argv)
     vf3_aica_init(&model, ram);
     vf3_aica_mixer_init(&mixer, &model);
     vf3_aica_arm_init(&arm, &model, &mixer);
+    if (trace) vf3_aica_arm_trace_begin(2000000u);
 
     /* ---- the release: the firmware publishes INIT ---------------------- */
     if (!expect(vf3_aica_arm_release(&arm, 40000000u) == 1,
@@ -108,6 +180,33 @@ int main(int argc, char **argv)
            vf3_aica_arm_word(&arm, 0x88));
     expect(arm.cpu.r[13] >= 0x8000u && arm.cpu.r[13] < RAM_LEN,
            "the firmware's stack is inside the sound RAM");
+    if (mailbox) {
+        const int result = probe_first_mailbox(&arm);
+        if (trace && write_arm_trace(trace)) {
+            fprintf(stderr, "aica_arm_replay: cannot write %s\n", trace);
+            return 2;
+        }
+        vf3_aica_arm_trace_end();
+        return result;
+    }
+
+    /* The ARM decodes RAM from 0 through 8 MiB and mirrors its 2 MiB array. */
+    {
+        vf3_arm7_bus *bus = &arm.cpu.bus;
+        const uint32_t offset = RAM_LEN - 4u;
+        const uint32_t previous = vf3_aica_arm_word(&arm, offset);
+        bus->write(bus->context, 3u * RAM_LEN + offset, 0x78563412u, 4);
+        expect(vf3_aica_arm_word(&arm, offset) == 0x78563412u &&
+               bus->read(bus->context, RAM_LEN + offset, 4) == 0x78563412u,
+               "ARM RAM writes and reads mirror through the full 8 MiB aperture");
+        expect(bus->read(bus->context, 2u * RAM_LEN + offset + 1u, 2) == 0x3412u &&
+               bus->read(bus->context, 2u * RAM_LEN + offset + 1u, 4) == 0x12785634u,
+               "ARM RAM aligns halfword reads and rotates unaligned word reads");
+        bus->write(bus->context, 3u * RAM_LEN + offset + 3u, 0xabcd, 2);
+        expect(vf3_aica_arm_word(&arm, offset) == 0xabcd3412u,
+               "ARM RAM aligns halfword writes within the mirror");
+        set_word(offset, previous);
+    }
 
     /* ---- the timers, the latch and the FIQ ----------------------------- */
     {

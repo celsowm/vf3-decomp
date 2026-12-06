@@ -86,6 +86,8 @@ unsigned vf3_pvr2_rasterise(vf3_pvr2 *p, const vf3_ta_list *list);
 const uint16_t *vf3_pvr2_framebuffer(const vf3_pvr2 *p);
 /* One pixel as the host wants it: 0xAARRGGBB. */
 uint32_t vf3_pvr2_pixel(const vf3_pvr2 *p, unsigned x, unsigned y);
+/* Convert the RGB565 frame with the same scanout color as vf3_pvr2_pixel. */
+void vf3_pvr2_frame_argb(const vf3_pvr2 *p, uint32_t out[VF3_PVR2_PIXELS]);
 /* Write a word into the VRAM the way the hardware's bus does (the 64-bit
  * bus interleaves the two banks every 32 bits). */
 void vf3_pvr2_vram_write(vf3_pvr2 *p, uint32_t addr, uint32_t value);

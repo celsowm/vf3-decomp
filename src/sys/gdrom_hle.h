@@ -83,6 +83,9 @@ typedef struct {
     const vf3_gdi *disc;
     vf3_gd_write_fn write;
     void *write_ctx;
+    uint64_t clock_cycles;
+    uint32_t dma_cycles_left;
+    int cycle_clock;
 } vf3_gdrom;
 
 void vf3_gd_init(vf3_gdrom *gd, const vf3_gdi *disc, vf3_gd_write_fn write, void *ctx);
@@ -95,3 +98,5 @@ int32_t vf3_gd_get_cmd_stat(vf3_gdrom *gd, uint32_t request_id, uint32_t ext[4])
 void vf3_gd_exec_server(vf3_gdrom *gd);
 /* one scheduler tick of the armed transfer: up to 5 sectors; returns sectors moved */
 uint32_t vf3_gd_sched_step(vf3_gdrom *gd);
+/* Advance an attached drive on the host's SH-4 cycle clock. */
+void vf3_gd_advance_cycles(vf3_gdrom *gd, uint32_t cycles);

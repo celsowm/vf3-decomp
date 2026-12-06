@@ -1,5 +1,11 @@
 # ARM7 audio: conclusion of the silent-AICA investigation
 
+The [cold opening capture](boot_sdl_intro.md) supersedes the output-path
+diagnosis below. The retail firmware consumes the FIFO and keys ordinary
+AICA channels. Correcting the ARM7 `BIC` flag handling restores that path.
+The notes below describe the earlier registration fix and its historical
+observations.
+
 **Date:** 2026-11-02
 **Status:** root cause **fixed and verified** at the registration/stream/sequencer
 level; audio is still silent for a *separate, downstream* reason (the port's

@@ -35,17 +35,23 @@
  *                          interrupt handlers' entry states: the RAM is the
  *                          game's, 16 MiB per dump is pure waste)
  *   VF3_HITS=<file>        write the hits table (pc,hits) as csv
+ *   VF3_PCM_DUMP=<file>    write 44.1 kHz signed 16-bit stereo (left/right)
  */
 #include "vf3dump.h"
 
 #include "hw/sh4/sh4_if.h"
 #include "hw/sh4/sh4_mem.h"
+#include "hw/sh4/sh4_sched.h"
+#include "hw/aica/aica_if.h"
 #include "hw/pvr/pvr_mem.h"
 #include "hw/pvr/pvr_regs.h"
+#include "serialize.h"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -83,6 +89,7 @@ const char *hitsPath = nullptr;
 std::vector<u32> hitsTable;
 u64 instrCount = 0;
 u64 nextHitsDump = 0;
+std::atomic<u64> pcmFrames{0};
 
 /* The Tile Accelerator's input and the PVR2's own state. */
 const char *taPath = nullptr;
@@ -190,11 +197,54 @@ void vf3DumpTaBlock(const void *block32) {
     }
     fwrite(block32, 32, 1, taFile);
     ++taBlocks;
+    static const bool traceSprites = getenv("VF3_TA_SPRITE_TRACE") != nullptr;
+    if (traceSprites) {
+        u32 header;
+        memcpy(&header, block32, sizeof header);
+        if ((header >> 29) == 5)
+            fprintf(stderr, "[vf3sprite] TA %u PC %08x PR %08x header %08x\n",
+                    taFrameCount ? taFrameCount - 1 : 0, Sh4cntx.pc, Sh4cntx.pr, header);
+    }
+}
+
+static const char *ramWriteRange() {
+    static const char *range = getenv("VF3_DUMP_WRITE_RANGE");
+    return range;
+}
+
+void vf3DumpRamWrite(u32 address, u64 value, unsigned bytes) {
+    const char *range = ramWriteRange();
+    if (range == nullptr)
+        return;
+    static const auto bounds = [] {
+        unsigned start = 0, length = 0;
+        if (sscanf(ramWriteRange(), "%x,%x", &start, &length) != 2)
+            length = 0;
+        start &= 0x1fffffffu;
+        return std::make_pair(start, start + length);
+    }();
+    address &= 0x1fffffffu;
+    if (bounds.first < bounds.second && address < bounds.second && address + bytes > bounds.first)
+        fprintf(stderr, "[vf3write] TA %u PC %08x PR %08x %08x/%u = %016llx\n",
+                taFrameCount ? taFrameCount - 1 : 0, Sh4cntx.pc, Sh4cntx.pr,
+                address, bytes, static_cast<unsigned long long>(value));
+}
+
+void vf3DumpRamSq(u32 dest, const void *block32) {
+    if (ramWriteRange() == nullptr)
+        return;
+    const u32 address = 0x0c000000u | (dest & 0x00ffffe0u);
+    const auto *data = static_cast<const u8 *>(block32);
+    for (unsigned offset = 0; offset < 32; offset += 4) {
+        u32 word;
+        memcpy(&word, data + offset, sizeof word);
+        vf3DumpRamWrite(address + offset, word, sizeof word);
+    }
 }
 
 /* The frame boundary.  The marker is a block of its own: the first word is a
- * magic that no TA block carries, the second the frame's number, the rest
- * zero.  A capture can be split into frames by looking for it. */
+ * magic that no TA block carries, the second the frame's number and the
+ * next two the SH-4 cycle count at TA_LIST_INIT. */
 void vf3DumpTaFrame() {
     if (taPath == nullptr)
         return;
@@ -209,8 +259,21 @@ void vf3DumpTaFrame() {
     u32 marker[8];
     marker[0] = 0xDEADBE01u;
     marker[1] = taFrameCount;
-    marker[2] = marker[3] = marker[4] = 0;
-    marker[5] = marker[6] = marker[7] = 0;
+    const u64 cycles = sh4_sched_now64();
+    marker[2] = (u32)cycles;
+    marker[3] = (u32)(cycles >> 32);
+    const u64 samples = pcmFrames.load(std::memory_order_relaxed);
+    static const bool traceTitle = getenv("VF3_TITLE_TRACE") != nullptr;
+    if (traceTitle) {
+        const u32 scene = 0x0c29b864u;
+        const u32 state = ReadMem32(scene + 8);
+        fprintf(stderr, "[vf3title] TA %u cycle %llu state %u next %u sub %u countdown %d\n",
+                taFrameCount, (unsigned long long)cycles, state & 255u,
+                (state >> 16) & 255u, state >> 24, (s32)ReadMem32(scene + 12));
+    }
+    marker[4] = (u32)samples;
+    marker[5] = (u32)(samples >> 32);
+    marker[6] = marker[7] = 0;
     fwrite(marker, 32, 1, taFile);
     ++taFrames;
     ++taFrameCount;
@@ -236,6 +299,84 @@ void vf3DumpTaFrame() {
         }
         pvrDumpFrameCount = keep;
     }
+}
+
+bool vf3DumpPcmEnabled() {
+    static const char *path = getenv("VF3_PCM_DUMP");
+    return path && *path;
+}
+
+void vf3DumpPcm(s16 left, s16 right) {
+    static FILE *file = []() -> FILE * {
+        const char *path = getenv("VF3_PCM_DUMP");
+        if (!path || !*path) return nullptr;
+        FILE *output = fopen(path, "wb");
+        if (!output) fprintf(stderr, "[vf3dump] cannot write %s\n", path);
+        return output;
+    }();
+    if (!file) return;
+    const s16 frame[2] = {left, right};
+    if (fwrite(frame, sizeof frame, 1, file) == 1)
+        pcmFrames.fetch_add(1, std::memory_order_relaxed);
+}
+
+void vf3DumpKeyOn(u32 channel, u32 address, u32 format, u32 loopEnd) {
+    if (!vf3DumpPcmEnabled()) return;
+    const u64 samples = pcmFrames.load(std::memory_order_relaxed);
+    fprintf(stderr, "[vf3aica] key-on sample %llu channel %u address %06x format %u loop-end %u\n",
+            (unsigned long long)samples, channel, address, format, loopEnd);
+    static bool dumped = false;
+    if (!dumped) {
+        dumped = true;
+        const char *path = getenv("VF3_KEYON_ARAM");
+        if (path && *path) {
+            FILE *file = fopen(path, "wb");
+            if (!file) {
+                fprintf(stderr, "[vf3aica] cannot open %s\n", path);
+                return;
+            }
+            const size_t written = fwrite(&aica::aica_ram[0], 1, ARAM_SIZE, file);
+            if (fclose(file) != 0 || written != ARAM_SIZE)
+                fprintf(stderr, "[vf3aica] cannot finish %s\n", path);
+        }
+    }
+}
+
+void vf3DumpAicaQueueWrite(u32 offset, u32 value, unsigned bytes) {
+    if (!vf3DumpPcmEnabled()) return;
+    if (offset < 0x40u || (offset >= 0x50u && offset < 0x90u) ||
+        (offset >= 0xB8u && offset < 0x400u) || offset >= 0x500u) return;
+    fprintf(stderr, "[vf3aica] queue sample %llu sh4 %08x offset %04x value %08x bytes %u\n",
+            (unsigned long long)pcmFrames.load(std::memory_order_relaxed), Sh4cntx.pc, offset, value, bytes);
+    static const char *commandState = getenv("VF3_AICA_COMMAND_STATE");
+    static const char *command = getenv("VF3_AICA_COMMAND_WORD");
+    static bool dumped = false;
+    if (dumped || !commandState || !command || offset < 0x400u || bytes != 4 ||
+        value != std::strtoul(command, nullptr, 0))
+        return;
+    dumped = true;
+    Serializer size;
+    aica::serialize(size);
+    std::vector<u8> data(size.size());
+    Serializer state(data.data(), data.size());
+    aica::serialize(state);
+    FILE *file = fopen(commandState, "wb");
+    if (!file)
+        std::abort();
+    const u64 sample = pcmFrames.load(std::memory_order_relaxed);
+    const u32 header[] = { offset, value };
+    const size_t headerWritten = fwrite(header, sizeof header, 1, file);
+    const size_t sampleWritten = fwrite(&sample, sizeof sample, 1, file);
+    const size_t stateWritten = fwrite(data.data(), 1, data.size(), file);
+    if (fclose(file) != 0 || headerWritten != 1 || sampleWritten != 1 || stateWritten != data.size())
+        std::abort();
+}
+
+void vf3DumpGdRead(u32 fad, u32 count, u32 destination) {
+    static const bool enabled = getenv("VF3_GDREAD_TRACE") != nullptr;
+    if (!enabled) return;
+    fprintf(stderr, "[vf3gd] DMA cycle %llu fad %06x count %u dest %08x\n",
+            (unsigned long long)sh4_sched_now64(), fad, count, destination);
 }
 
 /* The PVR2's register file and its VRAM, next to the state dump. */
@@ -409,6 +550,10 @@ void vf3DumpCheck(u32 pc) {
         }
     }
     if (statePath == nullptr)
+        return;
+    static const char *startTaIndex = getenv("VF3_DUMP_TA_INDEX");
+    static const unsigned startTa = startTaIndex ? strtoul(startTaIndex, nullptr, 10) : 0;
+    if (startTaIndex != nullptr && taFrameCount <= startTa)
         return;
     for (int i = 0; i < targetCount; ++i) {
         Target &t = targets[i];

@@ -124,7 +124,7 @@ static void fm_write(void *ctx, uint32_t a, uint32_t v)
 }
 
 /* the same read as full_cycle, but driven through the r4..r7 register convention of the BIOS vector */
-static void syscall_cycle(const vf3_gdi *gdi)
+static void syscall_cycle(const vf3_gdi *gdi, int cycle_clock)
 {
     const uint32_t fad = 0x81ADB, count = 7, base = 0x0C000000u;
     uint8_t *ram = calloc(1, 0x4000);
@@ -133,6 +133,7 @@ static void syscall_cycle(const vf3_gdi *gdi)
     sink s = { calloc(count, VF3_GD_SECTOR), 0x0C002000u, count * VF3_GD_SECTOR };
     vf3_gdrom gd;
     vf3_gd_init(&gd, gdi, sink_write, &s);
+    gd.cycle_clock = cycle_clock;
     const uint32_t params = base + 0x100, out = base + 0x120;
     fm_write(&fm, params, fad);
     fm_write(&fm, params + 4, count);
@@ -142,9 +143,26 @@ static void syscall_cycle(const vf3_gdi *gdi)
     r[7] = VF3_GD_EXEC_SERVER;
     CHECK(vf3_bios_gd_syscall(&gd, &gm, r, &r0), "EXEC_SERVER through the vector");
     r[4] = 2; r[5] = out; r[7] = VF3_GD_GET_CMD_STAT;
-    int polls = 0;
-    do { vf3_bios_gd_syscall_clocked(&gd, &gm, r, &r0); ++polls; } while ((int32_t)r0 == VF3_GDC_BUSY && polls < 100);
-    CHECK(polls == 2, "poll clock: %d polls for 7 sectors", polls);
+    if (cycle_clock) {
+        vf3_gd_advance_cycles(&gd, 999999u);
+        for (unsigned i = 0; i < 4; ++i)
+            vf3_bios_gd_syscall_clocked(&gd, &gm, r, &r0);
+        CHECK(r0 == VF3_GDC_BUSY && fm_read(&fm, out + 8) == 0,
+              "polls do not transfer data before the one-million-cycle deadline");
+        vf3_gd_advance_cycles(&gd, 1u);
+        vf3_bios_gd_syscall_clocked(&gd, &gm, r, &r0);
+        CHECK(r0 == VF3_GDC_BUSY && fm_read(&fm, out + 8) == 5u * VF3_GD_SECTOR,
+              "first batch delivers five sectors at the deadline");
+        vf3_gd_advance_cycles(&gd, 8191u);
+        vf3_bios_gd_syscall_clocked(&gd, &gm, r, &r0);
+        CHECK(r0 == VF3_GDC_BUSY, "the final two sectors take 8192 cycles");
+        vf3_gd_advance_cycles(&gd, 1u);
+        vf3_bios_gd_syscall_clocked(&gd, &gm, r, &r0);
+    } else {
+        int polls = 0;
+        do { vf3_bios_gd_syscall_clocked(&gd, &gm, r, &r0); ++polls; } while ((int32_t)r0 == VF3_GDC_BUSY && polls < 100);
+        CHECK(polls == 2, "poll clock: %d polls for 7 sectors", polls);
+    }
     CHECK((int32_t)r0 == VF3_GDC_COMPLETE, "last poll status %d", (int)r0);
     CHECK(fm_read(&fm, out + 8) == count * VF3_GD_SECTOR, "size word %x", fm_read(&fm, out + 8));
     r[6] = 1;
@@ -165,7 +183,8 @@ int main(int argc, char **argv)
     vf3_gdi gdi;
     if (vf3_gdi_open(&gdi, gdi_path) != 0) { printf("cannot open %s - skipped\n", gdi_path); return 0; }
     full_cycle(&gdi);
-    syscall_cycle(&gdi);
+    syscall_cycle(&gdi, 0);
+    syscall_cycle(&gdi, 1);
     resume_from_dump(&gdi, argc > 2 ? argv[2] : "extract/analysis/gd_state/vf3_24.txt");
     resume_from_dump(&gdi, "extract/analysis/gd_state/vf3_25.txt");
     printf(failures ? "gdrom_hle: %d FAILURES\n" : "gdrom_hle: all checks passed\n", failures);

@@ -71,6 +71,7 @@ const uint64_t *vf3_aica_arm_trace_get(void)
 #define AICA_REG_TIMER_A   0x2890u
 #define AICA_REG_TIMER_B   0x2894u
 #define AICA_REG_TIMER_C   0x2898u
+#define AICA_ARM_REG_BASE  0x00800000u
 
 /* The interrupt bits the reference names (its InterruptInfo layout). */
 #define AICA_IRQ_MIDI_IN    (1u << 3)
@@ -201,12 +202,12 @@ static void timers_step(vf3_aica_arm *a)
 
 static uint32_t ram_read(const uint8_t *ram, uint32_t address, unsigned size)
 {
-    const uint32_t base = address & (VF3_AICA_RAM_SIZE - 1u);
+    const uint32_t base = address & (VF3_AICA_RAM_SIZE - size);
     uint32_t v = 0;
     unsigned i;
     if (size == 4u) {
-        const unsigned shift = (base & 3u) * 8u;
-        memcpy(&v, ram + (base & ~3u), 4);
+        const unsigned shift = (address & 3u) * 8u;
+        memcpy(&v, ram + base, 4);
         return shift ? (v >> shift) | (v << (32u - shift)) : v;
     }
     for (i = 0; i < size; ++i) v |= (uint32_t)ram[(base + i) & (VF3_AICA_RAM_SIZE - 1u)] << (8u * i);
@@ -215,10 +216,9 @@ static uint32_t ram_read(const uint8_t *ram, uint32_t address, unsigned size)
 
 static void ram_write(uint8_t *ram, uint32_t address, uint32_t value, unsigned size)
 {
-    uint32_t base = address & (VF3_AICA_RAM_SIZE - 1u);
+    const uint32_t base = address & (VF3_AICA_RAM_SIZE - size);
     unsigned i;
     if (size == 4u) {
-        base &= ~3u;
         memcpy(ram + base, &value, 4);
         return;
     }
@@ -240,12 +240,13 @@ static uint32_t arm_bus_read(void *context, uint32_t address, unsigned size)
 {
     vf3_aica_arm *a = (vf3_aica_arm *)context;
     address &= 0x00FFFFFFu;
-    if (address < VF3_AICA_RAM_SIZE) {
+    /* The ARM maps four mirrors of the 2 MiB sound RAM below the MMIO window. */
+    if (address < AICA_ARM_REG_BASE) {
         uint32_t v = ram_read(a->model->ram, address, size);
-        if (getenv("VF3_AICALOG") && getenv("VF3_ARMRING") && v != 0 &&
-            address >= 0x400u && address < 0x500u)
-            fprintf(stderr, "aica arm rd %04x = %08x / %u pc %04x\n",
-                    address, v, size, a->cpu.last_pc);
+        if (((v && address >= 0x400u && address < 0x500u) || a->cpu.last_pc == 0x1108u) &&
+            getenv("VF3_ARMRING"))
+            fprintf(stderr, "aica arm rd %04x = %08x / %u pc %04x sample %llu\n",
+                    address, v, size, a->cpu.last_pc, (unsigned long long)a->samples);
         return v;
     }
     return arm_register_read(a, address, size);
@@ -280,7 +281,12 @@ static void arm_bus_write(void *context, uint32_t address, uint32_t value, unsig
 {
     vf3_aica_arm *a = (vf3_aica_arm *)context;
     address &= 0x00FFFFFFu;
-    if (address < VF3_AICA_RAM_SIZE) {
+    if (address < AICA_ARM_REG_BASE) {
+        if ((address == 0x44u || address == 0xb4u || address == 0xa20au ||
+             (address >= 0xc300u && address < 0xc400u && !(address & 0x1fu))) &&
+            getenv("VF3_ARMRING"))
+            fprintf(stderr, "aica arm wr %04x = %08x / %u pc %04x sample %llu\n",
+                    address, value, size, a->cpu.last_pc, (unsigned long long)a->samples);
         /* The music context table (0xc300) is what the A9/AB/BGM track walker
          * matches against; the 16 sequencer streams are at 0xcc50.  If the
          * firmware never populates the context table, no music command can

@@ -26,6 +26,8 @@ void vf3_bios_gd_advance_cycles(vf3_gdrom *gd, uint64_t cycles)
 
 int vf3_bios_gd_syscall_clocked(vf3_gdrom *gd, const vf3_guest_mem *mem, const uint32_t r[8], uint32_t *r0_out)
 {
+    if (gd->cycle_clock)
+        return vf3_bios_gd_syscall(gd, mem, r, r0_out);
     if (r[6] == 0 && r[7] == VF3_GD_GET_CMD_STAT && gd->st.status == VF3_GDC_BUSY && cycles_per_step) {
         for (cycle_acc += cycles_per_poll; cycle_acc >= cycles_per_step; cycle_acc -= cycles_per_step) vf3_gd_sched_step(gd);
     } else if (r[6] == 0 && r[7] == VF3_GD_GET_CMD_STAT && gd->st.status == VF3_GDC_BUSY && ++polls_seen >= polls_per_step) {
@@ -71,6 +73,7 @@ int vf3_bios_gd_syscall(vf3_gdrom *gd, const vf3_guest_mem *mem, const uint32_t 
         gd->st.multi_read_offset = 0;
         gd->st.multi_read_count = 0;
         gd->st.multi_read_total = 0;
+        gd->dma_cycles_left = 0;
         return 1;                      /* the reference leaves r0 alone */
     case VF3_GD_GET_DRV_STAT:   /* r4 -> { drive status (1: paused), disc type (0x80: GD-ROM) } */
         if (r[4]) { mem->write32(mem->ctx, r[4], 1u); mem->write32(mem->ctx, r[4] + 4u, 0x80u); }

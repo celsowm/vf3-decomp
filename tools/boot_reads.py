@@ -41,6 +41,7 @@ REF_DMA_RE = re.compile(
 # the port's own request
 PORT_RE = re.compile(
     r"req cmd 17 params ([0-9a-fA-F]{8}) ([0-9a-fA-F]{8}) ([0-9a-fA-F]{8})")
+REIOS_RE = re.compile(r"\[vf3gd\] DMA cycle (\d+) fad ([0-9a-f]+) count (\d+) dest ([0-9a-f]+)")
 
 
 def volume(path):
@@ -104,13 +105,28 @@ def port_requests(path):
     return out
 
 
-def show(label, reads, files, limit):
+def reios_requests(path):
+    reads, cycles = [], []
+    with open(path, "r", errors="replace") as f:
+        for line in f:
+            match = REIOS_RE.search(line)
+            if match:
+                cycle, fad, count, dest = match.groups()
+                sectors = int(count)
+                reads.append((int(fad, 16), sectors, int(dest, 16), sectors * I.USER))
+                cycles.append(int(cycle))
+    return reads, cycles
+
+
+def show(label, reads, files, limit, cycles=None):
     print(f"=== {label}: {len(reads)} requests ===")
-    print(f"{'#':>4} {'dest':>10} {'len':>9} {'fad':>8}  file")
+    clock_header = f"{'SH-4 cycle':>12} " if cycles is not None else ""
+    print(f"{'#':>4} {clock_header}{'dest':>10} {'len':>9} {'fad':>8}  file")
     for i, (fad, cnt, dest, ln) in enumerate(reads[:limit]):
         full, size, off = owner(files, fad)
         name = f"{full} + {off}" if full else "(not a file)"
-        print(f"{i:>4} {dest:>10x} {ln:>9d} {fad:>8x}  {name}")
+        clock = f"{cycles[i]:>12} " if cycles is not None else ""
+        print(f"{i:>4} {clock}{dest:>10x} {ln:>9d} {fad:>8x}  {name}")
     if len(reads) > limit:
         print(f"... {len(reads) - limit} more")
 
@@ -121,35 +137,60 @@ def main():
     ap.add_argument("port", nargs="?")
     ap.add_argument("--iso", default="rom/track03.bin")
     ap.add_argument("--limit", type=int, default=30)
+    ap.add_argument("--reference-format", choices=("flycast", "reios", "sdl"), default="flycast",
+                    help="compare against Flycast hardware GD-ROM, REIOS, or a previous VF3_GDTRACE run")
+    ap.add_argument("--port-format", choices=("sdl", "clocked"), default="sdl",
+                    help="use clocked for the SDL host's VF3_GDTRACE=dma log")
+    ap.add_argument("--skip-reference", type=int, default=0,
+                    help="skip the BIOS reads that precede the game's entry")
     a = ap.parse_args()
 
     files = volume(a.iso)
     print(f"volume: {len(files)} files")
 
-    rr = ref_requests(a.reference)
-    show("reference", rr, files, a.limit)
+    if a.skip_reference < 0:
+        ap.error("--skip-reference cannot be negative")
+    cycles = None
+    if a.reference_format == "reios":
+        rr, cycles = reios_requests(a.reference)
+        cycles = cycles[a.skip_reference:]
+    else:
+        load_reference = ref_requests if a.reference_format == "flycast" else port_requests
+        rr = load_reference(a.reference)
+    rr = rr[a.skip_reference:]
+    show("reference", rr, files, a.limit, cycles)
     if not a.port:
         return 0
 
-    pr = port_requests(a.port)
-    show("port", pr, files, a.limit)
+    port_cycles = None
+    if a.port_format == "clocked":
+        pr, port_cycles = reios_requests(a.port)
+    else:
+        pr = port_requests(a.port)
+    show("port", pr, files, a.limit, port_cycles)
 
     print()
-    print(f"reference asks for {len(rr)} sectors, the port for {len(pr)}")
+    print(f"reference issues {len(rr)} reads, the port issues {len(pr)}")
     n = 0
-    while n < min(len(rr), len(pr)) and rr[n][0] == pr[n][0]:
+    while n < min(len(rr), len(pr)) and rr[n] == pr[n]:
         n += 1
     print(f"common prefix: {n} requests")
     if n < len(rr) and n < len(pr):
         full, size, off = owner(files, rr[n][0])
-        print(f"  first difference: reference asks fad {rr[n][0]:#x} "
-              f"({full}), the port asks fad {pr[n][0]:#x}")
+        print(f"  first difference: reference {rr[n][0]:#x} ({full}), "
+              f"{rr[n][1]} sectors/{rr[n][3]} bytes to {rr[n][2]:#x}; "
+              f"port {pr[n][0]:#x}, {pr[n][1]} sectors/{pr[n][3]} bytes to {pr[n][2]:#x}")
     elif n < len(rr):
         full, size, off = owner(files, rr[n][0])
         print(f"  the port stops after {n} requests; the reference's next is "
               f"fad {rr[n][0]:#x} ({full})")
     else:
         print("  the port asks for every sector the reference does")
+    if cycles is not None and port_cycles is not None and n > 1:
+        print(f"  elapsed from first to last matching DMA: reference {cycles[n - 1] - cycles[0]} cycles, "
+              f"port {port_cycles[n - 1] - port_cycles[0]} cycles")
+        print(f"  interval before last matching DMA: reference {cycles[n - 1] - cycles[n - 2]} cycles, "
+              f"port {port_cycles[n - 1] - port_cycles[n - 2]} cycles")
     return 0
 
 

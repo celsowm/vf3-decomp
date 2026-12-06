@@ -70,39 +70,45 @@ def main() -> int:
     ap.add_argument('--height', type=int, default=480)
     ap.add_argument('--tolerance', type=int, default=0,
                     help='per-channel error that still counts as equal')
+    ap.add_argument('--overlap', action='store_true',
+                    help='compare the shared top-left region when frame dimensions differ')
     ap.add_argument('--out', type=Path, help='write a difference image (PPM)')
     ap.add_argument('--max-report', type=int, default=10)
     a = ap.parse_args()
 
     w1, h1, da = read_any(a.a, a.width, a.height)
     w2, h2, db = read_any(a.b, a.width, a.height)
-    if (w1, h1) != (w2, h2):
+    if (w1, h1) != (w2, h2) and not a.overlap:
         raise SystemExit(f'size mismatch: {w1}x{h1} vs {w2}x{h2}')
+    w, h = min(w1, w2), min(h1, h2)
 
     tol = a.tolerance
     differ = 0
     worst = 0
     first = None
-    diff = bytearray(w1 * h1 * 3)
-    for i in range(w1 * h1):
-        o = 3 * i
-        dr = da[o] - db[o]
-        dg = da[o + 1] - db[o + 1]
-        dbl = da[o + 2] - db[o + 2]
+    diff = bytearray(w * h * 3)
+    for i in range(w * h):
+        y, x = divmod(i, w)
+        o1, o2 = 3 * (y * w1 + x), 3 * (y * w2 + x)
+        dr = da[o1] - db[o2]
+        dg = da[o1 + 1] - db[o2 + 1]
+        dbl = da[o1 + 2] - db[o2 + 2]
         m = max(abs(dr), abs(dg), abs(dbl))
         if m > worst:
             worst = m
         if m > tol:
             differ += 1
             if first is None:
-                first = (i % w1, i // w1, (da[o], da[o + 1], da[o + 2]),
-                         (db[o], db[o + 1], db[o + 2]), m)
+                first = (x, y, tuple(da[o1:o1 + 3]), tuple(db[o2:o2 + 3]), m)
+            o = 3 * i
             diff[o] = 255 if dr else 0
             diff[o + 1] = 255 if dg else 0
             diff[o + 2] = 255 if dbl else 0
 
-    total = w1 * h1
-    print(f'{a.a} vs {a.b}: {w1}x{h1}')
+    total = w * h
+    print(f'{a.a} vs {a.b}: {w}x{h}')
+    if (w1, h1) != (w2, h2):
+        print(f'  shared top-left region of {w1}x{h1} and {w2}x{h2}')
     print(f'  differing pixels: {differ} / {total} ({100.0 * differ / total:.4f}%)'
           f'  tolerance {tol}')
     print(f'  largest channel error: {worst}')
@@ -110,10 +116,10 @@ def main() -> int:
         x, y, ours, theirs, m = first
         print(f'  first difference at ({x},{y}): ours {ours} reference {theirs} (delta {m})')
     if a.out is not None:
-        header = f'P6\n{w1} {h1}\n255\n'.encode()
+        header = f'P6\n{w} {h}\n255\n'.encode()
         a.out.write_bytes(header + bytes(diff))
         print(f'  difference image: {a.out}')
-    return 0 if differ == 0 else 1
+    return 0 if differ == 0 and (w1, h1) == (w2, h2) else 1
 
 
 if __name__ == '__main__':

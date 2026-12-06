@@ -1,0 +1,544 @@
+# VF3tb opening on the SDL boot path
+
+The `vf3sdl` host runs the retail SH-4 opening from a local MK-51001
+disc or asset bundle. This investigation starts at the game's entry
+`0x8c004000` with neutral input. The comparison covers the game's own
+opening through the title and attract sequence.
+
+The cold SDL boot reaches the title and plays the opening music. At logo
+countdown 126, all 352 bytes in the SDL and Flycast TA streams match.
+The scanout pixels, absolute start timing, and full audio output still
+differ. Earlier checkpoints below describe the progression of fixes.
+
+## Cold boot and presentation
+
+The SDL event pump and presentation now run inside the guest's slice
+and field callbacks. A boot can enter the scheduler and stay inside a
+single call to `vf3_native_tick_run` while many VBlanks pass. Presenting
+only after that call returned discarded the intermediate pictures.
+The window stays open by default. A bounded four-field window run with
+SDL's dummy video and audio drivers produced four field callbacks and
+2,940 stereo sample frames at 44.1 kHz.
+
+The readable GDFS layer had drifted from the retail instructions.
+
+| Entry | Retail behavior restored |
+|---|---|
+| `0x0c034a20` | Increment the counter via the literal at `0x0c034a5c`, load the object separately via `0x0c034a48`, and preserve PR across `bra 0x0c035238`. |
+| `0x0c0357bc` | `bf 0x0c0357dc` continues when the halfword at record `+0x48` is nonzero. A zero halfword returns `-10`. |
+| `0x0c0355a0` | `bt 0x0c0355c4` returns when the halfword at `+0x48` is zero. The nonzero path clears the halfword and calls `0x0c035a4e` first if the state is 2. |
+
+`tools/sh4_linear.py` disassembles these ranges from the game's identity
+image. The stalled build issued command 24 repeatedly with no DMA reads
+through field 160. The corrected build issued the first DMA read by field
+23 (FAD `0xb06e`, one sector, destination `0x0c2a6300`), followed by the
+root directory, `/SNDDRV.BIN`, and the opening's early resource set through
+`/ROB_ALP.TEX` at FAD `0x6c1d3`.
+`tools/boot_reads.py --reference-format sdl` matches the first 22 reads
+against `build/gdtrace260.log` on FAD, sector count, byte count and RAM
+destination. This checks the restored disc-read sequence against an earlier
+SDL run. The 480-field neutral boot still has a black framebuffer at that
+checkpoint and emits 352,800 stereo sample frames.
+
+A separate neutral boot using `--assets build/vf3_assets` ended normally at
+field 1,450. It requested `CP_LOGO.BIN` at FAD `0x68ec9` and reached the
+attract render stream by field 991. The bounded run wrote 1,065,750 stereo
+sample frames, all zero. The Flycast AICA capture through TA index 220 holds
+619,084 stereo sample frames and peaks at 25,719. Over the same number of
+samples at the start of each WAV, 167,962 frames differ. The port remains
+silent even after reaching the attract scene.
+
+The cold boot ARM7 trace publishes `INIT` and reports zero keyed channels
+at field 120. The `VF3_REAL_IO=1` control loads the first `COIN.BIN` request
+after the same firmware startup but follows a different disc-read sequence.
+It is a diagnostic control. See `docs/re/arm7_audio_conclusion.md` for the
+earlier firmware, voice FIFO and mixer investigation.
+
+## Reproduction
+
+```powershell
+cmake --build build --target vf3sdl vf3loadercheckdispatch vf3nativemotionstate vf3nativestatechecker
+
+$env:VF3_GDTRACE = '1'
+$env:VF3_TALOG = '1'
+.\build\vf3sdl.exe --assets build/vf3_assets --frames 480 --headless --fps 0 `
+    --dump-frame extract/analysis/intro_sdl480.ppm --wav-out extract/analysis/intro_sdl480.wav `
+    2> extract/analysis/intro_sdl480.log
+
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 480 --pvr-checkpoint 130 --pvr-checkpoint 220 `
+    --reference-rgb --reference-pcm --timeout 35 `
+    --out extract/analysis/intro_flycast480
+```
+
+REIOS skips the real BIOS swirl in the reference executable. TA capture
+index 480 from this cold boot contains 10,362 blocks and 342 primitives. Replaying
+those commands with the captured PVR state identifies the attract shot with
+Akira and the Press Start overlay. `--reference-rgb` records actual OpenGL
+output independently of the port's rasterizer. Raw OpenGL images are
+bottom-up. The raw video advances on swaps and the instrument marks the
+TA stream on `TA_LIST_INIT`. The SDL field count advances on VBlank.
+Matching images with `tools/port_frame_match.py --flip-ref`
+does not establish timing parity. An exact comparison needs matching scene
+state, field indices, scanout pixels, and PCM for the opening.
+
+The reference hook in `tools/refemu/vf3dump.c` now records SH-4 cycles in
+the marker's unused words. Inspect them with `python tools/ta_split.py
+<reference_ta.bin> 0 20 100 300 480 --list`. For example, reference index
+100 is at cycle 1,693,196,736, so index 100 cannot stand in for the 100th
+VBlank. Index 480 is at cycle 5,433,273,216. Decode the actual scanout from
+that checkpoint with `python tools/pvr2_scanout.py <reference_pvr.bin.480>
+<scanout.ppm> --png`. The read registers select a 640x476 scanout showing
+Akira and the Press Start overlay. The port's TA rasterizer uses a 640x480
+target. The reference scanout selected by the read registers has 476 lines.
+
+In the logo, pixel `(320, 80)` is RGB `(248, 252, 248)` in the actual Flycast
+scanout and `(255, 255, 255)` in the original SDL export. The port now uses
+the RGB565 `FB_R_CTRL` concatenation bits to expand 16-bit colors for both
+SDL and PPM. Replaying the reference's index 85 TA stream through this
+conversion yields `(248, 252, 248)` at that point. The SDL neutral boot
+shows the logo at field 880 with a list-init cycle of 2,933,495,949. The
+Flycast logo is visible at index 85 with cycle 1,643,150,656. Neither picture
+alone identifies the first frame of the matching logo phase.
+
+`VF3_TALOG=1` logs each SDL `TA_LIST_INIT` with the latest modeled slice
+clock and SDL field index. The SDL samples have slice resolution.
+
+The cold REIOS scanouts give these visual checkpoints for matching scene
+state. Indices refer to `TA_LIST_INIT`, and cycles come from the SH-4 scheduler.
+
+| Index | SH-4 cycles | Captured scanout |
+|---|---:|---|
+| 40 | 1,493,014,208 | SEGA Presents fading in |
+| 85 | 1,643,150,656 | SEGA Presents fully visible |
+| 130 | 1,793,288,000 | SEGA Presents, identical to index 85 |
+| 175 | 2,327,108,224 | Wide shot of the wall arena with Press Start |
+| 220 | 2,807,546,112 | Akira close-up with Press Start |
+
+`tools/pcm_wave_diff.py` compares windows from the SDL and Flycast WAVs.
+Its separate sample offsets allow matching an established common event
+when the two output clocks have different origins.
+
+## Opening timer and GD-ROM clock
+
+The SDL poll-clock baseline and the cold Flycast REIOS run issue the same
+first 46 DMA requests by FAD, sector count, byte count and RAM destination.
+Between `ROB_ALP.TEX` (`0x6c1d3`) and `CP_LOGO.BIN` (`0x68ec9`), Flycast
+advances from cycle 878,638,656 to 909,357,568 (about nine NTSC fields).
+The SDL poll-clock baseline advances by about 786 fields. Both scene traces
+show the title dispatcher starting with a countdown of 3. SDL then writes
+`0x300` at the retail instruction `0x0c07c3b2`. The VMU status gate
+`0x0c07c334` returns `0x80` because `0x0c0a1f50` reports `4` on the first
+check, when the VMU read chain is still in flight. After the VMU probe,
+later polls of the same gate return zero. Flycast keeps the countdown on
+the 3, 2, 1, 0 path and has `1, 1` in the status halfwords at `0x0c19c6a0`
+at the first check. Its captured `r0` is zero at `0x0c07c3aa`, just after
+the status gate returns.
+
+Flycast REIOS schedules the DMA in batches of at most five sectors. It
+uses 1,000,000 SH-4 cycles while more than five sectors remain and two
+cycles per byte for the final batch. The SDL host now advances this schedule
+from its frame-event clock. Repeated BIOS status polls observe the current
+state. `vf3gdrom` checks deadlines and bytes for both transfer batches. The
+SDL clock is still quantized to the host's instruction slices, whose cycle
+cost uses `VF3_CYCLES_PER_INSN_Q16`.
+
+The run with the cycle clock returns zero at the first VMU gate and
+reaches `CP_LOGO.BIN` at field 89. The write of `0x300` disappears. The
+first 23 DMA requests through `CP_LOGO.BIN` still match the reference.
+`ROB_ALP.TEX` to `CP_LOGO.BIN` takes 29,104,352 modeled cycles versus
+30,718,912 reference cycles, a difference of about half an NTSC field.
+The completed 260-field run matches all 42 DMA requests through
+`/MTAKIWOL.BIN` and reaches scene 3, sub-state 3, countdown 128 at field
+258. Flycast reaches that state at TA index 21.
+
+For the earlier SDL color capture at field 880, `pvr2_frame_diff.py
+--overlap` reports 18,753 differing pixels (6.1558%) on the 640×476 region
+shared with Flycast index 85. This spatial comparison still shows a
+difference after RGB565 concatenation was corrected. Flycast indices 85
+and 130 have identical scanouts.
+
+At the start of the fade, SDL field 260 and Flycast TA index 23 capture
+the result around countdown 126. The SDL baseline is darker. To isolate
+the PVR2 renderer, replay the recorded Flycast index 22 command stream
+and register/VRAM snapshot directly. The ISP background tag `0x01000000`
+names an untextured surface at VRAM parameters `0x000000`. Its three
+packed vertex colors are each `0x00ffffff`; the prior marker selects
+black vertices. The renderer now draws a constant-color opaque ISP
+background plane before the TA primitives. On the shared 640×476 region,
+the replay of index 22 against scanout 23 changes from 304,640 to 5,833
+differing pixels. The remaining maximum channel difference drops from
+252 to 8. This check holds the inputs constant and leaves the scanout
+dimensions and the live SDL presentation to verify separately.
+
+```powershell
+python tools/pvr2_scanout.py `
+    extract/analysis/vf3_intro_keyon_aram_ref/reference_pvr.bin.22 `
+    extract/analysis/vf3_intro_keyon_aram_ref/scanout22.ppm --background
+python tools/pvr2_render_frame.py `
+    extract/analysis/vf3_intro_keyon_aram_ref/reference_ta.bin 22 `
+    extract/analysis/vf3_intro_keyon_aram_ref/reference_pvr.bin.22 `
+    --out extract/analysis/vf3_intro_keyon_aram_ref/bg22
+python tools/pvr2_frame_diff.py extract/analysis/vf3_intro_keyon_aram_ref/bg22.ppm `
+    extract/analysis/vf3_intro_keyon_aram_ref/scanout23.ppm --overlap
+```
+
+```powershell
+$env:VF3_GDTRACE = 'dma'
+$env:VF3_TALOG = '1'
+$env:VF3_WATCHW = '0c29b870'
+.\build\vf3sdl.exe --assets build/vf3_assets --frames 260 --headless --fps 0 `
+    --wav-out extract/analysis/vf3_intro_timed_sdl.wav `
+    2> extract/analysis/vf3_intro_timed_sdl.log
+
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 40 --reference-gd --reference-title `
+    --reference-state-pc 0x0c07c3a2 --reference-state-pc 0x0c07c3aa --timeout 16 `
+    --out extract/analysis/vf3_intro_vmu_timing_ref
+
+python tools/state_ram.py `
+    extract/analysis/vf3_intro_vmu_timing_ref/reference_state.bin.0c07c3ac --registers
+
+python tools/boot_reads.py --reference-format reios --port-format clocked `
+    extract/analysis/vf3_intro_vmu_timing_ref/run.log extract/analysis/vf3_intro_timed_sdl.log
+```
+
+The cold Flycast PCM capture reports the first channel key-on at sample
+451,122, channel 0, AICA address `0x16d95e`, format 2 and loop end 13,774.
+This is also the first nonzero PCM frame. The SDL poll-clock trace reaches
+field 1,080 with 1,152 total channel-register writes (the same count as at
+field 120) and zero active channels. The missing event is upstream of the
+mixer in this run. `tools/aica_queue_compare.py --before-key-on` matches all
+24 nonzero ring writes before the reference key-on by offset, value and
+size. The last is `0x000000a8` at offset `0x45c`, reference sample 444,961.
+This establishes identical SH-4 command payloads for this window. It
+leaves the driver's inputs and the timing of command handling open.
+
+The first-key-on ARAM capture contains seven complete retail DTPK banks.
+The key-on address `0x16d95e` lies within `BGM_VAN.BIN`, which starts at
+`0x86e50`. The reference context records at `0xc300` contain pointers,
+flags and per-bank metadata. The first three reference mailbox pulses at
+`0xb0` last 49, 34 and 29 audio sample periods. In the SDL trace the same
+three set/clear pairs each occur within a single host field. The ARM7
+currently advances when the host mixes audio at the field boundary while
+SH-4 polls can complete the modeled mailbox within a slice.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 220 --pvr-checkpoint 22 --pvr-checkpoint 23 `
+    --reference-pcm --reference-keyon-aram --reference-title --reference-gd --timeout 22 `
+    --out extract/analysis/vf3_intro_keyon_aram_ref
+python tools/aica_queue_compare.py --before-key-on `
+    extract/analysis/vf3_intro_keyon_aram_ref/run.log extract/analysis/vf3_intro_aica_trace/boot.log
+python tools/oracle/audio_bank_map.py --raw-aram `
+    extract/analysis/vf3_intro_keyon_aram_ref/reference_keyon.aram `
+    --out extract/analysis/vf3_intro_keyon_aram_ref/banks.json
+python tools/aica_state.py extract/analysis/vf3_intro_keyon_aram_ref/reference_keyon.aram `
+    --raw --range 0xc300:0xc400
+```
+
+## Live host and sound-bus follow-up
+
+The earlier SDL run with field-boundary audio loads the same seven complete retail
+DTPK banks at the same offsets as the cold Flycast first-key-on snapshot.
+It posts the same 24 command words up to `0xa8` and its 367,500 output
+sample frames are silent. The sound RAM data exists, but the driver
+context tables differ. The reference registers `0x10000`, `0x1a5b8`, and
+`0x4534c` through ARM instructions `0x1118` and `0x112c`, which write both
+the bank pointer and its per-slot pointer. The native fallback places some
+incorrect bases into the table and leaves the corresponding second
+pointers zero.
+
+The clocked path advances the chip every 4535
+modeled SH-4 cycles and synchronizes it at sound-bus accesses. ARM reset,
+the upload length and mailbox acknowledgments use the live firmware. The
+four-field smoke case writes 2943 PCM frames, as derived from the device
+clock. Before the ARM bus fix below, this mode diverged after `COIN.BIN`, before
+`ANAUNCE.BIN`, and parked during a later render at field 209. In that run
+the first mailbox request never reaches the SH-4's `0xb0 = 1` write. The
+reference reads `0x18a0` from slot `0x400` at ARM instructions `0x668`
+and `0x674`, clears the slot, raises `0xb4` at `0x7f8`, and registers the
+bank.
+
+In the 78-field synchronized run, the SH-4 posts the first command at
+ARM sample 3,462. The ARM7 first reads it at sample 31,024, after the
+SH-4 has already timed out and posted a second command. The dump has two
+copies of `COIN.BIN` and leaves the first bank location empty. The isolated
+`vf3aicaarm --mailbox` probe reproduces that slow acknowledgment with no
+SH-4 host, at sample 30,991. When the probe waits and supplies the bank,
+the firmware writes both correct context pointers (`0x10000` and
+`0xc000`). The equivalent reference acknowledgment happens about 3,490
+sample periods after the firmware publishes `INIT`.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 40 --reference-arm --reference-pcm --timeout 15 `
+    --out extract/analysis/vf3_intro_arm_bus_ref
+python tools/oracle/arm_trace.py extract/analysis/vf3_intro_arm_bus_ref/reference_arm.bin `
+    --address 0xb4 --address 0xc300 --address 0xc320 --address 0xc340 --stores-only
+
+$env:VF3_AICA_CLOCK = '1'
+$env:VF3_AICALOG = '1'
+$env:VF3_ARMRING = '1'
+$env:VF3_GDTRACE = 'dma'
+.\build\vf3sdl.exe --assets build/vf3_assets --frames 78 --headless --fps 0 `
+    --dump-aram extract/analysis/vf3_intro_arm_first_sdl.aram `
+    2> extract/analysis/vf3_intro_arm_first_sdl.log
+.\build\vf3aicaarm.exe extract/gamedata/SNDDRV.BIN --mailbox
+```
+
+The live field-260 SDL capture with the background-plane port shows
+16,902 differing pixels on the 640×476 overlap with Flycast scanout 23
+(5.5482%, maximum channel error 32). Its field has 176 TA words, twice the
+88-word span for Flycast marker 22. The native run accumulates nested
+handler TA writes in the outer run's buffer. The SDL host now reads that
+buffer once after the event handlers finish, and copies a standalone
+slice's output before an interrupt can reuse it. The new cold capture
+delivers 88 words and renders one sprite. Eight of its eleven TA blocks
+are byte-for-byte equal to the corresponding Flycast index-23 command
+stream, including the fade alpha in the sprite header. Differences remain
+in three sprite blocks, including texture address and bottom-edge Y. The
+same live SDL capture at field 260 differs in 16,859 pixels (5.5341%),
+and the maximum channel error drops from 32 to 16.
+
+```powershell
+python tools/ta_split.py extract/analysis/vf3_intro_ta_once_sdl.ta 260 `
+    --sdl-field-log extract/analysis/vf3_intro_ta_once_sdl.log `
+    --out-dir extract/analysis/vf3_intro_ta_once_diff
+python tools/ta_split.py extract/analysis/vf3_intro_keyon_aram_ref/reference_ta.bin 23 `
+    --out-dir extract/analysis/vf3_intro_ta_diff
+python tools/ta_block_diff.py extract/analysis/vf3_intro_ta_diff/ta_fr23.bin `
+    extract/analysis/vf3_intro_ta_once_diff/ta_field260.bin --words
+```
+
+## ARM RAM mirrors and the first attract sequence
+
+Flycast's ARM bus masks the address to 24 bits and maps accesses below
+`0x800000` into the 2 MiB sound RAM. At firmware PC `0x0988`, the boot
+scan reads `0x42`, `0x00`, and `0x80` from `0x200000`, `0x200040`, and
+`0x200080`. The port had decoded those mirrored addresses as MMIO. It now
+uses the same RAM aperture, aligned halfword access and rotated word
+loads as the reference bus.
+
+| Event relative to firmware `INIT` | Flycast audio samples | Native audio samples |
+| --- | ---: | ---: |
+| First ring cursor advance, PC `0x0698` | 3471.09 | 3471 |
+| First mailbox readiness, PC `0x07f8` | 3490.05 | 3490 |
+
+Both traces contain 3,154 ARM stores from `INIT` through readiness. The
+previous native interval was 28,465 sample periods. In the corrected SDL
+boot, the firmware fills the context table itself, and all seven DTPK
+banks match the reference first-key-on ARAM capture in content and address.
+The first 45 GD requests also agree in FAD, count and destination. The
+elapsed clocks from the first through the last matching request still
+differ (2,432,200,064 in Flycast and 1,725,058,390 in SDL).
+
+`tools/title_timing_compare.py` uses the first occurrence of each common
+sub-state with a matching entry countdown. Measured between those scene
+transitions, the logo fade itself is within 139,633 SH-4 cycles of Flycast.
+The surrounding resource-loading phases account for larger offsets.
+
+| Title sub-state transition | Flycast cycles | SDL cycles |
+| --- | ---: | ---: |
+| 2 → 3, first logo fade frame | 523,811,008 | 567,151,912 |
+| 3 → 4, fade countdown ends | 427,055,552 | 427,195,185 |
+| 4 → 5, attract scene begins | 170,157,120 | 157,010,320 |
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 40 --reference-arm --reference-arm-read-pc 0x988 `
+    --timeout 15 --out extract/analysis/vf3_intro_arm_mirrors_ref
+python tools/oracle/arm_trace.py extract/analysis/vf3_intro_arm_mirrors_ref/reference_arm.bin `
+    --pc 0x988 --limit 7
+.\build\vf3aicaarm.exe extract/gamedata/SNDDRV.BIN --mailbox `
+    extract/analysis/vf3_intro_arm_probe_mirrors.bin
+python tools/oracle/arm_boot_mailbox.py `
+    extract/analysis/vf3_intro_arm_bus_ref/reference_arm.bin `
+    extract/analysis/vf3_intro_arm_probe_mirrors.bin --pc 0x698 --pc 0x7f8
+```
+
+The 540-field clocked SDL run reached title sub-state 5 and emitted
+397,310 PCM frames. Flycast consumes command `0x000000a8` and later
+starts channel 0 at bank address `0x16d95e` on PCM frame 451,122.
+SDL consumes the same command and clears the voices. Its first nonzero
+PCM is at frame 395,956 after a later command. Each PCM index measures
+onset from that recording's own starting point on the SH-4 clock.
+The reference reply to `0xa8` stores `0x885dc` at `0xcc60` (ARM PC
+`0x69c8`). At `0x6004` it loads the duration `0x008a0000` into `0xcc64`
+and `0x5dec` decrements that word. The first channel is configured by
+`0x3304` and started by byte writes from `0x1ee0` and `0x1f04`. These
+stores provide checkpoints for the native sequencer before it reaches
+the mixer.
+The clocked path is the SDL default for a cold boot, with
+`VF3_AICA_CLOCK=0` available to reproduce the earlier output. Booting from
+a RAM snapshot defaults to the earlier behavior because the snapshot
+format carries SH-4 registers and main RAM.
+
+```powershell
+$env:VF3_AICA_CLOCK = '1'
+$env:VF3_GDTRACE = 'dma'
+$env:VF3_TALOG = '1'
+$env:VF3_AICALOG = '1'
+$env:VF3_ARMRING = '1'
+.\build\vf3sdl.exe --assets build/vf3_assets --frames 540 --headless --fps 0 `
+    --wav-out extract/analysis/vf3_intro_mirrors_sdl.wav `
+    --dump-aram extract/analysis/vf3_intro_mirrors_sdl.aram `
+    2> extract/analysis/vf3_intro_mirrors_sdl.log
+python tools/pcm_wave_diff.py --first-active `
+    extract/analysis/vf3_intro_keyon_aram_ref/reference_aica.wav `
+    extract/analysis/vf3_intro_mirrors_sdl.wav
+python tools/title_timing_compare.py extract/analysis/vf3_intro_keyon_aram_ref/run.log `
+    extract/analysis/vf3_intro_mirrors_sdl.log
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 155 --reference-title --reference-arm `
+    --reference-arm-window 2017700000 2054000000 --timeout 18 `
+    --out extract/analysis/vf3_intro_arm_bgm_window_ref
+```
+
+## First logo sprite inputs
+
+At the common title countdown of 126, Flycast TA index 23 and clocked
+SDL field 268 both contain eleven 32-byte blocks. Eight are identical.
+The overlap against Flycast scanout 23 is 640×476, with 16,859 differing
+pixels and a maximum channel difference of 16. The SDL field uses texture
+control word `0x000aa810`, top Y `0.0`, and bottom Y `494.07`. The Flycast
+field uses `0x000be010`, top Y `8.0`, and bottom Y `486.75`.
+
+The Flycast snapshot at DMA start (`0x0c063158`) contains the retail
+sprite in RAM at `0x0cc5e800`. A store-queue trace attributes its three
+32-byte bursts to `0x0c03fa86`, `0x0c03fad4`, and `0x0c03fad8` inside
+`0x0c03f830`. The observer logs the post-fetch PCs. When the port runs
+`0x0c03f830` from the reference entry registers and RAM, it produces the
+same texture word and Y coordinates as the reference. The three unused
+trailing header words reflect earlier store-queue contents.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 27 --reference-title --reference-state-ta 23 `
+    --reference-state-pc 0x0c03f830 --reference-state-pc 0x0c03fad8 `
+    --timeout 20 --out extract/analysis/vf3_intro_sprite_inputs_ref
+$env:VF3_WATCHW = '0cc5e800,60'
+.\build\vf3.exe extract/analysis/vf3_intro_sprite_inputs_ref/reference_state.bin.0c03f832 `
+    --entry 0x0c03f830 --gbr 0x0c16b880 `
+    --peek 0x0cc5e80c --peek 0x0cc5e828 --peek 0x0cc5e840
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 26 --reference-title --reference-write-range 0x0cc5e800 0x60 `
+    --timeout 20 --out extract/analysis/vf3_intro_sprite_sq_ref
+```
+
+## Composite video input
+
+The SDL RAM dump at field 268 and the Flycast state at the corresponding
+logo both use sprite header table entry `0x0c2e2320`. Their logo object at
+`0x0c22b864` differs at `+0x18` (zero in SDL, 8.0 in Flycast) and at
+`+0x24` (the vertical extent). The writer is the retail helper
+`0x0c07b35c`, which reads the display scale and offset.
+
+In the Flycast boot, the game writes a vertical scale of 1.25 and an
+offset of 8.0 at `0x0c09589e` and `0x0c0958a4`. Its initialization at
+`0x0c09576c` calls `0x0c0a1294` and stores the result at `0x0c29b96c`.
+The cable detect routine `0x0c037882` reads bits 8–9 of BSC PDTRA
+(`0xff800030`). Flycast defaults to cable value 3 for composite. The
+SDL model had returned only the port's stored output bits, selecting the
+VGA branch and leaving vertical scale 1.29 and offset zero. The model
+now supplies the composite input pins and lets the retail initializer
+choose the transform. Running the captured `0x0c0a1294` entry through
+the native bus produces `0x0300` for cable detection and `9` as the
+retail video mode result, matching the Flycast capture.
+
+The second cold capture confirms the assembled sprite's top and bottom
+Y words are now `0x40ffffff` and `0x43f35fff` at countdown 126, the same
+bits as Flycast. Ten of eleven TA blocks match. The remaining block
+contains the texture control word and the unused header words.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 7 --reference-title `
+    --reference-state-pc 0x0c0a1294 --reference-state-pc 0x0c0a12be `
+    --reference-state-pc 0x0c09588e --reference-state-pc 0x0c0958aa `
+    --timeout 16 --out extract/analysis/vf3_intro_cable_ref
+python tools/boot_video_probe.py extract/analysis/vf3_intro_cable_ref
+$env:VF3_TALOG = '1'
+.\build\vf3sdl.exe --assets build/vf3_assets --frames 272 --headless --fps 0 `
+    --ta-out extract/analysis/vf3_intro_composite_sdl.ta `
+    --dump-ram extract/analysis/vf3_intro_composite_sdl.ram `
+    --dump-frame extract/analysis/vf3_intro_composite_sdl.ppm `
+    2> extract/analysis/vf3_intro_composite_sdl.log
+```
+
+## Holly system-bus revision and texture placement
+
+The composite-mode run still wrote logo TCW `0x000aa810`. The reference
+copy at `0x0c038a40` reads `0x000be010` from its texture table. The
+allocation diverges during video initialization. Retail code checks
+`SB_SBREV` (`0xa05f689c`) at `0x0c0390fc`, and the value `0x0b` from the
+Flycast reset model selects the configuration at `0x0c03992a`. The SDL
+device returned zero for this register. The model now returns the
+Dreamcast revision and lets the retail allocator choose its layout.
+
+That configuration also polls `SPG_STATUS` at `0x0c060710`–`0x0c06071c`
+until the beam crosses line zero. The cold SDL path supplies a moving
+beam position from the slice clock and the PVR timing registers. The PVR
+reset values for `SPG_VBLANK_INT`, `SPG_LOAD`, and `SPG_VBLANK` are
+`0x00150104`, `0x01060359`, and `0x01500104`, respectively, from Flycast's
+reset model. The first 28 SDL fields now reach the retail allocations
+`0x000ea000`, `0x000af800`, and `0x004e67c0` at `0x0c16ced8`,
+`0x0c16cecc`, and `0x0c16cef0`, matching the reference.
+
+At countdown 126, SDL field 268 and Flycast TA index 23 now match in
+all eleven 32-byte blocks. Rendering that identical stream using the
+reference VRAM and registers initially gave 16,313 differing pixels in
+the 640×476 overlap and a maximum channel error of 16. The reference
+sets `FB_W_CTRL=0x00000009`, enabling RGB565 with dithering. Applying the
+4×4 framebuffer dither and RGB565 writeback from the Flycast model leaves
+15,072 differing pixels and a maximum channel error of 8. The PVR output
+still needs a pixel-level comparison beyond the matching TA stream.
+
+```powershell
+python tools/ta_split.py extract/analysis/vf3_intro_holly_full_sdl.ta 268 `
+    --sdl-field-log extract/analysis/vf3_intro_holly_full_sdl.log `
+    --out-dir extract/analysis/vf3_intro_holly_diff
+python tools/ta_block_diff.py extract/analysis/vf3_intro_ta_diff/ta_fr23.bin `
+    extract/analysis/vf3_intro_holly_diff/ta_field268.bin --words
+$ref = 'extract/analysis/vf3_intro_keyon_aram_ref'
+.\build\vf3pvr.exe extract/analysis/vf3_intro_holly_diff/ta_field268.bin `
+    "$ref/reference_pvr.bin.23" extract/analysis/vf3_intro_holly_diff/raster23.ppm
+python tools/pvr2_frame_diff.py extract/analysis/vf3_intro_holly_diff/raster23.ppm `
+    "$ref/scanout23.ppm" --overlap
+```
+
+## First music command
+
+The command `0xa8` enters the AICA mailbox at `0x45c`. From the Flycast
+state before this write, the ARM7 firmware reads track word `0x00000034`.
+At `0x6020` it sets Z by shifting the high byte, then at `0x6024` uses
+`BIC` with S clear. The prior interpreter incorrectly changed NZCV on
+that `BIC`, taking the branch at `0x6028` and reaching the stop sentinel
+instead of advancing the track. The exact three-instruction firmware
+sequence is covered by `vf3arm7`.
+
+Starting from that same captured command and device state, the corrected
+firmware keys ten AICA channels in the first 7,500 PCM frames. The first
+audible frame is 6,161 frames after the command in both implementations.
+The first 6,229 PCM frames are identical, including 68 audible frames.
+The fourth, eighth, and tenth channel key-ons arrive one sample earlier
+in the SDL model in this replay. A separate cold SDL boot without a clock
+override reached the title and produced the first audible stereo frame
+at WAV offset 329,664. The reference WAV starts from a different clock
+origin. Match the command and scene transitions to compare timing.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 166 --reference-title --reference-pcm `
+    --reference-aica-command 0xa8 --timeout 22 `
+    --out extract/analysis/vf3_intro_a8_reference
+python tools/aica_command_fixture.py extract/analysis/vf3_intro_a8_reference
+$ref = 'extract/analysis/vf3_intro_a8_reference'
+.\build\vf3aicalive.exe "$ref/command_mixer_fixture.bin" "$ref/command_arm_seed.bin"
+python tools/pcm_wave_diff.py --start-a 444961 --frames 6229 --swap-b `
+    "$ref/reference_aica.wav" build/native_live.wav
+```
+
+Flycast's instrumented WAV and SDL's host WAV both store left then right.
+The older mixer-replay fixture and `vf3aicalive` diagnostic WAV use right
+then left, so the comparison above swaps the diagnostic channels.
