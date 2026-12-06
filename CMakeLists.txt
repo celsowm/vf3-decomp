@@ -341,6 +341,7 @@ add_library(vf3core STATIC
     src/fight/result_record_entry.c
     src/fight/scene_replay_flow.c
     src/fight/scene_event_dispatch.c
+    src/fight/scene_object_dispatch.c
     src/fight/scene_replay_status.c
     src/fight/timed_boundary_effect.c
     src/fight/list_interpolation.c
