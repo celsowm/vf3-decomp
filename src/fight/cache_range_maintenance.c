@@ -134,6 +134,20 @@ static void scan_secondary_tags(vf3_matrix_state *s, const vf3_ram_map *ram)
     pop(s, ram, 11);
 }
 
+static void restore_frame_sr(vf3_matrix_state *s, const vf3_ram_map *ram,
+                             uint32_t frame_sp)
+{
+    R(0) = READ(frame_sp + 2u, 2);
+    R(0) &= 0xffffu;
+    R(0) &= 15u;
+    R(0) <<= 4;
+    R(3) = R(17);
+    R(2) = 0xffffff0fu;
+    R(3) &= R(2);
+    R(0) |= R(3);
+    R(17) = R(0);
+}
+
 int vf3_cache_range_maintenance_c(vf3_matrix_state *s,
                                   const vf3_ram_map *ram)
 {
@@ -199,16 +213,121 @@ int vf3_cache_range_maintenance_c(vf3_matrix_state *s,
         scan_mapped_tags(s, ram);
     }
 
-    R(0) = READ(initial_sp + 2u, 2);
-    R(0) &= 0xffffu;
-    R(0) &= 15u;
-    R(0) <<= 4;
-    R(3) = R(17);
-    R(2) = 0xffffff0fu; /* MOV.W sign-extends the 0xff0f literal. */
-    R(3) &= R(2);
-    R(0) |= R(3);
-    R(17) = R(0);
+    restore_frame_sr(s, ram, initial_sp);
     R(15) = initial_sp + 36u;
+    s->pc = return_pc;
+    return ram->oob == 0;
+}
+
+int vf3_cache_range_writeback_c(vf3_matrix_state *s,
+                                const vf3_ram_map *ram)
+{
+    const uint32_t return_pc = R(16);
+    const uint32_t entry_sp = R(15);
+
+    R(15) -= 36u;
+    const uint32_t frame_sp = R(15);
+    WRITE(R(15) + 32u, R(4), 4);
+    WRITE(R(15) + 28u, R(5), 4);
+    R(3) = READ(R(15) + 28u, 4);
+    set_t(s, R(3) == 0);
+    if (R(17) & 1u) {
+        R(3) = 0x0c050e84u;
+        R(15) = entry_sp;
+        s->pc = return_pc;
+        return ram->oob == 0;
+    }
+
+    R(3) = 0x30000u;
+    R(2) = READ(R(15) + 28u, 4);
+    set_t(s, R(2) >= R(3));
+    if (!(R(17) & 1u)) {
+        R(0) = READ(R(15) + 32u, 4);
+        R(0) &= 31u;
+        R(5) = READ(R(15) + 28u, 4);
+        R(5) += R(0);
+        R(2) = 0x1fffffe0u;
+        R(4) = READ(R(15) + 32u, 4);
+        R(4) &= R(2);
+
+        R(5) += 31u;
+        R(5) >>= 5;
+        do {
+            /* Retail OC.BI invalidates one 32-byte line.  The host memory
+             * model is coherent, so the instruction has no data side effect. */
+            --R(5);
+            set_t(s, R(5) == 0);
+            R(4) += 32u; /* BF/S delay slot, including the final iteration. */
+        } while (!(R(17) & 1u));
+
+        R(3) = 0x0c050e84u;
+        R(15) = entry_sp;
+        s->pc = return_pc;
+        return ram->oob == 0;
+    }
+
+    /* The large-range worker is the same cache-tag walk used by 0x0c050ee6,
+     * with OC.BI operations and its own SR frame. */
+    R(0) = R(17);
+    R(0) >>= 4;
+    R(0) &= 15u;
+    WRITE(R(15) + 2u, R(0), 2);
+    R(0) = R(17);
+    R(2) = 0xffffff0fu; /* MOV.W sign-extends the retail 0xff0f literal. */
+    R(0) &= R(2);
+    R(0) |= 0xf0u;
+    R(17) = R(0);
+
+    R(1) = READ(frame_sp + 32u, 4);
+    R(3) = 0x1fffffe0u;
+    R(1) &= R(3);
+    WRITE(frame_sp + 24u, R(1), 4);
+    R(2) = READ(frame_sp + 28u, 4);
+    R(0) = READ(frame_sp + 32u, 4);
+    R(0) += R(2);
+    R(0) -= 1u;
+    R(3) = 0x1fffffe0u;
+    R(0) &= R(3);
+    WRITE(frame_sp + 20u, R(0), 4);
+
+    R(3) = 0xff00001cu;
+    R(0) = READ(R(3), 4);
+    R(0) >>= 5;
+    R(0) &= 1u;
+    WRITE(frame_sp + 8u, R(0), 4);
+    R(0) = READ(R(3), 4);
+    R(2) = 0xfffffff9u;
+    R(0) = (uint32_t)((int32_t)R(0) >> 7);
+    R(0) &= 1u;
+    WRITE(frame_sp + 4u, R(0), 4);
+
+    R(6) = READ(frame_sp + 8u, 4);
+    R(5) = READ(frame_sp + 20u, 4);
+    R(4) = READ(frame_sp + 24u, 4);
+    push(s, ram, 10);
+    push(s, ram, 9);
+    push(s, ram, 8);
+    scan_primary_tags(s, ram, 0u, 0x2000u, 0x0fe0u);
+    pop(s, ram, 8);
+    pop(s, ram, 9);
+    pop(s, ram, 10);
+
+    R(3) = READ(frame_sp + 4u, 4);
+    set_t(s, R(3) == 0);
+    if (R(17) & 1u) {
+        R(6) = READ(frame_sp + 8u, 4);
+        R(5) = READ(frame_sp + 20u, 4);
+        R(4) = READ(frame_sp + 24u, 4);
+        scan_secondary_tags(s, ram);
+    } else {
+        R(6) = READ(frame_sp + 8u, 4);
+        R(5) = READ(frame_sp + 20u, 4);
+        R(4) = READ(frame_sp + 24u, 4);
+        scan_mapped_tags(s, ram);
+    }
+
+    restore_frame_sr(s, ram, frame_sp);
+    R(15) = entry_sp;
     s->pc = return_pc;
     return ram->oob == 0;
 }

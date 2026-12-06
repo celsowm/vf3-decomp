@@ -77,7 +77,7 @@ python tools.mutate.py --port src/fight/scene_object_transfer.c `
     --test-arg unused --test-arg event-object-357bc-native
 ```
 
-O alvo virtual `0x0c0431da` está em C (`src/fight/scene_object_buffer_prepare.c`). Ele monta o descritor temporário de 16 bytes, seleciona o método 16/17 pelo estado de entrada, chama o resolvedor `0x0c04308c` e direciona o buffer às rotinas de invalidação `0x0c050e8a`/`0x0c050c60` conforme o alinhamento e a região. O resolvedor também está em C (`src/fight/scene_dispatch_vector.c`): zera `R6/R7`, lê o vetor retail em `0x8c0000bc` e despacha o endereço lido, sem fixar o destino. Na captura `intro_scene_object_431da_pair`, os 32 checkpoints passam no diferencial C versus `next_adapter` com igualdade dos 37 registradores, PC, OOB e toda a RAM; a mutação do endereço do vetor é detectada. A invalidação alternativa `0x0c050c60` continua gerada.
+O alvo virtual `0x0c0431da` está em C (`src/fight/scene_object_buffer_prepare.c`). Ele monta o descritor temporário de 16 bytes, seleciona o método 16/17 pelo estado de entrada, chama o resolvedor `0x0c04308c` e direciona o buffer às rotinas de invalidação `0x0c050e8a`/`0x0c050c60` conforme o alinhamento e a região. O resolvedor também está em C (`src/fight/scene_dispatch_vector.c`): zera `R6/R7`, lê o vetor retail em `0x8c0000bc` e despacha o endereço lido, sem fixar o destino. Na captura `intro_scene_object_431da_pair`, os 32 checkpoints passam no diferencial C versus `next_adapter` com igualdade dos 37 registradores, PC, OOB e toda a RAM; a mutação do endereço do vetor é detectada. Ambas as rotinas de invalidação usadas por esse método agora têm ports C.
 
 ```powershell
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
@@ -107,7 +107,7 @@ python tools.mutate.py --port src/fight/scene_dispatch_vector.c `
     --test-arg unused --test-arg event-object-431da-native
 ```
 
-O wrapper de invalidação `0x0c050e8a`, o worker de faixa `0x0c050ee6` e o epílogo comum `0x0c0510b0` agora têm ports C em `src/fight/cache_line_invalidate.c` e `src/fight/cache_range_maintenance.c`. O wrapper salva os argumentos na frame de 36 bytes, verifica tamanho, calcula a faixa de cache de 32 bytes e usa o tail-call para `0x0c050ee6` nos blocos de pelo menos 64 KiB. O worker segue os scans de tags e o restauro do SR do executável. A máquina host mantém memória coerente; por isso `OC.BP` não precisa alterar estado de cache no host, enquanto as leituras das tags passam pelo mapa de dispositivos. Os 32 checkpoints do worker e do wrapper passam contra os adapters, e as mutações da máscara de SR e do cálculo do fim de faixa são detectadas (2/2). O replay integral do callback com GD-ROM também mantém os 37 registradores finais e o payload DMA iguais ao Flycast: 201 chamadas GD, 1.028 leituras de dispositivo, 605 chamadas C legíveis e zero OOB. Os caminhos de cache não exercitados por essa captura e outros workers permanecem em aberto.
+O wrapper de invalidação `0x0c050e8a`, os workers de faixa `0x0c050ee6`/`0x0c050c60` e o epílogo comum `0x0c0510b0` agora têm ports C em `src/fight/cache_line_invalidate.c` e `src/fight/cache_range_maintenance.c`. O wrapper salva os argumentos na frame de 36 bytes, verifica tamanho, calcula a faixa de cache de 32 bytes e usa os tail-calls definidos pelo executável. Os workers seguem os scans de tags, os limites e o restauro do SR. A máquina host mantém memória coerente; por isso `OC.BP`/`OC.BI` não precisam alterar estado de cache no host, enquanto as leituras das tags passam pelo mapa de dispositivos. Os 32 checkpoints do worker `0x0c050ee6`, os 37 do `0x0c050c60` e os 32 do wrapper passam contra os adapters. As mutações da máscara de SR, do cálculo do fim, do limite de `0x30000` e do stride de 32 bytes são detectadas. O replay integral do callback com GD-ROM também mantém os 37 registradores finais e o payload DMA iguais ao Flycast: 201 chamadas GD, 1.028 leituras de dispositivo, 605 chamadas C legíveis e zero OOB. Outros workers de cache fora desse caminho permanecem em aberto.
 
 ```powershell
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
@@ -150,6 +150,26 @@ python tools.mutate.py --port src/fight/cache_range_maintenance.c `
     --target vf3introdispatch --timeout 300 `
     --test-arg extract/analysis/intro_scene_cache_method_pair/reference_state.bin.0c050ee8.000000 `
     --test-arg unused --test-arg event-cache-050ee6-native
+```
+
+O `0x0c050c60` também ocorre no percurso observado; a série abaixo captura os ramos de invalidação por linha e por faixa grande:
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc-series 0x0c0a7f5a:1:0:0 `
+    --reference-state-pc-series 0x0c050c60:1:0:0 `
+    --reference-title --timeout 120 --out extract/analysis/intro_scene_cache_writeback_pair
+cmake --build build --target vf3introdispatch
+.\build\vf3introdispatch.exe `
+    extract/analysis/intro_scene_cache_writeback_pair/reference_state.bin.0c050c62.000000 `
+    unused event-cache-050c60-native
+python tools.mutate.py --port src/fight/cache_range_maintenance.c `
+    --exe build/vf3introdispatch.exe `
+    --mutations tests/cache_range_writeback_mutations.json `
+    --target vf3introdispatch --timeout 300 `
+    --test-arg extract/analysis/intro_scene_cache_writeback_pair/reference_state.bin.0c050c62.000000 `
+    --test-arg unused --test-arg event-cache-050c60-native
 ```
 
 ```powershell
