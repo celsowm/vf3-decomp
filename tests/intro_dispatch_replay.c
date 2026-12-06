@@ -65,6 +65,8 @@ static int compare_ram_delta(const uint8_t *ref_entry, const uint8_t *ref_exit,
     unsigned ranges = 0;
     size_t start = 0;
     int in_range = 0;
+    const int print_all = getenv("VF3_RAM_DIFF_ALL") != NULL;
+    const int print_values = getenv("VF3_RAM_DIFF_VALUES") != NULL;
     for (size_t i = 0; i <= VF3_NATIVE_RAM_LEN; ++i) {
         int differs = 0;
         if (i < VF3_NATIVE_RAM_LEN) {
@@ -76,11 +78,16 @@ static int compare_ram_delta(const uint8_t *ref_entry, const uint8_t *ref_exit,
                       ref_exit[i] != port_exit[i] ||
                       ref_changed != port_changed;
             mismatched += differs != 0;
+            if (differs && print_values) {
+                fprintf(stderr, "RAM byte %08x: entry %02x ref %02x port %02x; changed %u/%u\n",
+                        VF3_NATIVE_RAM_BASE + (unsigned)i, ref_entry[i], ref_exit[i],
+                        port_exit[i], ref_changed, port_changed);
+            }
         }
         if (differs) {
             if (!in_range) { start = i; in_range = 1; }
         } else if (in_range) {
-            if (ranges < 32) {
+            if (ranges < 32 || print_all) {
                 fprintf(stderr, "RAM delta differs %08x..%08x (%zu bytes)\n",
                         VF3_NATIVE_RAM_BASE + (unsigned)start,
                         VF3_NATIVE_RAM_BASE + (unsigned)i - 1,
@@ -395,11 +402,25 @@ int main(int argc, char **argv)
             free(ram); free(reference); free(reference_entry);
             return 2;
         }
+        vf3_gdi gd_disc;
+        vf3_gdrom gd_drive;
+        const int attach_gd = getenv("VF3_INTRO_GD_DISC") != NULL;
+        if (attach_gd) {
+            const char *disc_path = getenv("VF3_INTRO_GD_DISC");
+            if (vf3_gdi_open(&gd_disc, disc_path) != 0) {
+                fprintf(stderr, "cannot open intro GD disc: %s\n", disc_path);
+                free(ram); free(reference); free(reference_entry);
+                return 2;
+            }
+            vf3_gd_init(&gd_drive, &gd_disc, NULL, NULL);
+            vf3_native_attach_gdrom(&gd_drive);
+        }
         vf3_native_set_stop(0x0c0c6206u);
         vf3_native_tick_result result;
         const int tick_ok = vf3_native_tick_run(ram, input_regs, 0x0c0a7f5au,
                                                 0x0c16b880u, &result);
         vf3_native_set_stop(0);
+        if (attach_gd) vf3_native_attach_gdrom(NULL);
         int failed = !tick_ok || !result.ok || result.pc != 0x0c0c6206u ||
                      result.oob != 0;
         for (unsigned i = 0; i < 37; ++i) {
@@ -409,11 +430,22 @@ int main(int argc, char **argv)
                 failed = 1;
             }
         }
-        failed |= compare_ram_delta(reference_entry, reference, reference_entry, ram);
-        fprintf(stderr, "native callback: %u device reads, %u readable calls, %u oob\n",
+        if (attach_gd) {
+            /* This request is visible in the captured callback: FAD 0x84f62,
+             * 496 sectors to 0x0caae800. Other RAM changes span the whole
+             * frame and include concurrently scheduled game tasks. */
+            failed |= compare_ram_range(ram, reference, 0x0caae800u,
+                                        496u * VF3_GD_SECTOR);
+        } else {
+            failed |= compare_ram_delta(reference_entry, reference,
+                                        reference_entry, ram);
+        }
+        fprintf(stderr, "native callback%s: %u GD calls, %u device reads, %u readable calls, %u oob\n",
+                attach_gd ? " (GD attached)" : "", result.bios_calls,
                 result.device_reads, result.readable_calls, result.oob);
         free(ram); free(reference); free(reference_entry);
-        printf("intro event-target native/device replay: %s\n",
+        printf("intro event-target native/device replay%s: %s\n",
+               attach_gd ? " (registers and GD payload)" : "",
                failed ? "FAIL" : "PASS");
         return failed;
     }
