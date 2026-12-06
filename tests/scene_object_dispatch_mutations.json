@@ -12,8 +12,8 @@
     "name": "load_the_method_pointer_from_object_plus_56",
     "subs": [
       [
-        "R(0) = READ(R(14) + 56, 4);",
-        "R(0) = READ(R(14) + 52, 4);"
+        "R(0) = READ(R(14) + method_offset, 4);",
+        "R(0) = READ(R(14) + method_offset + 4, 4);"
       ]
     ]
   }
