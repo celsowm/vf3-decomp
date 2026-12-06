@@ -13,8 +13,37 @@ static uint32_t pop(vf3_matrix_state *s,const vf3_ram_map *ram){uint32_t v=READ(
 static int call(vf3_matrix_state *s,const vf3_ram_map *ram,uint32_t target,uint32_t returned){R(16)=returned;return vf3_matrix_family(target,s,ram);}
 static void restore_history(vf3_matrix_state *s,const vf3_ram_map *ram){for(unsigned i=8;i<15;i++)R(i)=pop(s,ram);}
 
-/* Secondary scene dispatch: byte 11 selects an immutable table callback.
- * The temporary stack word is restored before the original tail transfer. */
+/* Retail scene dispatcher at 0x0c0968d0. The indirect jump keeps PR and
+ * restores the temporary stack slot before entering the selected scene. */
+int vf3_scene_primary_dispatch_c(vf3_matrix_state *s, const vf3_ram_map *ram)
+{
+    R(4) = READ(0x0c096934, 4);
+    R(15) -= 4;
+    R(3) = READ(R(4) + 12, 4) - 1u;
+    WRITE(R(4) + 12, R(3), 4);
+    R(0) = byte(ram, R(4) + 10);
+    R(5) = R(0) & 255u;
+    R(0) = R(5);
+    WRITE(R(4) + 8, R(0), 1);
+    R(2) = READ(0x0c096938, 4);
+    R(3) = 0u - R(5);
+    R(5) <<= 2;
+    if (R(3) & 0x80000000u) {
+        unsigned count = ((~R(3)) & 31u) + 1u;
+        R(2) = count == 32 ? 0 : R(2) >> count;
+    } else {
+        R(2) <<= R(3) & 31u;
+    }
+    WRITE(R(4), R(2), 4);
+    R(0) = READ(0x0c09693c, 4);
+    R(3) = READ(R(0) + R(5), 4);
+    R(2) = R(3);
+    WRITE(R(15), R(3), 4);
+    R(15) += 4;
+    return vf3_matrix_family(R(2), s, ram);
+}
+
+/* Secondary scene dispatch selects a substate callback and tail-transfers. */
 int vf3_scene_secondary_dispatch_c(vf3_matrix_state *s,const vf3_ram_map *ram)
 {
     R(4)=READ(0x0c096e04,4);R(15)-=4;R(0)=byte(ram,R(4)+11);R(5)=R(0)&255u;R(0)=R(5);WRITE(R(4)+9,R(0),1);
@@ -23,6 +52,91 @@ int vf3_scene_secondary_dispatch_c(vf3_matrix_state *s,const vf3_ram_map *ram)
     else R(2)<<=R(3)&31u;
     WRITE(R(4)+4,R(2),4);R(0)=READ(0x0c096e0c,4);R(3)=READ(R(0)+R(5),4);R(2)=R(3);WRITE(R(15),R(3),4);R(15)+=4;
     return vf3_matrix_family(R(2),s,ram);
+}
+
+/* Substate 3 waits for the logo timer and the retail readiness predicate. */
+int vf3_intro_logo_wait_c(vf3_matrix_state *s, const vf3_ram_map *ram)
+{
+    push(s, ram, R(14));
+    R(14) = READ(0x0c097020, 4);
+    push(s, ram, R(16));
+    R(3) = READ(R(14) + 12, 4);
+    condition(s, R(3) == 0);
+    if (R(17) & 1u) {
+        R(3) = READ(0x0c097024, 4);
+        if (!call(s, ram, R(3), 0x0c096f82)) return 0;
+        condition(s, R(0) == 0);
+        if (R(17) & 1u) {
+            R(3) = 1;
+            WRITE(R(14) + 12, R(3), 4);
+        } else {
+            R(0) = byte(ram, R(14) + 11) + 1u;
+            WRITE(R(14) + 11, R(0), 1);
+        }
+    }
+    R(16) = pop(s, ram);
+    R(14) = pop(s, ram);
+    return vf3_matrix_family(0x0c096d5e, s, ram);
+}
+
+/* Retail substate 4 at 0x0c096f98 starts the attraction demo. It configures
+ * the actor descriptor, selects the demo costume variant, advances the
+ * substate, and queues the next scene service before returning to the scene
+ * dispatcher. */
+int vf3_intro_demo_start_c(vf3_matrix_state *s, const vf3_ram_map *ram)
+{
+    push(s, ram, R(14));
+    push(s, ram, R(16));
+    R(3) = READ(0x0c097028, 4);
+    R(14) = READ(0x0c097020, 4);
+    R(15) -= 4;
+    WRITE(R(15), R(3), 4);
+
+    R(3) = READ(0x0c097030, 4);
+    R(4) = READ(0x0c09702c, 4);
+    if (!call(s, ram, R(3), 0x0c096fac)) return 0;
+
+    R(2) = READ(0x0c097038, 4);
+    R(5) = READ(0x0c097034, 4);
+    R(4) = READ(R(2), 4); /* BSR delay slot */
+    if (!call(s, ram, 0x0c09690a, 0x0c096fb4)) return 0;
+
+    R(0) = 5;
+    WRITE(R(14) + 11, R(0), 1);
+    R(0) = 16;
+    R(3) = 0x780;
+    R(2) = 9;
+    R(6) = 48;
+    WRITE(R(14) + 12, R(3), 4);
+    WRITE(R(14) + R(0), R(2), 1);
+
+    R(0) = 0;
+    R(3) = READ(R(15), 4);
+    WRITE(R(3) + 1, R(0), 1);
+    R(0) = 0x138;
+    R(5) = READ(R(14) + R(0), 4);
+    R(0) = R(5) & R(6);
+    condition(s, R(0) == 48);
+    R(4) = 28; /* bf/s delay slot */
+    if (R(17) & 1u) R(4) = 24;
+
+    R(3) = READ(0x0c09703c, 4);
+    if (!call(s, ram, R(3), 0x0c096fe0)) return 0;
+    R(15) += 4;
+    R(16) = pop(s, ram);
+    R(14) = pop(s, ram); /* bra delay slot */
+    return vf3_matrix_family(0x0c096d5e, s, ram);
+}
+
+/* Retail helper at 0x0c09690a marks the selected actor record active. */
+int vf3_intro_actor_activate_c(vf3_matrix_state *s, const vf3_ram_map *ram)
+{
+    R(0) = READ(R(4), 4);
+    R(0) |= 1u;
+    WRITE(R(4), R(0), 4);
+    WRITE(R(4) + 12u, R(5), 4); /* rts delay slot at 0x0c096912 */
+    s->pc = R(16);
+    return ram->oob == 0;
 }
 
 /* Retire the round's UI/actor tasks, start the next delay, and retain the
