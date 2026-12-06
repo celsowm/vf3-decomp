@@ -27,9 +27,12 @@ The blob is `extract/analysis/aica_arm_seed.bin` (236 bytes):
 - aica_reg_L=1, e68k_reg_L=1, aica_interr=0, e68k_out=0.
 
 `vf3_native_aica_live_seed()` (src/fight/native_tick.c, header prototype in
-native_tick.h) maps those into the native `vf3_arm7` (r[0..12], sp/lr/pc,
-cpsr/spsr, the six banked r13/r14/spsr sets, the FIQ r8..r12 and the USR
-r8..r12), the three timers and the IRQ/reg flags.
+native_tick.h) maps those into the native `vf3_arm7` (r[0..12], sp/lr,
+`R15_ARM_NEXT` as the fetch PC, CPSR control bits combined with
+`RN_PSR_FLAGS` NZCV, the six banked r13/r14/spsr sets, the FIQ r8..r12 and
+the USR r8..r12), the three timers and the IRQ/reg flags. The opening
+serializer has `RN_PC=0x998` but `R15_ARM_NEXT=0x988`; CPSR NZCV is
+`0x60000000` while `RN_PSR_FLAGS` is `0x20000000`.
 
 `tests/aica_live_replay.c` (target `vf3aicalive`) seeds the machine state from
 the mixer fixture (register file + sound RAM + channels, **replay disarmed**)
@@ -40,16 +43,22 @@ diagnostic, not a gate (the render path's exactness is the gate).
 
 ## Evidence
 
+The corrected register mapping was replayed on 2026-12-06. It matches the
+reference through frame 3,737 (the previous mapping first diverged at 3,552);
+the full window now has 10,699 differing frames and a peak of 21,482. The
+trace analysis below was produced before this mapping correction and its
+instruction-level timing claims need to be regenerated before they guide a
+further cadence change.
+
 ```
-aica_live_replay: 14446 frames, 10894 differ from the reference,
-                  28888 nonzero samples, peak 24387, keyed 9
+aica_live_replay: 14446 frames, 10699 differ from the reference,
+                  28888 nonzero samples, peak 21482, keyed 9
 ```
 
 - the live run **keys 9 channels** (the fresh boot keyed 0) - the game's audio
   state is genuinely reached and mixed, not silence;
-- the first **3,552 frames (80 ms) match the reference byte for byte**, then
-  drift into a plausible same-amplitude signal (peak 24387 vs reference peak
-  22481).
+- the first **3,737 frames (84.7 ms) match the reference byte for byte**, then
+  diverge; the older 3,552-frame boundary came from the previous seed mapping.
 
 Cross-correlation of the two left channels over the whole window peaks at
 0.699 with no single strong lag, so after the 80 ms the content genuinely
@@ -175,6 +184,6 @@ the native execution markers that make each attempt measurable per run.
 - **Renderer:** 100% correct - bit-exact against the reference (`vf3aicanative`,
   `native_ref.wav` == `ref_audio.wav`).
 - **Runtime:** now *plays* live audio (`vf3aicalive` - channels keyed, non-
-  silent, first 80 ms bit-exact), where before the native runtime was silent.
+  silent, first 84.7 ms bit-exact), where before the native runtime was silent.
 - **Open:** full-window live byte-match (cadence) and the fresh-boot path that
   loads the song region itself.

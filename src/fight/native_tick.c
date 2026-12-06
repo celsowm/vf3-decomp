@@ -252,8 +252,13 @@ void vf3_native_aica_live_seed(const uint8_t *seed, uint32_t words)
     for (i = 0; i < 13; ++i) cpu->r[i] = arm[i];        /* r0..r12 */
     cpu->r[13] = arm[13];                                /* sp */
     cpu->r[14] = arm[14];                                /* lr */
-    cpu->r[15] = arm[15];                                /* pc */
-    cpu->cpsr = arm[16];
+    /* Flycast keeps the ARM pipeline PC and its NZCV flags in separate
+     * Arm7Reg slots: RN_PC is the architectural R15 value, while
+     * R15_ARM_NEXT is the address of the next instruction to fetch; the
+     * current condition flags live in RN_PSR_FLAGS. The interpreter stores
+     * its fetch address and flags together in r[15]/cpsr. */
+    cpu->r[15] = arm[46];                                /* R15_ARM_NEXT */
+    cpu->cpsr = (arm[16] & 0x0FFFFFFFu) | (arm[45] & 0xF0000000u);
     cpu->spsr = arm[17];
 
     /* banked r13/r14/spsr: idx 0 USR, 1 FIQ, 2 IRQ, 3 SVC, 4 ABT, 5 UND */

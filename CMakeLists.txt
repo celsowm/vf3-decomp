@@ -7694,6 +7694,8 @@ add_executable(vf3ta tests/ta_decode.c src/render/ta.c)
 target_link_libraries(vf3ta PRIVATE vf3core)
 add_executable(vf3introdispatch tests/intro_dispatch_replay.c)
 target_link_libraries(vf3introdispatch PRIVATE vf3core)
+add_executable(vf3introaicadispatch tests/intro_aica_dispatch_probe.c)
+target_link_libraries(vf3introaicadispatch PRIVATE vf3core)
 
 # The PVR2 model: rasterise a captured TA command stream against the
 # reference's own PVR2 state.
