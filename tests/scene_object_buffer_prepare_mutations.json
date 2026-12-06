@@ -1,0 +1,20 @@
+[
+  {
+    "name": "scale_the_buffer_extent_by_eleven_bits",
+    "subs": [
+      [
+        "R(12) = R(5) << 11;",
+        "R(12) = R(5) << 10;"
+      ]
+    ]
+  },
+  {
+    "name": "resolve_the_retail_cache_method_17",
+    "subs": [
+      [
+        "R(11) = 17;",
+        "R(11) = 16;"
+      ]
+    ]
+  }
+]

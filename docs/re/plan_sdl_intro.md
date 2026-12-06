@@ -56,7 +56,7 @@ O método de cena `0x0c03513a`, selecionado pelo slot `object+56`, também está
 
 O callback também executa `0x0c0355ca` após essa enumeração. `src/fight/scene_object_flag_value.c` reproduz o accessor: objeto nulo ou flag de meia-palavra em `+72` zerada retorna 0; caso contrário copia o valor em `+12` para o ponteiro de saída e retorna 1. A captura `intro_scene_object_355ca_pair` fornece 38 snapshots completos. `event-object-355ca-native` força a raiz pelo router C e compara com o dono gerado `motion_adapter`, usando o tick nativo em ambos; todos os 38 passam em registradores, PC e RAM. As mutações de campo copiado e de retorno estão em `tests/scene_object_flag_value_mutations.json`.
 
-O método seguinte, `0x0c0357bc`, também foi reescrito (`src/fight/scene_object_transfer.c`). Ele valida o objeto e o alinhamento do buffer, calcula a janela disponível, chama o método virtual em `object[0]+20` com o offset inicial no delay slot do `jsr` e atualiza os campos de estado e comprimento. Na captura Flycast `intro_scene_object_357bc_pair`, os 32 checkpoints de entrada passam pelo router C e pelo dono `motion_adapter` com igualdade dos 37 registradores, PC, OOB e 16 MiB de RAM. As duas mutações cobrem o argumento do `jsr` e o campo do comprimento. A chamada virtual interna (`0x0c0431da`) ainda executa código gerado e alcança serviços de cache/GD; este resultado fecha somente o método `0x0c0357bc` nos estados capturados.
+O método seguinte, `0x0c0357bc`, também foi reescrito (`src/fight/scene_object_transfer.c`). Ele valida o objeto e o alinhamento do buffer, calcula a janela disponível, chama o método virtual em `object[0]+20` com o offset inicial no delay slot do `jsr` e atualiza os campos de estado e comprimento. Na captura Flycast `intro_scene_object_357bc_pair`, os 32 checkpoints de entrada passam pelo router C e pelo dono `motion_adapter` com igualdade dos 37 registradores, PC, OOB e 16 MiB de RAM. As duas mutações cobrem o argumento do `jsr` e a flag de ativação. A chamada virtual interna `0x0c0431da` também está agora reescrita em C; as rotinas filhas de cache e o resolvedor continuam gerados.
 
 ```powershell
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
@@ -75,6 +75,27 @@ python tools.mutate.py --port src/fight/scene_object_transfer.c `
     --target vf3introdispatch --timeout 300 `
     --test-arg extract/analysis/intro_scene_object_357bc_pair/reference_state.bin.0c0357be.000000 `
     --test-arg unused --test-arg event-object-357bc-native
+```
+
+O alvo virtual `0x0c0431da` está em C (`src/fight/scene_object_buffer_prepare.c`). Ele monta o descritor temporário de 16 bytes, seleciona o método 16/17 pelo estado de entrada, chama o resolvedor `0x0c04308c` e direciona o buffer às rotinas de invalidação `0x0c050e8a`/`0x0c050c60` conforme o alinhamento e a região. Na captura `intro_scene_object_431da_pair`, os 32 checkpoints passam no diferencial C versus `next_adapter` com igualdade dos 37 registradores, PC, OOB e toda a RAM. As mutações cobrem o comprimento escalado e o ID do método. As rotinas de cache e o resolvedor ainda são adapters gerados; este port cobre a seleção e o descritor nesta rotina, não o serviço de cache completo.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc-series 0x0c0a7f5a:1:0:0 `
+    --reference-state-pc-series 0x0c0431da:1:0:0 `
+    --reference-state-pc-series 0x0c035834:1:0:0 `
+    --reference-title --timeout 120 --out extract/analysis/intro_scene_object_431da_pair
+cmake --build build --target vf3introdispatch
+.\build\vf3introdispatch.exe `
+    extract/analysis/intro_scene_object_431da_pair/reference_state.bin.0c0431dc.000000 `
+    unused event-object-431da-native
+python tools.mutate.py --port src/fight/scene_object_buffer_prepare.c `
+    --exe build/vf3introdispatch.exe `
+    --mutations tests/scene_object_buffer_prepare_mutations.json `
+    --target vf3introdispatch --timeout 300 `
+    --test-arg extract/analysis/intro_scene_object_431da_pair/reference_state.bin.0c0431dc.000000 `
+    --test-arg unused --test-arg event-object-431da-native
 ```
 
 ```powershell
