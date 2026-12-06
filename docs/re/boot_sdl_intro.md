@@ -791,24 +791,66 @@ slot, and PC `0x0698` advances `0x44` to `0x38`. Thus the `0x38` seen later
 comes from ordinary ARM queue consumption. The full-boot PCM-enabled SH-4
 queue log records one SH-4 write to `0x44` (zero at PC `0x0c040512`); the
 ARM bus trace has no later store that clears the cursor. Together those logs
-make the helper-entry AICA snapshot internally inconsistent with the live
-queue execution and disqualify it as an exact replay seed for this path.
+show that the helper-entry AICA serialization is not a cycle-coherent seed
+for the live ARM queue state.
 
 `tools/oracle/aica_seed_from_arm_trace.py` repairs only a RAM word whose value
 is read identically on both sides of the seed cycle and has no intervening
 ARM store. At cycle `1,955,801,792`, the reads at `0x44` bracket the helper
 state with `0x38`; the generated seed therefore restores that measured word.
 The replay still returns `r0=0xffffff00` with six SH-4 register differences
-and 226 RAM bytes different, exactly as with the unmodified seed. The cursor
-snapshot defect is real but is not the only missing behavior; the native queue
-slot `0x438` remains empty while the reference later consumes
-`0x011100a0` there.
+and 226 RAM bytes different, exactly as with the unmodified seed. This repairs
+the measured cursor word in the replay fixture; it does not repair the missing
+queue command. A capture targeted at the next SH-4 instruction after the
+producer's store still serializes zero at `0x438`, even though the ARM bus trace
+later reads `0x011100a0` there. Treat the serialized AICA snapshot as a
+non-atomic view of this live producer/consumer sequence, not as proof that the
+retail SH-4 store failed.
 
-The native helper emits no SH-4 write to `0x44`; it only writes the queue slot
-at `0x454`. The native/retail queue timing and production of the command at
-`0x438` remain unresolved. Keep the trace-bracketed seed correction confined
-to this replay fixture; the selector remains on its adapter route until the
-ARM event sequence and helper RAM writes match the retail state.
+The readable C producer at `0x0c040f1e` already replays to `0x0c040c6e` with all
+37 registers and the full 16 MiB SH-4 RAM matching the Flycast return state; it
+records one AICA device write and no unowned calls. This proves the producer's
+SH-4-visible behavior for that capture. The isolated helper still differs in
+six registers and 226 RAM bytes, and its native ARM event sequence reaches the
+consumer later than Flycast. The native helper emits no SH-4 write to `0x44`;
+it only writes the queue slot at `0x454`. Keep the trace-bracketed seed
+correction confined to the replay fixture; the selector remains on its
+adapter route until the ARM event sequence and helper RAM writes match the
+retail state.
+
+The producer capture and native replay used for this check are reproducible
+with:
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc 0x0c040f1e --reference-state-pc 0x0c040f50 `
+    --reference-title --reference-pcm --timeout 60 `
+    --out extract/analysis/intro_aica_producer_states
+python tools/state_ram.py `
+    extract/analysis/intro_audio_queue_pair/reference_state.bin.0c040c70 `
+    --dump-ram extract/analysis/intro_audio_queue_pair/expected_return.ram
+.\build\vf3.exe `
+    extract/analysis/intro_aica_producer_states/reference_state.bin.0c040f20 `
+    --entry 0x0c040f1e --stop 0x0c040c6e `
+    --expect extract/analysis/intro_audio_queue_pair/expected_return.ram
+```
+
+The Flycast state hook checks the PC after fetching the next opcode; a requested
+PC of `0x0c040f54` therefore snapshots before instruction `0x0c040f52`. That
+capture is after the producer's store at `0x0c040f50`. Inspect its serialized
+queue words with:
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc 0x0c040f54 --reference-aica-state-pc 0x0c040f54 `
+    --reference-pcm --reference-title --timeout 60 `
+    --out extract/analysis/intro_aica_producer_after_store3
+python tools/aica_state_seed.py `
+    extract/analysis/intro_aica_producer_after_store3/reference_aica_state.bin `
+    --inspect-ram 0x44 --inspect-ram 0x438 --inspect-ram 0x454
+```
 
 ```powershell
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
