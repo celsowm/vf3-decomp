@@ -65,6 +65,7 @@ int vf3_audio_channels_c(vf3_matrix_state*,const vf3_ram_map*);
 int vf3_audio_submission_c(vf3_matrix_state*,const vf3_ram_map*);
 int vf3_audio_style_c(vf3_matrix_state*,const vf3_ram_map*);
 int vf3_audio_dma_busy_c(vf3_matrix_state*,const vf3_ram_map*);
+int vf3_audio_channel_check_c(vf3_matrix_state*,const vf3_ram_map*);
 int vf3_audio_actor_clear_c(vf3_matrix_state*,const vf3_ram_map*);
 int vf3_audio_encoder_c(vf3_matrix_state*,const vf3_ram_map*,uint32_t,int);
 int vf3_audio_request_c(vf3_matrix_state*,const vf3_ram_map*,uint32_t,int);
@@ -1667,6 +1668,7 @@ static int vf3_matrix_family_core(uint32_t entry,vf3_matrix_state*s,const vf3_ra
     case 0x0c0c5d86: return vf3_audio_submission_c(s,ram);
     case 0x0c0ca05c: return vf3_audio_style_c(s,ram);
     case 0x0c04013c: return vf3_audio_dma_busy_c(s,ram);
+    case 0x0c040154: return vf3_audio_channel_check_c(s,ram);
     case 0x0c098040: return vf3_audio_actor_clear_c(s,ram);
     case 0x0c040b7c: case 0x0c040b7e:
         return vf3_audio_encoder_c(s,ram,audio_alias,entry==0x0c040b7c);
