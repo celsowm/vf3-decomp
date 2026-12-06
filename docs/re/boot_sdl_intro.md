@@ -794,11 +794,21 @@ ARM bus trace has no later store that clears the cursor. Together those logs
 make the helper-entry AICA snapshot internally inconsistent with the live
 queue execution and disqualify it as an exact replay seed for this path.
 
+`tools/oracle/aica_seed_from_arm_trace.py` repairs only a RAM word whose value
+is read identically on both sides of the seed cycle and has no intervening
+ARM store. At cycle `1,955,801,792`, the reads at `0x44` bracket the helper
+state with `0x38`; the generated seed therefore restores that measured word.
+The replay still returns `r0=0xffffff00` with six SH-4 register differences
+and 226 RAM bytes different, exactly as with the unmodified seed. The cursor
+snapshot defect is real but is not the only missing behavior; the native queue
+slot `0x438` remains empty while the reference later consumes
+`0x011100a0` there.
+
 The native helper emits no SH-4 write to `0x44`; it only writes the queue slot
-at `0x454`. Therefore the cursor's origin and the ARM scheduling gap remain
-unresolved. Do not seed or force `0x44` to `0x38`: recover the retail event
-that establishes it first. The selector remains on its adapter route until
-the ARM event sequence and the helper's RAM writes match the retail state.
+at `0x454`. The native/retail queue timing and production of the command at
+`0x438` remain unresolved. Keep the trace-bracketed seed correction confined
+to this replay fixture; the selector remains on its adapter route until the
+ARM event sequence and helper RAM writes match the retail state.
 
 ```powershell
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
@@ -809,6 +819,11 @@ python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.e
 python tools/aica_state_seed.py `
     extract/analysis/intro_audio_helper_pair/reference_aica_state.bin `
     --out extract/analysis/intro_audio_helper_pair/aica_seed.bin
+python tools/oracle/aica_seed_from_arm_trace.py `
+    extract/analysis/intro_audio_helper_arm_boottrace/aica_seed.bin `
+    extract/analysis/intro_audio_helper_arm_boottrace/reference_arm.bin `
+    --cycle 1955801792 --offset 0x44 `
+    --out extract/analysis/intro_audio_helper_arm_boottrace/aica_seed_bracketed.bin
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
     --hle-bios --reference-frame 150 --reference-title --reference-arm `
     --reference-arm-window 0 1955812000 --reference-pcm --timeout 60 `
