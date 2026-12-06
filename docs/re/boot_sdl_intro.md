@@ -952,26 +952,55 @@ storing the accumulated size through `r7`. The parent `0x0c0406b2` now mirrors
 the complete request path and charges its SH-4 instruction count so AICA
 status polls advance the native sound model.
 
-### SDL intro stall after the runtime sound ports
+### Cold SDL reaches the title logo
 
-A 110-frame cold SDL boot on 2026-12-06 reaches scene state 3, substate 2,
-then stops emitting TA lists after field 96. Fields 106–109 each execute the
-guest instruction budget without any TA words or render starts. The host trace
-keeps cycling through the scheduler at `0x0c034888` and `0x0c035248`, with the
-intro context at `0x0c29b864`. Running the same boot with
-`VF3_INTRO_CONTROL_ADAPTER=1` routes the intro control entries back to their
-generated adapters; it still stops at field 96. This rules out the readable-C
-scene control routes as the sole cause. The variable-gated experiment has been
-removed from the source.
+The 110-frame log appeared to stall after field 96, when TA lists stop during
+scene 3 / sub-state 2. It was an incomplete boot: the game was still loading
+the title and attract resources. The 260-frame RAM snapshot has the
+`MTAKIWOL.BIN` request active at FAD `0x7133d`, with 84 of 829 sectors left.
+The reusable `VF3_GDPROGRESS=1` trace shows the drive clock matching the host
+frame clock exactly and the request completing at frame 270. TA resumes at
+frame 276. The earlier adapter-bypass experiment did not change the cutoff
+because the scene was waiting on this file load, not stuck in the scene
+dispatcher.
 
-This is not a playable-intro parity result. The five runtime AICA routines
-ported in commits `313f780` through `a662a14` are real readable-C progress, but
-the isolated helper replay's all-register match used an AICA seed captured
-after the helper had already submitted its command. That replay does not prove
-the live intro's ARM schedule or audio parity. The entry-bracketed seed has the
-right total sample duration but needs concurrent producer work to complete.
-Keep the measured live ARM prefix (105,975 ordered writes) separate from the
-later divergence and the 216 differing main-RAM bytes.
+At SDL frame 300, the retail state is 3 / sub-state 3 / countdown 94, matching
+Flycast TA index 55 exactly. SDL emits 88 TA words, one render start and
+302,080 pixels. The matching Flycast scanout is 640x476; direct frame
+comparison reports 15,057 of 304,640 differing pixels (4.9426%), with maximum
+channel error 8. The two captures and the raw comparison are under
+`extract/analysis/intro_sdl300*` and
+`extract/analysis/intro_flycast_title55/scanout55.ppm`.
+
+Reproduce the SDL checkpoint and periodic drive measurements with:
+
+```powershell
+$env:VF3_GDPROGRESS = '1'
+$env:VF3_TALOG = '1'
+.\build\vf3sdl.exe --assets build/vf3_assets --frames 300 --headless `
+    --dump-ram extract/analysis/intro_sdl300_ram.bin `
+    --dump-frame extract/analysis/intro_sdl300.ppm `
+    2> extract/analysis/intro_sdl300.log
+```
+
+The matching cold Flycast state and scanout were captured with:
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 55 --reference-rgb --reference-title `
+    --timeout 120 --out extract/analysis/intro_flycast_title55
+python tools/pvr2_scanout.py `
+    extract/analysis/intro_flycast_title55/reference_pvr.bin.55 `
+    extract/analysis/intro_flycast_title55/scanout55.ppm --png
+python tools/pvr2_frame_diff.py extract/analysis/intro_sdl300.ppm `
+    extract/analysis/intro_flycast_title55/scanout55.ppm --period 3
+```
+
+This verifies the first title-logo render only. The intro still needs the
+remaining title states, attract demo, PCM comparison and the readable-C
+dispatch audit. The live AICA caveat above also remains: the isolated
+helper's all-register match used a seed captured after command submission and
+does not prove the live ARM schedule or audio parity.
 
 For ARM sequence windows, `tools/oracle/arm_seq_window.py` prints indexed PCs
 from a `VF3_ARMSEQ` capture. `tools/oracle/arm_write_compare.py` includes each

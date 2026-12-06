@@ -666,6 +666,12 @@ static uint32_t slice_hook(vf3_matrix_state *s)
         if (vf3_frame_events_frames(&g_events) != g_vblanks) {
             g_vblanks = vf3_frame_events_frames(&g_events);
             frame_boundary();
+            if (getenv("VF3_GDPROGRESS") && gd && g_vblanks % 10u == 0u)
+                fprintf(stderr, "vf3sdl: GD frame %u cycle %llu drive-cycle %llu status %u fad %06x left %u dma-cycles %u result-bytes %u\n",
+                        g_vblanks, (unsigned long long)g_events.now,
+                        (unsigned long long)gd->clock_cycles, gd->st.status,
+                        gd->st.multi_read_sector, gd->st.multi_read_count,
+                        gd->dma_cycles_left, gd->st.result[2]);
         }
     }
     {   /* the guest's own frame counter: the SDK's vblank handler (0x8C063D1E)
