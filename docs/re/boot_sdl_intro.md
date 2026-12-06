@@ -714,3 +714,26 @@ python tools/pvr2_scanout.py "$ref/reference_pvr.bin.154" "$ref/scanout154.ppm"
 python tools/pvr2_frame_diff.py "$sdl.ppm" "$ref/raster152_154.ppm"
 python tools/pvr2_frame_diff.py "$sdl.ppm" "$ref/scanout154.ppm" --tolerance 8
 ```
+
+## Pairing repeated callback states
+
+`flycast_capture.py --reference-state-pc` records the first hit of each target.
+That can pair unrelated calls when a caller return PC is reused. For the intro
+selector at `0x0c0c61a8` and its return at `0x0c096fe0`, capture both PCs in one
+run and pair their register snapshots by PR and stack pointer:
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 150 --reference-state-ta 148 `
+    --reference-state-pc-series 0x0c0c61a8:1:0:1 `
+    --reference-state-pc-series 0x0c096fe0:1:0:1 `
+    --reference-title --timeout 60 --out extract/analysis/intro_service_pair_series
+```
+
+`EVERY:SKIP:NORAM` controls the repeated-PC capture; `NORAM=1` keeps these
+pairing snapshots small. Omit the final `:1` to retain full RAM at each hit.
+The first paired capture has matching PR (`0x0c096fe0`), but the native
+callback replay still diverges: its `0x0c0406b2` call returns zero, so it skips
+the retail's `0x0c096864` actor setup. Until that helper path is explained by a
+same-call capture, `0x0c0c61a8` remains on the adapter route rather than being
+registered as a readable port.
