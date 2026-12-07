@@ -1,0 +1,134 @@
+diff --git a/runtime/include/dream/runtime/sh4/abi.h b/runtime/include/dream/runtime/sh4/abi.h
+--- a/runtime/include/dream/runtime/sh4/abi.h
++++ b/runtime/include/dream/runtime/sh4/abi.h
+@@ -77,15 +77,25 @@
+ // startup enters the first task this way). An RTE that closes the exception but resumes a
+ // different context (a task switch inside the handler) does not return: the runtime throws
+ // NonLocalReturn to SPC from inside.
+ bool rte(Ctx& c, ::dream::Memory& m);
+ 
++// Fetch the slot before beginning the return. It sees SSR's status bits,
++// while the GPR bank changes only after the slot has executed.
++struct RteSlot {
++    std::uint32_t bank_sr;
++    std::uint32_t resume_pc;
++};
++RteSlot begin_rte_slot(Ctx& c) noexcept;
++bool rte(Ctx& c, ::dream::Memory& m, RteSlot slot);
++
+ // The full runtime plugs its scheduler and exception model in here (runtime/system.h). Without
+ // hooks the bare harness behaviour applies: no interrupts, TRAPA/RTE and untranslated targets
+ // throw.
+ class Hooks {
+ public:
+     virtual ~Hooks() = default;
+     virtual void on_poll(Ctx& c, ::dream::Memory& m) = 0;
+     virtual void on_trapa(Ctx& c, ::dream::Memory& m, std::uint32_t imm) = 0;
++    // SR, the active bank and PC already hold the post-slot state.
+     virtual void on_rte(Ctx& c, ::dream::Memory& m) = 0;
+     virtual void on_untranslated(Ctx& c, ::dream::Memory& m, std::uint32_t target) = 0;
+diff --git a/runtime/src/sh4/abi_bare.cpp b/runtime/src/sh4/abi_bare.cpp
+--- a/runtime/src/sh4/abi_bare.cpp
++++ b/runtime/src/sh4/abi_bare.cpp
+@@ -355,12 +355,32 @@
+-bool rte(Ctx& c, ::dream::Memory& m) {
++static bool finish_rte(Ctx& c, ::dream::Memory& m) {
+     if (g_hooks) {
+         const bool unwind = g_hooks->in_exception_frame();
+         g_hooks->on_rte(c, m);
+         return unwind;
+     }
+-    // The bare harness delivers no exceptions, so an RTE can only be a jump.
++    return false;
++}
++
++bool rte(Ctx& c, ::dream::Memory& m) {
+     write_sr(c, c.ssr);
+     c.pc = c.spc;
+-    return false;
++    return finish_rte(c, m);
++}
++
++RteSlot begin_rte_slot(Ctx& c) noexcept {
++    const RteSlot slot{read_sr(c), c.spc};
++    c.sr = c.ssr & 0x700083F3u;
++    c.t = c.sr & SR_T;
++    return slot;
++}
++
++bool rte(Ctx& c, ::dream::Memory& m, RteSlot slot) {
++    const std::uint32_t slot_sr = read_sr(c);
++    // The bank still corresponds to the SR from before the return. Apply
++    // the slot's final SR relative to that bank, preserving any flag writes.
++    c.sr = slot.bank_sr;
++    c.t = slot.bank_sr & SR_T;
++    write_sr(c, slot_sr);
++    c.pc = slot.resume_pc;
++    return finish_rte(c, m);
+ }
+diff --git a/runtime/src/system.cpp b/runtime/src/system.cpp
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -135,19 +135,17 @@
+ }
+ 
+ void System::on_rte(sh4::Ctx& c, ::dream::Memory& m) {
+     const bool switched =
+-        !frame_pcs.empty() && (c.spc != frame_pcs.back() || c.r[15] != frame_sps.back());
+-    sh4::write_sr(c, c.ssr);
+-    c.pc = c.spc;
++        !frame_pcs.empty() && (c.pc != frame_pcs.back() || c.r[15] != frame_sps.back());
+     if (switched) {
+         // The handler resumes a different context (Katana's scheduler ran inside the VBlank
+         // handler): the interrupted host frames belong to the suspended task. Drop them and let
+         // run_guest re-enter the resumed task at its SPC (docs/emitter-design.md, "Non-local
+         // returns"). The delivery frame's bookkeeping unwinds through enter_exception.
+         ++task_switch_rtes;
+         if (first_switches.size() < 8)
+-            first_switches.push_back({frame_pcs.back(), frame_sps.back(), c.spc, c.r[15]});
+-        sh4::nonlocal_return(c, m, c.spc);
++            first_switches.push_back({frame_pcs.back(), frame_sps.back(), c.pc, c.r[15]});
++        sh4::nonlocal_return(c, m, c.pc);
+     }
+     // The emitted `return` after rte() unwinds to enter_exception's call site.
+ }
+diff --git a/runtime/src/devinterp/interpreter.cpp b/runtime/src/devinterp/interpreter.cpp
+--- a/runtime/src/devinterp/interpreter.cpp
++++ b/runtime/src/devinterp/interpreter.cpp
+@@ -953,17 +953,20 @@
+         if (sh4::has_delay_slot(slot.op) || slot.op == Op::BT || slot.op == Op::BF)
+             sh4::unimplemented(c, slot.raw, pc + 2);  // illegal slot instruction, as the emitter
+-        mc.exec(pc + 2, slot);
+ 
+         if (flow == Flow::Rte) {
+-            // rte() restores SR from SSR and sets PC = SPC through the runtime hook. Whether that
++            const auto return_slot = sh4::begin_rte_slot(c);
++            mc.exec(pc + 2, slot);
++            // Whether the return
+             // ends this run depends on why the code is executing: inside a delivered exception the
+             // handler is done and the delivering frame resumes; outside one (Katana's startup stub
+             // enters the program with an RTE) it is a jump, and interpretation continues at SPC.
+             c.pc = pc;
+-            if (sh4::rte(c, m))
++            if (sh4::rte(c, m, return_slot))
+                 return Stop::Rte;
+             t = c.pc;
+             flow = Flow::Jump;
++        } else {
++            mc.exec(pc + 2, slot);
+         }
+         switch (flow) {
+diff --git a/translator/src/emit/emit.cpp b/translator/src/emit/emit.cpp
+--- a/translator/src/emit/emit.cpp
++++ b/translator/src/emit/emit.cpp
+@@ -1027,9 +1027,10 @@
+             case Op::RTE:
++                out << "        const auto return_slot = begin_rte_slot(c);\n";
+                 emit_slot();
+                 // Closing a delivered exception: unwind to the delivery point. Otherwise the RTE
+                 // is a jump and control continues at SPC (docs/emitter-design.md).
+                 out << "        c.pc = " << hexu(pc)
+-                    << "; if (rte(c, m)) return; nonlocal_return(c, m, c.pc);\n";
++                    << "; if (rte(c, m, return_slot)) return; nonlocal_return(c, m, c.pc);\n";
+                 break;
+             default:

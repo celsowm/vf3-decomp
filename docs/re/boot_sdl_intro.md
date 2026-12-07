@@ -12,6 +12,136 @@ differ. Earlier checkpoints below describe the progression of fixes.
 
 ## Cold boot and presentation
 
+### Repeat Flycast capture through the first attract fight
+
+A cold MK-51001 boot with REIOS and neutral input reached scene 3,
+sub-state 5 at TA 150. The TA 220 scanout shows Akira and the Press Start
+overlay at 640×476. The AICA capture contains 619,084 stereo frames (44.1 kHz)
+through TA 220. Local captures are under `extract/analysis/intro_e2e_flycast/`.
+
+With the existing `vf3_intro_default_full.log` SDL baseline, the first
+measured timing difference in the aligned title states is already visible
+before the logo. From the last TA marker in sub-state 2 to the first marker
+in sub-state 3 (countdown 128), Flycast takes 520,474,304 SH-4 cycles (TA 20
+to 21). The SDL baseline takes 563,705,344 model cycles (fields 96 to 265),
+about 216 ms more at 200 MHz. This measures the whole interval between the
+two markers; it does not attribute the difference to one device or function.
+
+The fresh SDL run (`extract/analysis/intro_e2e_sdl.log`) reproduced the
+same 563,705,344-cycle interval, from field 97 to 266, and reached scene 3,
+sub-state 5 at field 426. Its verbose GD log shows the request for
+`MTAKIWOL.BIN` between fields 216 and 217. For per-request cycle stamps,
+the clocked SDL baseline and the REIOS GD capture agree on the first 45
+requests (FAD, sector count and RAM destination). Relative to the
+`CP_LOGO.BIN` request, the SDL baseline has already accumulated
+45,307,360 extra cycles by the time it requests `MTAKIWOL.BIN`. From that
+request to the logo marker the SDL baseline instead takes 1,867,552 fewer
+cycles. These request timestamps are from the clocked baseline, not the
+fresh verbose run, and do not measure DMA completion directly.
+
+| Successive DMA requests | Extra cycles in the SDL baseline |
+|---|---:|
+| `ST0C_E.TEX` → `ST0C.POL` | 7,892,208 |
+| `ST0C.TEX` → `ST_ETC.BIN` | 12,925,096 |
+| `ROB_AKI.TEX` → `MKAO_AKI.POL` | 8,461,056 |
+| `ROB_WO2.TEX` → `MKAO_WO2.POL` | 10,252,032 |
+
+The largest individual gap is `ST0C.TEX` → `ST_ETC.BIN`. In the fresh SDL
+trace, the poll for request `0x1f` returns COMPLETE before field 144 and the
+drive then reports idle. The guest does not request `ST_ETC.BIN` until after
+field 147. A second cold REIOS capture logs the matching 75-sector DMA at
+cycle 1,041,046,272, completion at 1,055,066,880 and the `ST_ETC.BIN` DMA
+at 1,056,076,672. The transfer takes just over 70 ms and the wait from
+completion to the next request is 1,009,792 cycles (5.05 ms at 200 MHz).
+The follow-up REIOS capture logs `GET_CMD_STAT` returning `COMPLETE` for
+request `0x1f` in the same scheduler cycle as the DMA completion. It
+reports 153,600 bytes to return address `0x0c0432ec`, the same request
+and return address seen in the SDL log. The observations around that
+request are:
+
+| Event | Flycast (SH-4 cycle) | SDL (fresh boot, field bounds) |
+|---|---:|---|
+| `ST0C.TEX` DMA armed | 1,041,046,272 | between 139 and 140 |
+| `ST0C.TEX` DMA complete | 1,055,066,880 | complete by the status poll below |
+| Game receives `COMPLETE` | 1,055,066,880 | between 143 and 144 |
+| `ST_ETC.BIN` DMA armed | 1,056,076,672 | between 147 and 148 |
+
+On SDL the drive is already idle at the four field boundaries 144–147.
+The first confirmed long wait is after the game has received `COMPLETE`.
+The short SDL run with `VF3_HOST_TRACE=1` sampled PC `0x0c063372` at 36
+consecutive slice boundaries, from 248,800,000 to 255,800,000 guest
+instructions. The SH-4 code at that PC repeats the check at `0x0c0632d2`
+until it returns 1. That check scans the channel 2 DMA queue in RAM at
+`0x0c197f6c`; see [the queue and interrupt path](reios_exec_server.md#the-render-loop-after-the-wait-state-21).
+The changing texture-buffer addresses in the trace show the queue doing
+work. In SDL, `vf3_frame_events_slice` delivers the ASIC interrupt handler
+at a slice boundary. Flycast raises the ASIC interrupt in the DMA transfer
+itself. The follow-up SDL control halves `--slice` from 200,000 to 100,000
+instructions. The first 31 DMA requests match the 31 from the default
+run by FAD, sector count and destination. The control gets two requests
+farther within the same 150-field limit. The
+`ST0C.TEX` → `ST_ETC.BIN` interval falls from 27,955,496 to 21,062,360
+cycles; Flycast takes 15,030,400. The decrease of 6,893,136 cycles
+(34.47 ms at 200 MHz) is exactly 36 times the 191,476-cycle reduction
+per slice. This quantifies the slice-dependent part and leaves 6,031,960
+cycles (30.16 ms) above the Flycast interval in the control. The smaller
+slice is a diagnostic control; the default and event delivery are unchanged.
+
+The Flycast IRQ trace records 36 channel 2 DMA signals and 36 IRQ entries
+between the `ST0C.TEX` completion and the `ST_ETC.BIN` DMA start. At every
+signal SR is `0x600000e0` (`IMASK=14`), and the DMA bit is enabled in
+`SB_IML6NRM=0x002807ec`. All 36 entries are event `0x320` at guest PC
+`0x0c063180`, with SR `0x60000000` (`IMASK=0`). The retail instruction at
+`0x0c06317e` is `ldc r0,sr`: delivery follows the unmask instruction.
+Dispatch from inside the DMA write would run the handler while the guest
+still masks its interrupt. Early delivery therefore needs the SH-4
+instruction boundary after the mask changes, with the normal ASIC mask
+registers and the usual interrupt entry state. The SDL event pump still
+uses its slice boundary.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --rom rom/vf3.gdi --hle-bios --reference-frame 220 `
+    --pvr-checkpoint 40 --pvr-checkpoint 151 --pvr-checkpoint 220 `
+    --reference-rgb --reference-pcm --reference-title --timeout 75 `
+    --out extract/analysis/intro_e2e_flycast
+python tools/ta_split.py extract/analysis/intro_e2e_flycast/reference_ta.bin 20 21 150 220 --list
+python tools/pvr2_scanout.py extract/analysis/intro_e2e_flycast/reference_pvr.bin.220 `
+    extract/analysis/intro_e2e_flycast/scanout220.ppm --png
+python tools/boot_reads.py extract/analysis/vf3_intro_gd_ref/run.log `
+    extract/analysis/vf3_intro_default_full.log --reference-format reios `
+    --port-format clocked --limit 0 --intervals
+
+# Apply once to the instrumented Flycast source tree, then rebuild.
+git -C tools/emu/flycast apply ../../../docs/re/patches/refemu_gd_dma_complete.patch
+git -C tools/emu/flycast apply ../../../docs/re/patches/refemu_gd_dma_status.patch
+git -C tools/emu/flycast apply ../../../docs/re/patches/refemu_dma2_irq_trace.patch
+cmake --build tools/emu/flycast-ref-build --target flycast --parallel 4
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --rom rom/vf3.gdi --hle-bios --reference-frame 22 --reference-gd --reference-title `
+    --timeout 22 --out extract/analysis/intro_gd_status_flycast
+rg 'fad 0*(81adb|8533a)' extract/analysis/intro_gd_status_flycast/run.log
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --rom rom/vf3.gdi --hle-bios --reference-frame 22 --reference-gd --reference-title `
+    --reference-dma2-irq --timeout 22 --out extract/analysis/intro_dma2_irq_ref
+rg '\[vf3dma2\].*1055' extract/analysis/intro_dma2_irq_ref/run.log
+python tools/sh4_linear.py 0x0c06316e 0x0c063184
+
+$env:VF3_GDTRACE = 'dma'
+$env:VF3_HOST_TRACE = '1'
+$env:VF3_TALOG = '1'
+.\build\vf3sdl.exe --assets build/vf3_assets --frames 150 --headless --fps 0 `
+    *> extract/analysis/intro_gd_status_sdl.log
+rg 'pc 0c063372|fad 08(1adb|533a)' extract/analysis/intro_gd_status_sdl.log
+python tools/sh4_linear.py 0x0c063368 0x0c06337c
+.\build\vf3sdl.exe --assets build/vf3_assets --frames 150 --headless --fps 0 --slice 100000 `
+    *> extract/analysis/intro_gd_status_sdl_slice100k.log
+python tools/boot_reads.py extract/analysis/intro_gd_status_sdl.log `
+    extract/analysis/intro_gd_status_sdl_slice100k.log --reference-format reios `
+    --port-format clocked --limit 0 --intervals
+Remove-Item Env:VF3_GDTRACE,Env:VF3_HOST_TRACE,Env:VF3_TALOG
+```
+
 The SDL event pump and presentation now run inside the guest's slice
 and field callbacks. A boot can enter the scheduler and stay inside a
 single call to `vf3_native_tick_run` while many VBlanks pass. Presenting

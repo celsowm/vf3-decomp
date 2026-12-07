@@ -209,6 +209,9 @@ add_library(vf3core STATIC
     src/fight/strip_light.c
     src/fight/quad_strip.c
     src/fight/native_tick.c
+    src/sys/asic_irq.c
+    src/sys/sh4_irq.c
+    src/sys/sh4_sr.c
     src/sys/gdrom_hle.c
     src/sys/native_assets.c
     src/sys/bios_syscall.c
@@ -7739,6 +7742,15 @@ add_executable(vf3boot src/boot_sim.c)
 target_link_libraries(vf3boot PRIVATE vf3core)
 add_executable(vf3gdrom tests/gdrom_hle_test.c src/sys/gdrom_hle.c src/sys/bios_syscall.c)
 target_include_directories(vf3gdrom PRIVATE src)
+
+add_executable(vf3asicirq tests/asic_irq_test.c src/sys/asic_irq.c)
+target_include_directories(vf3asicirq PRIVATE src)
+
+add_executable(vf3sh4sr tests/sh4_sr_test.c)
+target_link_libraries(vf3sh4sr PRIVATE vf3core)
+
+add_executable(vf3sh4irq tests/sh4_irq_test.c)
+target_link_libraries(vf3sh4irq PRIVATE vf3core)
 
 add_executable(vf3taskvm tests/taskvm_replay.c)
 target_link_libraries(vf3taskvm PRIVATE vf3core)

@@ -115,6 +115,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="limit ARM7 bus events to this half-open SH-4 cycle range")
     parser.add_argument("--reference-gd", action="store_true",
                         help="log REIOS DMA read requests and their SH-4 cycle timestamps")
+    parser.add_argument("--reference-dma2-irq", action="store_true",
+                        help="log channel 2 DMA signals and SH-4 interrupt entry while pending")
     parser.add_argument("--reference-title", action="store_true",
                         help="log the retail title state at each captured TA list initialization")
     parser.add_argument("--reference-ta-sprites", action="store_true",
@@ -307,6 +309,8 @@ def main(argv: list[str] | None = None) -> int:
         env["VF3_ARM_WIN"] = ",".join(map(str, args.reference_arm_window))
     if args.reference_gd:
         env["VF3_GDREAD_TRACE"] = "1"
+    if args.reference_dma2_irq:
+        env["VF3_DMA2_TRACE"] = "1"
     if args.reference_title:
         env["VF3_TITLE_TRACE"] = "1"
     if args.reference_ta_sprites:
