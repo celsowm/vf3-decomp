@@ -160,5 +160,68 @@
     "    memset(&bus, 0, sizeof bus);"
    ]
   ]
+ },
+ {
+  "name": "the_entry_is_never_flagged",
+  "subs": [
+   [
+    "    delivery->entered = 1;",
+    "    delivery->entered = 0;"
+   ]
+  ]
+ },
+ {
+  "name": "a_refused_entry_stops_the_guest",
+  "subs": [
+   [
+    "    if (!d.entered) return 1;   /* no eligible event, or no bank: keep going */",
+    "    if (!d.entered) return 0;"
+   ]
+  ]
+ },
+ {
+  "name": "the_delivery_time_is_not_charged",
+  "subs": [
+   [
+    "    ++host->deliveries;\n    vf3_irq_charge(cpu, d.instructions);",
+    "    ++host->deliveries;"
+   ]
+  ]
+ },
+ {
+  "name": "a_failed_handler_lets_the_guest_continue",
+  "subs": [
+   [
+    "    ++host->deliveries;\n    vf3_irq_charge(cpu, d.instructions);\n    return accepted;",
+    "    ++host->deliveries;\n    vf3_irq_charge(cpu, d.instructions);\n    return 1;"
+   ]
+  ]
+ },
+ {
+  "name": "the_delivery_is_not_counted",
+  "subs": [
+   [
+    "    ++host->deliveries;",
+    "    ;"
+   ]
+  ]
+ },
+ {
+  "name": "the_last_attempt_is_not_kept",
+  "subs": [
+   [
+    "    host->last = d;\n    if (!d.entered) return 1;",
+    "    if (!d.entered) return 1;"
+   ]
+  ]
+ },
+ {
+  "name": "an_unbound_host_stops_the_guest",
+  "subs": [
+   [
+    "    if (!host || !cpu || !host->runner || !host->ram) return 1;",
+    "    if (!host || !cpu || !host->runner || !host->ram) return 0;"
+   ]
+  ]
  }
 ]

@@ -72,6 +72,7 @@ int vf3_irq_deliver(vf3_matrix_state *cpu, const vf3_ram_map *ram,
     if (vf3_sh4_enter_asic_irq(cpu, &delivery->context, asic, resume_pc) !=
         VF3_SH4_IRQ_ENTERED)
         return 0;
+    delivery->entered = 1;
 
     vf3_ram_cpu exec;
     vf3_irq_cpu_export(&exec, cpu, &delivery->context);
@@ -105,4 +106,22 @@ void vf3_irq_charge(vf3_matrix_state *cpu, uint64_t instructions)
      * refills it also owns the time the handler took. */
     if (cpu->budget == 0xFFFFFFFFu) return;
     cpu->budget = instructions >= cpu->budget ? 0u : cpu->budget - (unsigned)instructions;
+}
+
+int vf3_irq_host_poll(vf3_irq_host *host, vf3_matrix_state *cpu,
+                      uint32_t resume_pc)
+{
+    /* Nothing bound: there is no way to run the vector, so the guest runs and
+     * the request stays pending (the ASIC bit is the guest's to acknowledge). */
+    if (!host || !cpu || !host->runner || !host->ram) return 1;
+
+    vf3_irq_delivery d;
+    const int accepted = vf3_irq_deliver(cpu, host->ram, &host->asic, host->vbr,
+                                        resume_pc, host->instruction_limit,
+                                        host->runner, host->arg, &d);
+    host->last = d;
+    if (!d.entered) return 1;   /* no eligible event, or no bank: keep going */
+    ++host->deliveries;
+    vf3_irq_charge(cpu, d.instructions);
+    return accepted;
 }

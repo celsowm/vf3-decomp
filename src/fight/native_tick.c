@@ -1167,6 +1167,7 @@ void vf3_native_aica_arm_stats(unsigned *instructions, uint64_t *cycles,
 const vf3_aica_model *vf3_native_aica_model(void) { aica_ensure(); return &aica_model; }
 uint32_t vf3_native_asic_pending(void) { return machine.asic_irq.pending; }
 uint32_t vf3_native_asic_iml2(void) { return machine.asic_irq.level2_mask; }
+void vf3_native_asic_snapshot(vf3_asic_irq *out) { if (out) *out = machine.asic_irq; }
 unsigned vf3_native_take_render(void) { const unsigned n = machine.render_started; machine.render_started = 0; return n; }
 uint32_t vf3_native_current_pc(void)
 {

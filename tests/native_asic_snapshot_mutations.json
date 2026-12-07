@@ -1,0 +1,20 @@
+[
+ {
+  "name": "the_snapshot_loses_the_pending_bits",
+  "subs": [
+   [
+    "void vf3_native_asic_snapshot(vf3_asic_irq *out) { if (out) *out = machine.asic_irq; }",
+    "void vf3_native_asic_snapshot(vf3_asic_irq *out) { if (out) { *out = machine.asic_irq; out->pending = 0; } }"
+   ]
+  ]
+ },
+ {
+  "name": "the_snapshot_loses_the_level_six_mask",
+  "subs": [
+   [
+    "void vf3_native_asic_snapshot(vf3_asic_irq *out) { if (out) *out = machine.asic_irq; }",
+    "void vf3_native_asic_snapshot(vf3_asic_irq *out) { if (out) { *out = machine.asic_irq; out->level6_mask = 0; } }"
+   ]
+  ]
+ }
+]

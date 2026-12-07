@@ -19,6 +19,7 @@
 
 #include "sys/gdrom_hle.h"
 #include "sys/maple_hle.h"
+#include "sys/asic_irq.h"
 #include "fight/matrix_family.h"
 
 #define VF3_NATIVE_RAM_BASE 0x0C000000u
@@ -144,6 +145,10 @@ int vf3_native_gd_attached(void);
 uint32_t vf3_native_asic_pending(void);
 /* the ASIC normal-interrupt mask the game wrote to SB_IML2NRM (0x005F6910) */
 uint32_t vf3_native_asic_iml2(void);
+/* A snapshot of the whole ASIC register model (pending and all three level
+ * masks), which is what an interrupt entry reads.  Refresh it before each
+ * poll: the handler's acknowledgement lands in the machine, not in the copy. */
+void vf3_native_asic_snapshot(vf3_asic_irq *out);
 unsigned vf3_native_take_render(void);
 /* Called when a run's step budget (vf3_native_set_budget) is used up: time passes, it returns the next budget (0: stop).
  * The hook gets the machine state, because the interrupt handlers it dispatches have to run with the registers the
