@@ -1,0 +1,19 @@
+diff --git a/core/reios/gdrom_hle.cpp b/core/reios/gdrom_hle.cpp
+--- a/core/reios/gdrom_hle.cpp
++++ b/core/reios/gdrom_hle.cpp
+@@ -768,6 +768,15 @@
+ 					gd_hle_state.last_request_id = 0xFFFFFFFF;
+ 				}
+ 			}
++			if (r[0] == GDC_COMPLETE && gd_hle_state.command == GDCC_DMAREAD)
++			{
++				static const bool trace = std::getenv("VF3_GDREAD_TRACE") != nullptr;
++				if (trace)
++					std::fprintf(stderr, "[vf3gd] status cycle %llu fad %06x id %08x bytes %u pr %08x\n",
++						(unsigned long long)sh4_sched_now64(),
++						gd_hle_state.multi_read_sector - gd_hle_state.multi_read_total,
++						r[4], gd_hle_state.result[2], Sh4cntx.pr);
++			}
+ 			debugf("GDROM: HLE GET_CMD_STAT REQID:%X  param ptr: %X -> %X : %x %x %x %x", r[4], r[5], r[0],
+ 					gd_hle_state.result[0], gd_hle_state.result[1], gd_hle_state.result[2], gd_hle_state.result[3]);
+ 			break;

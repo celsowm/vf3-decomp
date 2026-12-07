@@ -141,6 +141,8 @@ def main():
                     help="compare against Flycast hardware GD-ROM, REIOS, or a previous VF3_GDTRACE run")
     ap.add_argument("--port-format", choices=("sdl", "clocked"), default="sdl",
                     help="use clocked for the SDL host's VF3_GDTRACE=dma log")
+    ap.add_argument("--intervals", action="store_true",
+                    help="show timing deltas between successive matched DMA requests")
     ap.add_argument("--skip-reference", type=int, default=0,
                     help="skip the BIOS reads that precede the game's entry")
     a = ap.parse_args()
@@ -150,6 +152,8 @@ def main():
 
     if a.skip_reference < 0:
         ap.error("--skip-reference cannot be negative")
+    if a.intervals and (not a.port or a.reference_format != "reios" or a.port_format != "clocked"):
+        ap.error("--intervals requires reference and port DMA cycle logs (reios and clocked)")
     cycles = None
     if a.reference_format == "reios":
         rr, cycles = reios_requests(a.reference)
@@ -191,6 +195,18 @@ def main():
               f"port {port_cycles[n - 1] - port_cycles[0]} cycles")
         print(f"  interval before last matching DMA: reference {cycles[n - 1] - cycles[n - 2]} cycles, "
               f"port {port_cycles[n - 1] - port_cycles[n - 2]} cycles")
+        if a.intervals:
+            print("\n   #      fad   ref cycles   SDL cycles         delta   accumulated  file")
+            accumulated = 0
+            for i in range(1, n):
+                ref_interval = cycles[i] - cycles[i - 1]
+                port_interval = port_cycles[i] - port_cycles[i - 1]
+                delta = port_interval - ref_interval
+                accumulated += delta
+                fad = rr[i][0]
+                name, _, _ = owner(files, fad)
+                print(f"{i:4d} {fad:8x} {ref_interval:12d} {port_interval:12d} "
+                      f"{delta:+13d} {accumulated:+13d}  {name}")
     return 0
 
 

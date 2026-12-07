@@ -1,0 +1,52 @@
+diff --git a/core/hw/sh4/modules/dmac.cpp b/core/hw/sh4/modules/dmac.cpp
+--- a/core/hw/sh4/modules/dmac.cpp
++++ b/core/hw/sh4/modules/dmac.cpp
+@@ -12,6 +12,9 @@
+ #include "dmac.h"
+ #include "hw/sh4/sh4_interrupts.h"
+ #include "hw/holly/holly_intc.h"
++#include "hw/sh4/sh4_sched.h"
++#include <cstdio>
++#include <cstdlib>
+ 
+ DMACRegisters dmac;
+ 
+@@ -104,5 +107,11 @@
+ 	SB_C2DST = 0;
+ 	SB_C2DLEN = 0;
+ 
++	static const bool traceDma2 = std::getenv("VF3_DMA2_TRACE") != nullptr;
++	if (traceDma2)
++		std::fprintf(stderr, "[vf3dma2] raise cycle %llu src %08x len %u sr %08x masks %08x/%08x/%08x\n",
++			(unsigned long long)sh4_sched_now64(), src, len, Sh4cntx.sr.getFull(),
++			(u32)SB_IML2NRM, (u32)SB_IML4NRM, (u32)SB_IML6NRM);
++
+ 	asic_RaiseInterrupt(holly_CH2_DMA);
+ }
+diff --git a/core/hw/sh4/sh4_interrupts.cpp b/core/hw/sh4/sh4_interrupts.cpp
+--- a/core/hw/sh4/sh4_interrupts.cpp
++++ b/core/hw/sh4/sh4_interrupts.cpp
+@@ -15,6 +15,10 @@
+ #include "oslib/oslib.h"
+ #include "debug/gdb_server.h"
+ #include "serialize.h"
++#include "hw/holly/sb.h"
++#include "sh4_sched.h"
++#include <cstdio>
++#include <cstdlib>
+ #include <cassert>
+ 
+ //these are fixed
+@@ -184,6 +188,12 @@
+ static void Do_Interrupt(Sh4ExceptionCode intEvn)
+ {
++	static const bool traceDma2 = std::getenv("VF3_DMA2_TRACE") != nullptr;
++	if (traceDma2 && (SB_ISTNRM & (1u << 19)))
++		std::fprintf(stderr, "[vf3dma2] pending at IRQ cycle %llu event %03x pc %08x sr %08x vbr %08x\n",
++			(unsigned long long)sh4_sched_now64(), (unsigned)intEvn,
++			Sh4cntx.pc, Sh4cntx.sr.getFull(), Sh4cntx.vbr);
++
+ 	CCN_INTEVT = intEvn;
+ 
+ 	Sh4cntx.ssr = Sh4cntx.sr.getFull();
+ 	Sh4cntx.spc = Sh4cntx.pc;

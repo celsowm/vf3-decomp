@@ -179,10 +179,11 @@ def emit(pc,w):
         if k==0x24: return [f"tmp={rn}>>31; {rn}=({rn}<<1)|(r[17]&1u);",t("tmp")]
         if k==0x25: return [f"tmp={rn}&1u; {rn}=({rn}>>1)|((r[17]&1u)<<31);",t("tmp")]
         if k==0x05: return [t(f'{rn}&1u'),f'{rn}=({rn}>>1)|({rn}<<31);']
-        if (w&0xF00F)==0x4007: return [f"{rn}=read(ram,{rn},4)&0x700083F2u; {rn}+=4;"] # LDC.L @Rn+,SR
+        if k==0x07: return [f"if(!vf3_sh4_ldcl_sr(s,ram,{n})) {{ s->failed_pc=0x{pc:08x}u; return 0; }}"]
+        if k==0x0E: return [f"if(!vf3_sh4_ldc_sr(s,{rn})) {{ s->failed_pc=0x{pc:08x}u; return 0; }}"]
         if low==0xF: return mac_lines(2,n,m) # MAC.W @Rm+,@Rn+
         if k==0x04: return [t(f'{rn}>>31'),f'{rn}=({rn}<<1)|({rn}>>31);']
-        dest={0x0A:20,0x1A:19,0x2A:16,0x5A:53,0x6A:18,0x0E:17}.get(k)
+        dest={0x0A:20,0x1A:19,0x2A:16,0x5A:53,0x6A:18}.get(k)
         if dest is not None: return [f"r[{dest}]={rn};"]
         dest={0x06:20,0x16:19,0x26:16,0x56:53,0x66:18}.get(k)
         if dest is not None: return [f"r[{dest}]=read(ram,{rn},4); {rn}+=4;"]

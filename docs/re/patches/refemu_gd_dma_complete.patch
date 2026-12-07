@@ -1,0 +1,25 @@
+diff --git a/core/reios/gdrom_hle.cpp b/core/reios/gdrom_hle.cpp
+--- a/core/reios/gdrom_hle.cpp
++++ b/core/reios/gdrom_hle.cpp
+@@ -4,6 +4,7 @@
+ 	Bits and pieces from redream (https://github.com/inolen/redream)
+ */
+ 
+ #include <cstdio>
++#include <cstdlib>
+ #include "types.h"
+ #include "hw/sh4/sh4_mem.h"
+@@ -108,6 +109,13 @@ static int schedCallback(int tag, int cycles, int jitter, void *arg)
+ 	{
+ 		gd_hle_state.result[3] = GDC_WAIT_INTERNAL;
+ 		SecNumber.Status = GD_STANDBY;
+ 		gd_hle_state.status = GDC_COMPLETE;
++		static const bool trace = std::getenv("VF3_GDREAD_TRACE") != nullptr;
++		if (trace)
++			std::fprintf(stderr, "[vf3gd] complete cycle %llu fad %06x count %u dest %08x\n",
++				(unsigned long long)sh4_sched_now64(),
++				gd_hle_state.multi_read_sector - gd_hle_state.multi_read_total,
++				gd_hle_state.multi_read_total,
++				gd_hle_state.multi_read_offset - gd_hle_state.multi_read_total * 2048);
+ 	}
+ 	gd_hle_state.result[2] = (gd_hle_state.multi_read_total - gd_hle_state.multi_read_count) * 2048;

@@ -14,6 +14,7 @@ extern int vf3_matrix_family_readable(uint32_t entry, vf3_matrix_state *state,
 #include "sys/aica_arm.h"
 #include "sys/aica_mixer.h"
 #include "sys/aica_model.h"
+#include "sys/asic_irq.h"
 #include "sys/bios_syscall.h"
 #include "sys/maple_hle.h"
 
@@ -75,8 +76,7 @@ static struct {
     uint32_t readable_root;      /* route one root through the readable family router */
     vf3_gdrom *gd;               /* optional GD-ROM model behind the BIOS vector */
     unsigned bios_calls;
-    uint32_t iml2;               /* SB_IML2NRM as last written */
-    uint32_t istnrm;             /* ASIC normal interrupt status (SB_ISTNRM): pending events the model raised */
+    vf3_asic_irq asic_irq;
     unsigned render_started;     /* STARTRENDER writes not yet taken by the caller */
     unsigned render_starts_total; /* every STARTRENDER write of the run */
     uint32_t maple_list;         /* SB_MDSTAR as last written */
@@ -466,7 +466,6 @@ static uint32_t device_read(void *context, uint32_t address, unsigned size)
     if ((address & 0x1FFFFFFFu) == 0x005F8004u) return 0x11u;
     /* Holly's system-bus revision selects the retail TA memory layout. */
     if ((address & 0x1FFFFFFFu) == 0x005F689Cu && spg_status) return 0x0Bu;  /* SB_SBREV */
-    if ((address & 0x1FFFFFFFu) == 0x005F6910u) return machine.iml2;
     if ((address & 0x1FFFFFFFu) == 0x005F6C18u) return machine.maple_mdst;   /* SB_MDST */
     if ((address & 0x1FFFFFFFu) == 0x005F810Cu) {
         if (spg_status && machine.cur) return spg_status(machine.cur->budget);
@@ -475,9 +474,11 @@ static uint32_t device_read(void *context, uint32_t address, unsigned size)
     /* TA_ITP_CURRENT supplies the SDK's background parameter destination. */
     if ((address & 0x1FFFFFFFu) == 0x005F8138u && ta_itp_current)
         return ta_itp_current();
-    if ((address & 0x1FFFFFFFu) == 0x005F6900u) {
-        if (getenv("VF3_ASICLOG") && (machine.istnrm & ~8u)) fprintf(stderr, "istnrm read %08x\n", machine.istnrm);
-        return machine.istnrm;
+    uint32_t asic_value;
+    if (vf3_asic_irq_read(&machine.asic_irq, address & 0x1FFFFFFFu, &asic_value)) {
+        if ((address & 0x1FFFFFFFu) == 0x005F6900u && (asic_value & ~8u) && getenv("VF3_ASICLOG"))
+            fprintf(stderr, "istnrm read %08x\n", asic_value);
+        return asic_value;
     }
     if ((address & 0x1FFFFFFFu) >= GD_REG_BASE && (address & 0x1FFFFFFFu) < GD_REG_BASE + 0x120u) {
         /* The GD-ROM's own register block.  The game's GDFS driver drives the
@@ -550,7 +551,7 @@ static void dma2_ch2_transfer(void)
     machine.sb_c2dstat = 0;
     machine.dmac_chcr2 |= 0x0200u;      /* the transfer ended */
     machine.dmac_dmatcr2 = 0;
-    machine.istnrm |= 0x00080000u;      /* the ch2-DMA end interrupt (bit 19) */
+    vf3_native_raise_asic(0x00080000u);  /* the ch2-DMA end interrupt (bit 19) */
 }
 
 static void device_write(void *context, uint32_t address, unsigned size, uint32_t value)
@@ -656,8 +657,7 @@ static void device_write(void *context, uint32_t address, unsigned size, uint32_
     if (getenv("VF3_DMALOG") && ((address & 0x1FFFFFFFu) < 0x1FA00080u ||
                                  ((address & 0x1FFFFFFFu) >= 0x005F6800u && (address & 0x1FFFFFFFu) < 0x005F6820u)))
         fprintf(stderr, "dma: devwrite %08x = %08x%c", address, value, 10);
-    if ((address & 0x1FFFFFFFu) == 0x005F6910u) machine.iml2 = value;
-    if ((address & 0x1FFFFFFFu) == 0x005F6900u) machine.istnrm &= ~value;   /* write-1-to-clear */
+    vf3_asic_irq_write(&machine.asic_irq, address & 0x1FFFFFFFu, value);
     /* SB_LMMODE0/1 (the system bus' long mode bits): they pick the 32 bit or
      * the 64 bit path of the PVR2's texture memory window at 0x11000000. */
     if ((address & 0x1FFFFFFFu) == 0x005F6884u) {
@@ -903,7 +903,7 @@ void vf3_native_set_extra_stop(uint32_t pc) { machine.extra_stop = pc; }
 void vf3_native_set_generated_root(uint32_t entry) { machine.generated_root = entry; }
 void vf3_native_set_readable_root(uint32_t entry) { machine.readable_root = entry; }
 void vf3_native_set_budget(unsigned steps) { machine.budget = steps; }
-void vf3_native_raise_asic(uint32_t mask) { machine.istnrm |= mask; }
+void vf3_native_raise_asic(uint32_t mask) { machine.asic_irq.pending |= mask; }
 int vf3_native_gd_attached(void) { return machine.gd != NULL; }
 void vf3_native_aica_poke(uint32_t offset, uint32_t value) { if (offset <= AICA_RAM_LEN - 4) memcpy(aica_ram + offset, &value, 4); }
 
@@ -1155,8 +1155,8 @@ void vf3_native_aica_arm_stats(unsigned *instructions, uint64_t *cycles,
 
 /* The register file, for tests and for a save state. */
 const vf3_aica_model *vf3_native_aica_model(void) { aica_ensure(); return &aica_model; }
-uint32_t vf3_native_asic_pending(void) { return machine.istnrm; }
-uint32_t vf3_native_asic_iml2(void) { return machine.iml2; }
+uint32_t vf3_native_asic_pending(void) { return machine.asic_irq.pending; }
+uint32_t vf3_native_asic_iml2(void) { return machine.asic_irq.level2_mask; }
 unsigned vf3_native_take_render(void) { const unsigned n = machine.render_started; machine.render_started = 0; return n; }
 uint32_t vf3_native_current_pc(void)
 {
@@ -1348,8 +1348,7 @@ int vf3_native_tick_run(uint8_t *ram, const uint32_t regs[37], uint32_t entry, u
          * ASIC's pending bits) must survive the handler's return */
         const typeof(machine) inner = machine;
         machine = saved;
-        machine.istnrm = inner.istnrm;
-        machine.iml2 = inner.iml2;
+        machine.asic_irq = inner.asic_irq;
         machine.render_started = inner.render_started;
         machine.render_starts_total = inner.render_starts_total;
         machine.maple_list = inner.maple_list;

@@ -127,6 +127,8 @@ def main() -> int:
     ap.add_argument("--verbose", action="store_true",
                     help="list every entry, not only the problems")
     tables = ap.add_mutually_exclusive_group()
+    tables.add_argument("--pc", nargs="+", type=lambda value: int(value, 16), metavar="PC",
+                        help="audit individual guest PCs, including the fallback adapter")
     tables.add_argument("--camera-dispatch", type=Path, metavar="IMAGE",
                         help="audit the camera dispatch table in the retail image")
     tables.add_argument("--stage-dispatch", type=Path, metavar="IMAGE",
@@ -137,8 +139,12 @@ def main() -> int:
 
     order = chain_order()
     mods = module_sets()
-    if args.camera_dispatch or args.stage_dispatch:
-        if args.camera_dispatch:
+    if args.pc or args.camera_dispatch or args.stage_dispatch:
+        if args.pc:
+            if any(not 0 <= pc <= 0xffffffff for pc in args.pc):
+                ap.error("--pc values must fit in 32 bits")
+            targets = [(f"0x{pc:08x}", f"{pc:x}") for pc in args.pc]
+        elif args.camera_dispatch:
             from flycast_camera_state import camera_modes
             targets = [(f"{mode:2d}", address) for mode, address in
                        enumerate(camera_modes(args.camera_dispatch.read_bytes()))]

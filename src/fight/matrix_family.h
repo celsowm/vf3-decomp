@@ -51,6 +51,9 @@ void vf3_matrix_load(vf3_matrix_state*,const vf3_ram_map*,unsigned,uint32_t);
 void vf3_matrix_store(vf3_matrix_state*,const vf3_ram_map*,unsigned,uint32_t);
 void vf3_matrix_move(vf3_matrix_state*,unsigned,unsigned);
 void vf3_matrix_swap(vf3_matrix_state*);
+/* SH-4 LDC to SR. A bank transition requires both register banks. */
+int vf3_sh4_ldc_sr(vf3_matrix_state *s, uint32_t value);
+int vf3_sh4_ldcl_sr(vf3_matrix_state *s, const vf3_ram_map *ram, unsigned reg);
 int vf3_matrix_adapter(uint32_t,vf3_matrix_state*,const vf3_ram_map*);
 int vf3_fight_adapter(uint32_t,vf3_matrix_state*,const vf3_ram_map*);
 int vf3_fight_adapter_contains(uint32_t);
