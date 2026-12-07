@@ -61,6 +61,7 @@ typedef vf3_ram_stop (*vf3_irq_runner)(vf3_ram_cpu *cpu, const vf3_ram_bus *bus,
 
 typedef struct {
     vf3_sh4_irq_context context;   /* SPC, SSR, SGR and INTEVT of this entry */
+    int entered;                   /* the CPU took the vector and the runner ran */
     vf3_ram_stop stop;             /* how the executor ended */
     uint64_t instructions;         /* the handler's own instruction count */
     uint32_t fault_address;        /* the executor's bus fault, if any */
@@ -93,5 +94,32 @@ int vf3_irq_deliver(vf3_matrix_state *cpu, const vf3_ram_map *ram,
  * An exhausted countdown (0xFFFFFFFF) is the boundary route's and is left
  * alone. */
 void vf3_irq_charge(vf3_matrix_state *cpu, uint64_t instructions);
+
+/* The host's poll policy, which is what the scheduler installs behind
+ * vf3_sh4_irq_poll_hook: try to deliver, and decide whether the translated
+ * body may continue.  The pieces are bound here rather than read from the
+ * host's globals so the policy is proved by a test.
+ *
+ * `asic` is a snapshot of the machine's ASIC registers; the caller refreshes
+ * it before every poll, because the handler's acknowledgement lands in the
+ * machine, not in this copy.  `runner` is the executor binding (NULL until a
+ * host links one, and then the hook is not installed at all). */
+typedef struct {
+    const vf3_ram_map *ram;      /* the tick's map (vf3_native_bus_map) */
+    vf3_asic_irq asic;           /* the machine's ASIC registers, refreshed */
+    uint32_t vbr;
+    uint64_t instruction_limit;  /* must cover the handler */
+    vf3_irq_runner runner;
+    void *arg;
+    vf3_irq_delivery last;       /* the last attempt, for the host's log */
+    unsigned deliveries;         /* handlers that were entered */
+} vf3_irq_host;
+
+/* Returns 1 when the guest may continue at resume_pc (no event was eligible,
+ * or the handler returned), 0 when the handler did not finish and the body
+ * must stop at the write.  A delivery that was entered is charged to the
+ * countdown whatever its outcome, because the handler's time was spent. */
+int vf3_irq_host_poll(vf3_irq_host *host, vf3_matrix_state *cpu,
+                      uint32_t resume_pc);
 
 #endif

@@ -37,7 +37,17 @@ typedef struct {
     vf3_ram_stop stop;
     uint64_t instructions;
     uint32_t write_r0;
+    uint32_t write_macl;
 } stub;
+
+static vf3_irq_host *boundary_host;
+static unsigned boundary_polls;
+
+static int boundary_hook(vf3_matrix_state *cpu, uint32_t resume_pc)
+{
+    ++boundary_polls;
+    return vf3_irq_host_poll(boundary_host, cpu, resume_pc);
+}
 
 static vf3_ram_stop stub_run(vf3_ram_cpu *cpu, const vf3_ram_bus *bus,
                              uint32_t return_pc, uint64_t instruction_limit,
@@ -87,6 +97,7 @@ static vf3_ram_stop stub_run(vf3_ram_cpu *cpu, const vf3_ram_bus *bus,
         cpu->pc = cpu->spc + 2u;
     }
     if (s->write_r0) cpu->r[0] = s->write_r0;
+    if (s->write_macl) cpu->macl = s->write_macl;
     return s->stop;
 }
 
@@ -169,6 +180,7 @@ int main(void)
     s.instructions = 37;
     s.mode = STUB_RTE;
     vf3_irq_delivery d;
+    vf3_irq_host host;
     CHECK(!vf3_irq_deliver(&cpu, &map, &asic, VF3_SH4_BOOT_VBR, cpu.pc, 4096, stub_run, &s, &d));
     CHECK(s.calls == 0 && cpu.pc == 0x0C063180u && cpu.v[0] == 0 && vf3_sh4_intevt == 0);
 
@@ -292,6 +304,105 @@ int main(void)
     vf3_irq_charge(&cpu, 0u);
     CHECK(cpu.budget == 7u);
     vf3_irq_charge(NULL, 5u);
+
+    /* ------------------------------------- the boundary, end to end */
+    /* A real generated body: tickgap's `ldc r0,sr` at 0x0c06317e (the site the
+     * capture shows) must commit the status, let the host deliver, and resume
+     * at 0x0c063180 with the handler's state and time in the guest.  The
+     * machine's ASIC registers are the source of the host's snapshot, so the
+     * raise and the mask write go through the port's own device model. */
+    vf3_native_raise_asic(dma_end);
+    CHECK(vf3_guest_bus_write(&map, 0x005F6930u, 4, dma_end));   /* SB_IML6NRM */
+    memset(&host, 0, sizeof host);
+    host.ram = &map;
+    host.vbr = VF3_SH4_BOOT_VBR;
+    host.instruction_limit = 4096;
+    host.runner = stub_run;
+    host.arg = &s;
+    vf3_native_asic_snapshot(&host.asic);
+    CHECK(host.asic.pending == dma_end && host.asic.level6_mask == dma_end);
+    CHECK(vf3_irq_host_poll(NULL, &cpu, 0) == 1);
+    {
+        vf3_irq_host bare;
+        memset(&bare, 0, sizeof bare);
+        CHECK(vf3_irq_host_poll(&bare, &cpu, 0) == 1);           /* nothing bound */
+    }
+    boundary_host = &host;
+    vf3_sh4_irq_poll_hook = boundary_hook;
+
+    /* Delivered: the handler runs, its time leaves the slice, and the body
+     * continues at 0x0c063180 through the rest of its epilogue. */
+    vf3_matrix_state b;
+    memset(&b, 0, sizeof b);
+    b.bank_known = 1;
+    b.budget = 1000u;
+    b.v[0] = 0x60000000u;      /* the restored SR: IMASK 0, as the capture shows */
+    b.v[14] = 0xDEADBEEFu;
+    b.v[15] = 0x0C200400u;
+    b.v[16] = 0x0C063192u;     /* PR: where the body returns */
+    b.v[17] = 0x600000E0u;     /* IMASK 14 when the DMA raises its bit */
+    b.v[19] = 0x11111111u;     /* MACL: the body never touches it */
+    s.write_r0 = 0;
+    s.write_macl = 0x0BADF00Du;
+    s.mode = STUB_RTE;
+    s.stop = VF3_RAM_RTE;
+    s.instructions = 250;
+    boundary_polls = 0;
+    const unsigned calls_before = s.calls;
+    CHECK(vf3_tickgap_adapter(0x0c06317eu, &b, &map));
+    CHECK(boundary_polls == 1 && s.calls == calls_before + 1u);
+    CHECK(host.deliveries == 1 && host.last.entered &&
+          host.last.stop == VF3_RAM_RTE);
+    CHECK(s.pc == VF3_SH4_INTERRUPT_VECTOR && s.ssr == 0x60000000u);
+    CHECK(s.spc == 0x0C063180u);
+    CHECK(b.v[17] == 0x60000000u);              /* the RTE restored it */
+    CHECK(b.v[19] == 0x0BADF00Du);              /* the handler's own write */
+    CHECK(b.pc == 0x0C063192u && b.v[15] == 0x0C20041Cu);
+    CHECK(b.budget == 1000u - 11u - 250u);      /* eleven body steps, then the handler */
+    CHECK(map.oob == 0);
+
+    /* Masked: the write lowers nothing, no entry happens, and the body runs on
+     * with the request still pending. */
+    vf3_matrix_state m;
+    memset(&m, 0, sizeof m);
+    m.bank_known = 1;
+    m.budget = 1000u;
+    m.v[0] = 0x600000E0u;
+    m.v[14] = 0xDEADBEEFu;
+    m.v[15] = 0x0C200400u;
+    m.v[16] = 0x0C063192u;
+    m.v[17] = 0x600000E0u;
+    boundary_polls = 0;
+    CHECK(vf3_tickgap_adapter(0x0c06317eu, &m, &map));
+    CHECK(boundary_polls == 1 && host.deliveries == 1);
+    CHECK(!host.last.entered && m.v[17] == 0x600000E0u);
+    CHECK(m.pc == 0x0C063192u && m.budget == 1000u - 11u);
+    CHECK(vf3_native_asic_pending() == dma_end);   /* nothing acknowledged it */
+
+    /* A handler that did not finish stops the body at the write. */
+    vf3_matrix_state h;
+    memset(&h, 0, sizeof h);
+    h.bank_known = 1;
+    h.budget = 1000u;
+    h.v[0] = 0x60000000u;
+    h.v[14] = 0xDEADBEEFu;
+    h.v[15] = 0x0C200400u;
+    h.v[16] = 0x0C063192u;
+    h.v[17] = 0x600000E0u;
+    h.v[19] = 0x11111111u;
+    s.write_macl = 0x0BADF00Du;
+    s.mode = STUB_STAYS;
+    s.stop = VF3_RAM_LIMIT;
+    boundary_polls = 0;
+    CHECK(!vf3_tickgap_adapter(0x0c06317eu, &h, &map));
+    CHECK(boundary_polls == 1 && host.deliveries == 2);
+    CHECK(host.last.entered && host.last.stop == VF3_RAM_LIMIT);
+    CHECK(h.failed_pc == 0x0c06317eu);
+    CHECK(h.v[17] == 0x70000000u && h.pc == VF3_SH4_INTERRUPT_VECTOR);
+    CHECK(h.v[19] == 0x0BADF00Du);
+    CHECK(h.budget == 1000u - 2u - 250u);
+    vf3_sh4_irq_poll_hook = NULL;
+    boundary_host = NULL;
 
     free(ram);
     puts("interrupt route to the RAM executor: PASS");
