@@ -1,0 +1,56 @@
+[
+ {
+  "name": "the_poll_shim_forgoes_the_asic_snapshot",
+  "subs": [
+   [
+    "    vf3_native_asic_snapshot(&st->host.asic);\n    return vf3_irq_host_poll(&st->host, cpu, resume_pc);",
+    "    (void)st;\n    return vf3_irq_host_poll(&st->host, cpu, resume_pc);"
+   ]
+  ]
+ },
+ {
+  "name": "a_null_runner_arms_the_route",
+  "subs": [
+   [
+    "    g_armed = (st && runner) ? st : NULL;\n    vf3_sh4_irq_poll_hook = g_armed ? host_poll_shim : NULL;",
+    "    g_armed = st ? st : NULL;\n    vf3_sh4_irq_poll_hook = g_armed ? host_poll_shim : NULL;"
+   ]
+  ]
+ },
+ {
+  "name": "arm_drops_the_bound_runner",
+  "subs": [
+   [
+    "        st->host.runner = runner;\n        st->host.arg = arg;",
+    "        st->host.runner = NULL;\n        st->host.arg = arg;"
+   ]
+  ]
+ },
+ {
+  "name": "the_poll_hook_installs_unconditionally",
+  "subs": [
+   [
+    "    vf3_sh4_irq_poll_hook = g_armed ? host_poll_shim : NULL;",
+    "    vf3_sh4_irq_poll_hook = host_poll_shim;"
+   ]
+  ]
+ },
+ {
+  "name": "a_poll_is_not_routed_to_the_host",
+  "subs": [
+   [
+    "    vf3_native_asic_snapshot(&st->host.asic);\n    return vf3_irq_host_poll(&st->host, cpu, resume_pc);",
+    "    vf3_native_asic_snapshot(&st->host.asic);\n    return 0;"
+   ]
+  ]
+ },
+ {
+  "name": "disarm_leaves_the_poll_hook_installed",
+  "subs": [
+   [
+    "    if (g_armed == NULL) vf3_sh4_irq_poll_hook = NULL;\n}",
+    "    (void)g_armed;\n}"
+   ]
+  ]
+ }
+]

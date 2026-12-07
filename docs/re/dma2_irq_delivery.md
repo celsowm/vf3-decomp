@@ -301,13 +301,101 @@ python tools/mutate.py --port src/fight/native_tick.c --exe build/vf3irqroute.ex
   --mutations tests/native_asic_snapshot_mutations.json --target vf3irqroute
 ```
 
-One boundary remains, and it is a build one: the executor
-(`tools/recomp`, gitignored) has no checkout in this workspace, so nothing can
-bind `vf3_ram_execute` as the runner and the hook is not installed.  When it
-is available the wiring is: store `vf3_ram_execute` (behind a shim that drops
-the runner's `arg`) in the host's runner slot, fill `vf3_irq_host` from the
-tick's map and `vf3_native_asic_snapshot`, install `vf3_irq_host_poll` as
-`vf3_sh4_irq_poll_hook`, and pick an instruction limit that covers the
-handler.  `slice_hook` still dispatches the ASIC subroutine until then.  The
-intro delay has not been measured on this route.
+One boundary was a build one, and it is built now: the wiring lives in
+`src/host/irq_host.{c,h}` (the host's glue, pure C) and `ram_exec_runner.c`
+(the shim, built only under the `VF3_EXECUTOR` CMake option, which links the
+executor's `tools/recomp/ram_executor.cpp` and the dream-recomp archives into
+`vf3sdl`).  Arming the route is a single call that builds the tick's map from
+`vf3_native_bus_map`, installs `vf3_sh4_irq_poll_hook` with a shim that
+refreshes the ASIC snapshot from the machine before each poll, and sets
+`g_events.irq_through_vector` so `dispatch_asic` *parks* the ASIC bit and lets
+the SR-write boundary deliver it, instead of double-dispatching the handler
+directly:
+
+```c
+vf3_irq_host_arm(&g_irq_host, ram, VF3_SH4_BOOT_VBR,
+                 VF3_IRQ_HOST_INSTRUCTION_LIMIT, vf3_executor_irq_runner(), NULL);
+g_events.irq_through_vector = 1;
+```
+
+```powershell
+cmake -B build -DVF3_EXECUTOR=ON -DVF3_DREAM_RECOMP=refs/dream-recomp
+cmake --build build --target vf3sdl
+$env:VF3_IRQ_VECTOR='1'; .\build\vf3sdl.exe --assets build\vf3_assets --headless --frames N
+```
+
+The route is gated behind `VF3_EXECUTOR` (link) and `VF3_IRQ_VECTOR` (arm), so
+the default host build is unchanged: without the option the runner shim is not
+compiled, arming is never called, `irq_through_vector` stays off and
+`dispatch_asic` runs the ASIC subroutine as before.  The route logic itself is
+proved by `vf3irqroute` (25/25) and the new host glue by `vf3irqhost`
+(6/6 mutations, `tests/irq_host_mutations.json`):
+
+```powershell
+cmake --build build --target vf3irqhost
+.\build\vf3irqhost.exe
+python tools/mutate.py --port src/host/irq_host.c --exe build/vf3irqhost.exe `
+  --mutations tests/irq_host_mutations.json --target vf3irqhost
+```
+
+The decisive fact that makes a vector delivery dispatch the real handler
+rather than the stub is that the **live boot registers it**: a headless
+`--dump-ram` at frame 200 has slot `0x8C00F624` = `0x0C06423A` and
+`0x8C00F634` = `0x0C0460E8`, and every slot matches the reference booted state
+(`python tools/irq_slot.py port200_ram.bin --ref ref47_ram.bin`: "slots that
+differ port vs ref (0)").  The 3-frame early boot still carries the default
+stub, which is why an isolated delivery into that frozen snapshot spins in the
+boot blob - the delivery has to be made in the live host, after registration.
+The armed host boots headless to the same per-frame guest counts as the
+default (no stall) and prints a delivery count at the end of the run.
+
+The intro delay has not yet been measured on this route: that needs the
+instrumented Flycast (`tools/emu`) and fresh captures of the reference's 36
+per-`ST0C.TEX`-interval entries to compare step counts and elapsed cycles.
+
+## What the vector's code actually does (2026-12-07)
+
+Running the real executor against the port's own `--dump-ram` image answers
+why an isolated delivery does not return, and it pins the exact word the live
+wiring needs.  `tools/irq_slot.py` reads the route out of a flat 16 MiB RAM
+image (a port `--dump-ram`, or a `flycast_ram.py --dump` of a reference
+savestate) and diffs it against a second image:
+
+```powershell
+python tools/irq_slot.py C:\...\port_ram.bin --ref C:\...\ref47_ram.bin
+```
+
+The dispatcher that the trampoline reaches (`0x0C004C66`, the SDK entry the
+boot copies into low RAM) reads CCN INTEVT (`0xFF000028`), stores it at
+`[0x8C00FA18]`, then hands `0x0C004058` the event.  That routine indexes the
+SDK's *event table* at `0x8C00F5C0` with the event shifted right by three and
+**added** to the base - it does not scale by four:
+
+    slot = 0x8C00F5C0 + (event >> 3)
+
+so event `0x320` (channel-2 DMA end) is slot `0x8C00F624`, and it jumps to the
+word stored there.  The default, unregistered slot holds the stub
+`0xAC004054` (`rts; mov #1,r0` - "no handler").  The reference's booted state
+(a `vf3_47` capture in the intro) has slot `0x8C00F624` = **`0x0C06423A`**,
+the ASIC normal-interrupt handler, and slot `0x8C00F634` (event `0x3A0`)
+carries the complementary finish - exactly the two handlers `frame_events`
+already runs (`asic_entry` and `asic2_entry`).
+
+The port's early `--dump-ram` (the 3-frame headless boot) still has the
+default stub in every slot, because the game registers its handlers on its
+own during startup, after the port's capture stops.  A synthetic delivery
+into that early state therefore dispatches the stub (returns 1, wipes
+INTEVT, restores the SDK's thread context at `0xAC00F560`) and then resumes a
+**stale context** - the port's boot code - so the executor spins in the boot
+blob (a 128-instruction cycle around `0x0C004182`, never RTE).  That is not a
+defect in the route; it is evidence the delivery has to be made in the live
+host, at the real point in the boot where the game has registered its
+handlers, not into a frozen early snapshot.
+
+The tool also confirms the trampoline bytes at `VBR+0x600` (`0x8C00FA00`) are
+identical port vs reference, and that both record the interrupt-stack pointer
+`0x8C00E000` at `[0x8C00FA1C]`/`[0x8C00F520]`.  The measure of a correct
+delivery is therefore: the executor enters `0x8C00FA00`, the slot `0x8C00F624`
+holds `0x0C06423A` in the live boot, and the run returns to the interrupted
+`0x0C063180`.
 

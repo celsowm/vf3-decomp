@@ -42,6 +42,9 @@
 #include "sys/frame_events.h"
 #include "sys/gdrom_hle.h"
 #include "sys/native_assets.h"
+#ifdef VF3_EXECUTOR
+#include "host/irq_host.h"
+#endif
 
 #define DEFAULT_GBR 0x0C16B880u        /* the fight tasks' global-state block */
 #define DEFAULT_FPS 60                 /* the NTSC field rate the DC ran at */
@@ -188,6 +191,9 @@ static SDL_Texture *g_frame_texture;
 static Uint64 g_field_ns, g_next_present;
 static bool g_quit, g_present_failed;
 static vf3_frame_events g_events;       /* the clock and the frame events */
+#ifdef VF3_EXECUTOR
+static vf3_irq_host_state g_irq_host;   /* the executor-backed IRQ delivery route */
+#endif
 static uint64_t g_spg_epoch;
 static int g_spg_bus_accessed;
 static bool g_ta_log;
@@ -941,6 +947,22 @@ int main(int argc, char **argv)
     g_events.vblank_through_asic = 1;   /* the vblank-in is ASIC normal-interrupt bit 0x8 */
     g_events.asic2_entry = 0x8C0460E8u; /* the SDK's handler for the bits the game routes through IML2 (the Maple end) */
     g_events.cap = frames;              /* a guest that never returns (the boot) still stops */
+#ifdef VF3_EXECUTOR
+    /* The vector route delivers the pending ASIC event through the real SH-4
+     * vector (VBR+0x600) with the RAM executor, instead of running the ASIC
+     * handler directly at the slice boundary.  The live boot registers the
+     * handler (slot 0x8C00F624 = 0x0C06423A once the game is up), which is what
+     * makes a vector delivery dispatch the real handler rather than the stub
+     * (docs/re/dma2_irq_delivery.md).  It is opt-in (VF3_IRQ_VECTOR) so the
+     * default host boot is unchanged. */
+    if (getenv("VF3_IRQ_VECTOR")) {
+        vf3_irq_host_arm(&g_irq_host, ram, VF3_SH4_BOOT_VBR,
+                         VF3_IRQ_HOST_INSTRUCTION_LIMIT,
+                         vf3_executor_irq_runner(), NULL);
+        g_events.irq_through_vector = 1;
+        fprintf(stderr, "vf3sdl: IRQ delivery through VBR+0x600 (executor), poll installed\n");
+    }
+#endif
     vf3_native_set_budget_hook(slice_hook);
     /* the watchdog: it says where the guest is when the boot stops making
      * progress (the main loop cannot report that itself - it is stuck) */
@@ -1056,6 +1078,11 @@ int main(int argc, char **argv)
         status = 1;
     g_watch_run = 0;
     if (g_watch_thread) { SDL_WaitThread(g_watch_thread, NULL); g_watch_thread = NULL; }
+#ifdef VF3_EXECUTOR
+    if (g_events.irq_through_vector)
+        fprintf(stderr, "vf3sdl: IRQ deliveries through VBR+0x600: %u (last stop %d)\n",
+                g_irq_host.host.deliveries, (int)g_irq_host.host.last.stop);
+#endif
     if (g_vramlog) {
         fprintf(stderr, "vf3sdl: VRAM writes by region (address bits 24-28)\n");
         for (unsigned r = 0; r < 32u; ++r) {

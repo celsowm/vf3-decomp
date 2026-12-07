@@ -91,6 +91,12 @@ static void take_vblank(vf3_frame_events *ev, const uint32_t regs[37])
 static void dispatch_asic(vf3_frame_events *ev, const uint32_t regs[37])
 {
     if (!vf3_native_asic_pending()) return;
+    /* The vector route parks the ASIC bit here and lets the boundary after a
+     * status write deliver it through the real SH-4 vector (VBR+0x600).  The
+     * reference's 36 channel-2 DMA entries all happen right after the status
+     * restore at 0x0C06317E (docs/re/dma2_irq_delivery.md), so running the
+     * handler directly here would dispatch a second time behind that route. */
+    if (ev->irq_through_vector) return;
     run_handler(ev, ev->asic_entry, regs);
     if (ev->asic2_entry && (vf3_native_asic_pending() & vf3_native_asic_iml2())) run_handler(ev, ev->asic2_entry, regs);
 }

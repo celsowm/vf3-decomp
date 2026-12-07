@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vf3decomp C)
+project(vf3decomp C CXX)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -6618,7 +6618,13 @@ endif()
 # SDL3 is optional for replay/library builds. Keep the guest research host and
 # the standalone native port on independent switches.
 option(VF3_SDL3 "Build the guest-based SDL3 research host (vf3sdl)" OFF)
-option(VF3_NATIVE_PORT "Build the standalone native fight port (vf3port)" OFF)
+# Link the RAM executor (dream-recomp's dev interpreter) into vf3sdl and arm
+# the IRQ delivery route through the real SH-4 vector (docs/re/dma2_irq_delivery.md).
+# Point VF3_DREAM_RECOMP at the patched dream-recomp checkout whose archives
+# tools/recomp/probe_ram_irq.ps1 links; defaults to refs/dream-recomp.
+set(VF3_DREAM_RECOMP "${CMAKE_SOURCE_DIR}/refs/dream-recomp" CACHE PATH
+    "dream-recomp checkout with a built dev-interpreter runtime")
+option(VF3_EXECUTOR "Link the RAM executor into vf3sdl for vector IRQ delivery" OFF)
 if (VF3_SDL3 OR VF3_NATIVE_PORT)
     find_package(SDL3 3.4 CONFIG QUIET)
     if (NOT SDL3_FOUND)
@@ -6685,9 +6691,38 @@ if (VF3_NATIVE_PORT AND WIN32)
 endif()
 
 if (VF3_SDL3)
-    add_executable(vf3sdl src/host/sdl3_host.c src/host/sdl3_input.c src/render/pvr2.c src/render/ta.c src/sys/frame_events.c)
+    set(VF3SDL_SOURCES src/host/sdl3_host.c src/host/sdl3_input.c src/render/pvr2.c src/render/ta.c src/sys/frame_events.c src/host/irq_host.c)
+    add_executable(vf3sdl ${VF3SDL_SOURCES})
     target_link_libraries(vf3sdl PRIVATE vf3core SDL3::SDL3)
     add_dependencies(vf3sdl vf3assets)
+
+    if (VF3_EXECUTOR)
+        # The executor bridge: the C runner shim plus dream-recomp's dev
+        # interpreter, exactly the archive set tools/recomp/probe_ram_irq.ps1
+        # links (mirror the probe's flags: -DDREAM_DEV_INTERPRETER=1, C++20,
+        # runtime include path).
+        set(VF3_DR "${VF3_DREAM_RECOMP}")
+        set(VF3_DR_BUILD "${VF3_DR}/build")
+        set(VF3_DR_ARCHIVES
+            "${VF3_DR_BUILD}/runtime/libdream_runtime.a"
+            "${VF3_DR_BUILD}/third_party/libchdr/libchdr-static.a"
+            "${VF3_DR_BUILD}/third_party/libchdr/deps/lzma-26.02/libchdr-lzma.a"
+            "${VF3_DR_BUILD}/third_party/libchdr/deps/miniz-3.1.2/libminiz.a"
+            "${VF3_DR_BUILD}/third_party/libchdr/deps/zstd-1.5.7/libzstd.a"
+            "${VF3_DR_BUILD}/translator/libdream_sh4_decoder.a")
+        target_sources(vf3sdl PRIVATE
+            src/host/ram_exec_runner.c
+            "${CMAKE_SOURCE_DIR}/tools/recomp/ram_executor.cpp")
+        target_compile_definitions(vf3sdl PRIVATE VF3_EXECUTOR=1 DREAM_DEV_INTERPRETER=1)
+        target_compile_features(vf3sdl PRIVATE cxx_std_20)
+        target_include_directories(vf3sdl PRIVATE "${VF3_DR}/runtime/include")
+        foreach (arc ${VF3_DR_ARCHIVES})
+            if (NOT EXISTS "${arc}")
+                message(FATAL_ERROR "Missing executor archive: ${arc}. Build dream-recomp (see tools/recomp/probe_ram_irq.ps1) and apply docs/re/patches/dream_recomp_rte_slot.patch.")
+            endif()
+        endforeach()
+        target_link_libraries(vf3sdl PRIVATE ${VF3_DR_ARCHIVES})
+    endif()
 
     # The host's keyboard: the SDL events it turns into the pad's wire format
     # (the wire's own test, tests/maple_input_replay.c, drives the Maple model).
@@ -7759,6 +7794,8 @@ target_link_libraries(vf3guestbus PRIVATE vf3core)
 
 add_executable(vf3irqroute tests/irq_route_test.c)
 target_link_libraries(vf3irqroute PRIVATE vf3core)
+add_executable(vf3irqhost tests/irq_host_test.c src/host/irq_host.c)
+target_link_libraries(vf3irqhost PRIVATE vf3core)
 
 add_executable(vf3taskvm tests/taskvm_replay.c)
 target_link_libraries(vf3taskvm PRIVATE vf3core)
