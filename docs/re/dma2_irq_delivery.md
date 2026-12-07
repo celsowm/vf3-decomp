@@ -3,9 +3,12 @@
 The Flycast capture `extract/analysis/intro_dma2_irq_ref/run.log` is the
 reference for this study. Between `ST0C.TEX` completing and `ST_ETC.BIN`
 starting, channel 2 DMA asserts its normal ASIC bit 36 times. At each
-assertion the SH-4 has `IMASK=14`; the DMA bit is enabled on the ASIC's
-level 6 route. All 36 interrupt entries have event `0x320`, `IMASK=0`,
-and resume PC `0x0c063180`, the instruction after `ldc r0,sr`.
+assertion the SH-4 is in kernel mode with `SR = 0x600000E0` (`IMASK=14`,
+`BL` clear), so the freshly raised bit is worth nothing until an SR write
+lowers the mask; the DMA bit is enabled on the ASIC's level 6 route. All 36
+interrupt entries happen right after the same status restore - event `0x320`
+with `SSR = 0x60000000` (`IMASK=0`) and resume PC `0x0c063180`, the
+instruction after `ldc r0,sr` at `0x0c06317e`.
 See [the capture procedure](boot_sdl_intro.md#repeat-flycast-capture-through-the-first-attract-fight).
 
 ## What the runtime does today
@@ -13,8 +16,9 @@ See [the capture procedure](boot_sdl_intro.md#repeat-flycast-capture-through-the
 | Component | Behavior and consequence |
 |---|---|
 | `native_tick.c`, `dma2_ch2_transfer` | Copies the data and sets `SB_ISTNRM` bit 19 immediately. Keep that assertion separate from CPU acceptance. |
-| `native_tick.c`, `device_read` and `device_write` | The normal ASIC register model now stores `SB_IML2NRM`, `SB_IML4NRM` and `SB_IML6NRM`. It can select the eligible event from SR and the guest's mask writes. The slice dispatcher does not call that selector yet. |
-| `tickgap_adapters.c`, label `P_0c06317e` | Calls the shared SR write helper and continues at `P_0c063180`. There is no interrupt check between the instructions yet. |
+| `native_tick.c`, `device_read` and `device_write` | The normal ASIC register model now stores `SB_IML2NRM`, `SB_IML4NRM` and `SB_IML6NRM`. It can select the eligible event from SR and the guest's mask writes. `0x1F000028` (`0xFF000028`) serves `vf3_sh4_intevt`, the CCN's INTEVT word the entry publishes; the slice dispatcher does not call the selector yet. |
+| `tickgap_adapters.c`, label `P_0c06317e` | Calls `vf3_sh4_ldc_sr_at` with the continuation `0x0c063180` (the generator emits the `_at` form for every `ldc Rn,SR` now), so the write commits the restored SR and then polls the interrupt seam. |
+| `vf3_gap_b01/b04` `ldc.l` sites | Call `vf3_sh4_ldcl_sr_at` with the next PC (`0x0c010e34`, `0x0c100baa`); the load, the address increment and the SR commit happen before the poll. |
 | `frame_events.c`, `dispatch_asic` | Runs a host-selected guest subroutine for a pending normal interrupt at the slice boundary. That entry is not SH-4 exception entry and it does not check SR or the level 6 mask. |
 | `sdl3_host.c`, `run_handler` and `slice_hook` | Runs the subroutine with a synthetic return address and charges a full slice at budget exhaustion. A hook invoked halfway through a slice cannot use that full-slice accounting. |
 
@@ -77,8 +81,9 @@ cmake --build build --target vf3asicirq vf3sdl
 one step for the adapter dispatcher and one for the guest instruction,
 then checks the resume PC, writable SR bits, bank selection, and the
 address increment when an SR load changes banks. A focused link against
-the rebuilt SR helper, `tickgap` and `gap_b01` objects passed. The SR
-helper does not accept or enter an interrupt yet.
+the rebuilt SR helper, `tickgap` and `gap_b01` objects passed. The helper
+polls the host's seam after every write that names its continuation
+(below); a write that cannot name one stays local.
 
 `src/sys/sh4_irq.c` implements the isolated CPU entry transition. With a
 pending and eligible ASIC event it saves `SPC`, `SSR` and `SGR`, sets
@@ -206,8 +211,79 @@ python tools/mutate.py --port src/sys/guest_bus.c --exe build/vf3guestbus.exe `
   --mutations tests/guest_bus_mutations.json --target vf3guestbus
 ```
 
-Two boundaries remain. The bus is not mounted on `vf3sdl` yet: `slice_hook`
-still dispatches the ASIC subroutine and the executor still needs the live
-register file, the exception registers and the instruction accounting of
-gates 3 and 4 above. The intro delay has not been measured on this route.
+## The delivery route
+
+`src/sys/irq_route.{h,c}` is the CPU-to-executor seam.
+`vf3_irq_deliver` asks the entry (`vf3_sh4_enter_asic_irq`) for an entry at
+`VBR+0x600`, exports the port's register file into the executor's
+`vf3_ram_cpu`, attaches the port's own bus, runs the injected runner with the
+exception frame set and the resumed PC as its return sentinel, imports the
+result, and accepts the run only when the executor ends on the guest's `RTE`
+(or a plain return) **and** the CPU is back at the saved `SPC`.  Anything else
+- an exhausted budget, a bus fault, an RTE to another PC - is refused with the
+partial state kept and the stop reason, fault address and width recorded in
+`vf3_irq_delivery`.
+
+The register layout is the port's: `v[0..15]` are r0-r15, `v[16]` PR, `v[17]`
+SR, `v[18]` FPSCR, `v[19]` MACL, `v[20]` MACH, `v[21..36]` FR0-FR15,
+`v[37..52]` XF0-XF15 and `v[53]` FPUL.  The export/import round trip keeps
+every one of them plus the inactive bank, `GBR` and the exception registers.
+`vf3_irq_charge` takes the handler's own instruction count out of the live
+countdown, so a handler taken mid-slice is time the slice really spent; a
+delivery made from the boundary hook charges after the hook has refilled the
+countdown, and an exhausted countdown is left to that hook.
+
+The trigger is the status write, because that is where the reference accepts
+the interrupt (`UpdateSR`, with the new SR and bank already in place): the
+generated `ldc Rn,SR` calls `vf3_sh4_ldc_sr_at` with the PC the guest
+continues at, and the helper commits SR (bank swap included) and then asks
+`vf3_sh4_irq_poll`, whose hook the host installs.  A write without a known
+continuation (the memory form, or an older generated site) never polls, and a
+poll raised while a handler is being delivered is ignored, so the handler's
+own SR writes cannot nest a second entry.  A hook that cannot finish the
+handler returns 0, and the translated body stops at the write with
+`failed_pc = 0x0c06317e`; the delivery keeps the partial handler state for
+the host to resume.  The measured site is the one divergence from a clean
+regeneration of `tickgap_adapters.c`: `0x0c06317e` now carries
+`0x0c063180`, and `tools/oracle/translate_adapters.py` emits the same form
+for every register-form `ldc Rn,SR` and the next PC for every memory-form
+`ldc.l @Rn+,SR`.
+
+The failure arm is a fault, not a resume.  By the time the runner stops, the
+entry has changed SR and the PC and the handler may have written memory, so
+there is nothing to roll back; the route imports what the handler did, and the
+generated site stops at the write with `failed_pc` naming it.  Re-running that
+write is not a retry: the write already retired, and for the memory form even
+the address increment would happen twice.  Give the executor a limit that
+covers the handler (the measured DMA handler is short) and treat a non-`RTE`
+stop as the fault it is.
+
+`vf3sh4sr` proves the seam: the write that names its continuation polls once
+with that PC, the memory form polls with its own next PC (after the load's
+address increment and the status commit), the local write does not poll, a
+refused bank write does not, and a stopped handler fails the helper.
+`vf3irqroute` proves the route with a
+stub runner that plays the kernel's RTE: entry PC, exception bank, saved
+`SPC`/`SSR`/`SGR`/`INTEVT`, both register banks, the port's bus, the return
+contract, the failure arms and the charge.  18/18 mutations of the route,
+10/10 of the SR seam and 7/7 of the entry are caught.
+
+```powershell
+cmake --build build --target vf3irqroute vf3sh4sr vf3sh4irq vf3guestbus
+.\build\vf3irqroute.exe
+.\build\vf3sh4sr.exe
+python tools/mutate.py --port src/sys/irq_route.c --exe build/vf3irqroute.exe `
+  --mutations tests/irq_route_mutations.json --target vf3irqroute
+python tools/mutate.py --port src/sys/sh4_sr.c --exe build/vf3sh4sr.exe `
+  --mutations tests/sh4_sr_mutations.json --target vf3sh4sr
+```
+
+Two boundaries remain.  The host installs neither the poll hook nor a runner:
+`slice_hook` still dispatches the ASIC subroutine, and the executor
+(`tools/recomp`, gitignored) has no checkout in this workspace, so
+`vf3_irq_deliver` cannot be handed the real `vf3_ram_execute` here.  The
+wiring is: install the hook; in it, call `vf3_irq_deliver` with the live
+`vf3_matrix_state`, the tick's RAM map, the ASIC and `VF3_SH4_BOOT_VBR`, then
+`vf3_irq_charge` the delivery's instruction count.  The intro delay has not
+been measured on this route.
 

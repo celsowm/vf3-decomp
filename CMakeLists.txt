@@ -213,6 +213,7 @@ add_library(vf3core STATIC
     src/sys/sh4_irq.c
     src/sys/sh4_sr.c
     src/sys/guest_bus.c
+    src/sys/irq_route.c
     src/sys/gdrom_hle.c
     src/sys/native_assets.c
     src/sys/bios_syscall.c
@@ -7755,6 +7756,9 @@ target_link_libraries(vf3sh4irq PRIVATE vf3core)
 
 add_executable(vf3guestbus tests/guest_bus_test.c)
 target_link_libraries(vf3guestbus PRIVATE vf3core)
+
+add_executable(vf3irqroute tests/irq_route_test.c)
+target_link_libraries(vf3irqroute PRIVATE vf3core)
 
 add_executable(vf3taskvm tests/taskvm_replay.c)
 target_link_libraries(vf3taskvm PRIVATE vf3core)

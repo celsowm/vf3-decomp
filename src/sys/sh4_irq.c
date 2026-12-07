@@ -9,6 +9,8 @@ enum {
     SH4_INTERRUPT_VECTOR_OFFSET = 0x600u
 };
 
+uint32_t vf3_sh4_intevt;
+
 vf3_sh4_irq_result vf3_sh4_enter_asic_irq(vf3_matrix_state *cpu,
                                         vf3_sh4_irq_context *ctx,
                                         const vf3_asic_irq *asic,
@@ -28,8 +30,25 @@ vf3_sh4_irq_result vf3_sh4_enter_asic_irq(vf3_matrix_state *cpu,
     ctx->ssr = sr;
     ctx->sgr = sp;
     ctx->intevt = event;
+    vf3_sh4_intevt = event;
     cpu->pc = ctx->vbr + SH4_INTERRUPT_VECTOR_OFFSET;
     return VF3_SH4_IRQ_ENTERED;
+}
+
+int (*vf3_sh4_irq_poll_hook)(vf3_matrix_state *cpu, uint32_t resume_pc);
+
+int vf3_sh4_irq_poll(vf3_matrix_state *cpu, uint32_t resume_pc)
+{
+    /* A handler runs in the executor, not through the translated code, so a
+     * poll raised while one is being delivered cannot be a second entry: it
+     * is the guest's own SR write and its own interrupt controller's
+     * business.  Ignore it rather than deliver on top of the frame. */
+    static int delivering;
+    if (delivering || !vf3_sh4_irq_poll_hook) return 1;
+    delivering = 1;
+    const int entered = vf3_sh4_irq_poll_hook(cpu, resume_pc);
+    delivering = 0;
+    return entered;
 }
 
 int vf3_sh4_rte(vf3_matrix_state *cpu, const vf3_sh4_irq_context *ctx,

@@ -1,0 +1,65 @@
+[
+ {
+  "name": "the_entry_does_not_publish_intevt",
+  "subs": [
+   [
+    "    vf3_sh4_intevt = event;",
+    "    vf3_sh4_intevt = 0;"
+   ]
+  ]
+ },
+ {
+  "name": "the_entry_context_does_not_carry_intevt",
+  "subs": [
+   [
+    "    ctx->intevt = event;",
+    "    ctx->intevt = 0;"
+   ]
+  ]
+ },
+ {
+  "name": "the_entry_lands_on_the_vbr_itself",
+  "subs": [
+   [
+    "    cpu->pc = ctx->vbr + SH4_INTERRUPT_VECTOR_OFFSET;",
+    "    cpu->pc = ctx->vbr;"
+   ]
+  ]
+ },
+ {
+  "name": "the_entry_does_not_save_the_return_pc",
+  "subs": [
+   [
+    "    ctx->spc = resume_pc;",
+    "    ctx->spc = 0;"
+   ]
+  ]
+ },
+ {
+  "name": "the_entry_does_not_save_the_status",
+  "subs": [
+   [
+    "    ctx->ssr = sr;",
+    "    ctx->ssr = 0;"
+   ]
+  ]
+ },
+ {
+  "name": "the_entry_does_not_save_the_stack",
+  "subs": [
+   [
+    "    ctx->sgr = sp;",
+    "    ctx->sgr = 0;"
+   ]
+  ]
+ },
+ {
+  "name": "a_refused_bank_reads_as_no_request",
+  "subs": [
+   [
+    "        return VF3_SH4_IRQ_MISSING_BANK;",
+    "        return VF3_SH4_IRQ_NONE;"
+   ]
+  ]
+ }
+]

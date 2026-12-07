@@ -1,0 +1,164 @@
+[
+ {
+  "name": "the_fpu_bank_is_exported_from_the_ports_first_float",
+  "subs": [
+   [
+    "        out->fr[i] = in->v[VF3_REG_FR0 + i];",
+    "        out->fr[i] = in->v[VF3_REG_FR0];"
+   ]
+  ]
+ },
+ {
+  "name": "the_xf_bank_is_exported_from_the_fpul",
+  "subs": [
+   [
+    "        out->xf[i] = in->v[VF3_REG_XF0 + i];",
+    "        out->xf[i] = in->v[VF3_REG_FPUL];"
+   ]
+  ]
+ },
+ {
+  "name": "the_status_word_exported_is_the_program_counter",
+  "subs": [
+   [
+    "    out->sr = in->v[VF3_REG_SR];",
+    "    out->sr = in->v[VF3_REG_PR];"
+   ]
+  ]
+ },
+ {
+  "name": "the_fpul_is_not_exported",
+  "subs": [
+   [
+    "    out->fpul = in->v[VF3_REG_FPUL];",
+    "    out->fpul = 0;"
+   ]
+  ]
+ },
+ {
+  "name": "the_gbr_is_not_exported",
+  "subs": [
+   [
+    "    out->gbr = in->gbr;",
+    "    out->gbr = 0;"
+   ]
+  ]
+ },
+ {
+  "name": "the_macl_is_imported_from_the_mach",
+  "subs": [
+   [
+    "    out->v[VF3_REG_MACL] = in->macl;",
+    "    out->v[VF3_REG_MACL] = in->mach;"
+   ]
+  ]
+ },
+ {
+  "name": "the_program_counter_is_not_imported",
+  "subs": [
+   [
+    "    out->pc = in->pc;\n    out->v[VF3_REG_PR] = in->pr;",
+    "    out->pc = 0;\n    out->v[VF3_REG_PR] = in->pr;"
+   ]
+  ]
+ },
+ {
+  "name": "the_pr_is_imported_from_the_spc",
+  "subs": [
+   [
+    "    out->v[VF3_REG_PR] = in->pr;",
+    "    out->v[VF3_REG_PR] = in->spc;"
+   ]
+  ]
+ },
+ {
+  "name": "the_entry_runs_at_the_wrong_vector",
+  "subs": [
+   [
+    "    delivery->context.vbr = vbr;",
+    "    delivery->context.vbr = 0;"
+   ]
+  ]
+ },
+ {
+  "name": "the_executor_is_not_told_the_handler_frame_is_an_exception",
+  "subs": [
+   [
+    "    delivery->stop = runner(&exec, &bus, resume_pc, instruction_limit, 1, &report, arg);",
+    "    delivery->stop = runner(&exec, &bus, resume_pc, instruction_limit, 0, &report, arg);"
+   ]
+  ]
+ },
+ {
+  "name": "the_executor_is_not_given_the_resumed_pc",
+  "subs": [
+   [
+    "    delivery->stop = runner(&exec, &bus, resume_pc, instruction_limit, 1, &report, arg);",
+    "    delivery->stop = runner(&exec, &bus, 0u, instruction_limit, 1, &report, arg);"
+   ]
+  ]
+ },
+ {
+  "name": "a_plain_return_is_not_a_return",
+  "subs": [
+   [
+    "    const int returned = delivery->stop == VF3_RAM_RTE ||\n                         delivery->stop == VF3_RAM_RETURNED;",
+    "    const int returned = delivery->stop == VF3_RAM_RTE;"
+   ]
+  ]
+ },
+ {
+  "name": "a_return_anywhere_is_accepted",
+  "subs": [
+   [
+    "    return returned && cpu->pc == delivery->context.spc;",
+    "    return returned;"
+   ]
+  ]
+ },
+ {
+  "name": "the_handler_state_is_dropped",
+  "subs": [
+   [
+    "    vf3_irq_cpu_import(cpu, &exec);",
+    "    (void)exec;"
+   ]
+  ]
+ },
+ {
+  "name": "the_handler_instruction_count_is_dropped",
+  "subs": [
+   [
+    "    delivery->instructions = report.instructions;",
+    "    delivery->instructions = 0;"
+   ]
+  ]
+ },
+ {
+  "name": "the_handler_time_wraps_the_countdown",
+  "subs": [
+   [
+    "    cpu->budget = instructions >= cpu->budget ? 0u : cpu->budget - (unsigned)instructions;",
+    "    cpu->budget -= (unsigned)instructions;"
+   ]
+  ]
+ },
+ {
+  "name": "the_refilled_countdown_is_charged",
+  "subs": [
+   [
+    "    if (cpu->budget == 0xFFFFFFFFu) return;",
+    "    if (0) return;"
+   ]
+  ]
+ },
+ {
+  "name": "the_executor_runs_on_a_bus_of_its_own",
+  "subs": [
+   [
+    "    vf3_guest_bus_attach(&bus, (vf3_ram_map *)ram);",
+    "    memset(&bus, 0, sizeof bus);"
+   ]
+  ]
+ }
+]

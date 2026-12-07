@@ -17,6 +17,7 @@ extern int vf3_matrix_family_readable(uint32_t entry, vf3_matrix_state *state,
 #include "sys/asic_irq.h"
 #include "sys/bios_syscall.h"
 #include "sys/maple_hle.h"
+#include "sys/sh4_irq.h"
 
 #define TA_AREA_BASE 0x10000000u         /* area 4: Tile Accelerator FIFOs and texture memory */
 #define TA_AREA_END  0x14000000u
@@ -430,6 +431,11 @@ static uint32_t device_read(void *context, uint32_t address, unsigned size)
     if (tmu_on && (address & 0x1FFFFFFFu) == 0x1FD8000Cu)   /* TCNT0: counts down at CPU/256 */
         return (uint32_t)(0xFFFFFFFFu - (tmu_cycles >> 8));
     if ((address & 0x1FFFFFFFu) == 0x1F800030u) return bsc_port_a();   /* BSC PDTRA */
+    /* The SH-4's CCN INTEVT register (0x1F000028; the cached view 0xFF000028
+     * masks to the same word).  An accepted interrupt writes it
+     * (sys/sh4_irq.c) and the guest's kernel reads it to find the handler;
+     * the reference's Do_Interrupt assigns CCN_INTEVT the same way. */
+    if ((address & 0x1FFFFFFFu) == 0x1F000028u) return vf3_sh4_intevt;
     /* PVR SPG_STATUS: the vertical-blank handler samples the scanline (low 10 bits) it was raised on. The emulator's
      * recording shows line 260 (0x104) at the vblank-in interrupt; the run models no beam, so that is what a read
      * inside the interrupt sees. */
@@ -560,6 +566,10 @@ static void device_write(void *context, uint32_t address, unsigned size, uint32_
     aica_sync_bus(address & 0x1FFFFFFFu);
     ++machine.writes;
     if (is_onchip(address)) memcpy(onchip_regs + (address & 0x00FFFFFFu), &value, size > 4 ? 4 : size);
+    /* INTEVT is a plain word in the CCN register file (the reference keeps it
+     * in the same array as the other CCN registers), so a guest write lands
+     * where a read takes it instead of in the generic on-chip copy. */
+    if ((address & 0x1FFFFFFFu) == 0x1F000028u) vf3_sh4_intevt = value;
     if (getenv("VF3_DEVLOG")) fprintf(stderr, "devwrite %08x size %u value %08x%c", address, size, value, 10);
     if (tmu_on && (address & 0x1FFFFFFFu) == 0x1FD8000Cu)   /* a guest write re-seeds TCNT0 */
         tmu_cycles = (uint64_t)(0xFFFFFFFFu - value) << 8;    if ((address & 0x1FFFFFFFu) == AICA_MBOX_CMD) aica_mbox_polls = 0;

@@ -24767,7 +24767,7 @@ r[0]|=r[3];
 goto P_0c06317e;
 P_0c06317e: /* original 400e, guest PC 0x0c06317e */
 if(!s->budget--) { s->failed_pc=0x0c06317eu; return 0; }
-if(!vf3_sh4_ldc_sr(s,r[0])) { s->failed_pc=0x0c06317eu; return 0; }
+if(!vf3_sh4_ldc_sr_at(s,r[0],0x0c063180u)) { s->failed_pc=0x0c06317eu; return 0; }
 goto P_0c063180;
 P_0c063180: /* original 60e3, guest PC 0x0c063180 */
 if(!s->budget--) { s->failed_pc=0x0c063180u; return 0; }

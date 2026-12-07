@@ -51,9 +51,18 @@ void vf3_matrix_load(vf3_matrix_state*,const vf3_ram_map*,unsigned,uint32_t);
 void vf3_matrix_store(vf3_matrix_state*,const vf3_ram_map*,unsigned,uint32_t);
 void vf3_matrix_move(vf3_matrix_state*,unsigned,unsigned);
 void vf3_matrix_swap(vf3_matrix_state*);
-/* SH-4 LDC to SR. A bank transition requires both register banks. */
+/* SH-4 LDC to SR. A bank transition requires both register banks.  The
+ * `_at` form carries the PC the guest continues at, because the reference
+ * reevaluates interrupts after the write (UpdateSR): the host's poll hook
+ * (sys/sh4_irq.h) can deliver a pending entry before the continuation runs.
+ * A zero resume_pc means the caller has no boundary to advertise. */
 int vf3_sh4_ldc_sr(vf3_matrix_state *s, uint32_t value);
+int vf3_sh4_ldc_sr_at(vf3_matrix_state *s, uint32_t value, uint32_t resume_pc);
+/* The memory form (`ldc.l @Rn+,SR`); its continuation is the next PC, because
+ * the instruction has no delay slot. */
 int vf3_sh4_ldcl_sr(vf3_matrix_state *s, const vf3_ram_map *ram, unsigned reg);
+int vf3_sh4_ldcl_sr_at(vf3_matrix_state *s, const vf3_ram_map *ram, unsigned reg,
+                       uint32_t resume_pc);
 int vf3_matrix_adapter(uint32_t,vf3_matrix_state*,const vf3_ram_map*);
 int vf3_fight_adapter(uint32_t,vf3_matrix_state*,const vf3_ram_map*);
 int vf3_fight_adapter_contains(uint32_t);

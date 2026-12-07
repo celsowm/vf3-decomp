@@ -25179,7 +25179,7 @@ r[0]=read(ram,r[0],4)&0x700083F2u; r[0]+=4;
 goto P_0c010e32;
 P_0c010e32: /* original 4007, guest PC 0x0c010e32 */
 if(!s->budget--) { s->failed_pc=0x0c010e32u; return 0; }
-if(!vf3_sh4_ldcl_sr(s,ram,0)) { s->failed_pc=0x0c010e32u; return 0; }
+if(!vf3_sh4_ldcl_sr_at(s,ram,0,0x0c010e34u)) { s->failed_pc=0x0c010e32u; return 0; }
 goto P_0c010e34;
 P_0c010e34: /* original 7008, guest PC 0x0c010e34 */
 if(!s->budget--) { s->failed_pc=0x0c010e34u; return 0; }
@@ -123544,7 +123544,7 @@ s->failed_pc=0x0c100ba6u; return 0;
 goto P_0c100ba8;
 P_0c100ba8: /* original 4807, guest PC 0x0c100ba8 */
 if(!s->budget--) { s->failed_pc=0x0c100ba8u; return 0; }
-if(!vf3_sh4_ldcl_sr(s,ram,8)) { s->failed_pc=0x0c100ba8u; return 0; }
+if(!vf3_sh4_ldcl_sr_at(s,ram,8,0x0c100baau)) { s->failed_pc=0x0c100ba8u; return 0; }
 goto P_0c100baa;
 P_0c100baa: /* original 3e1d, guest PC 0x0c100baa */
 if(!s->budget--) { s->failed_pc=0x0c100baau; return 0; }

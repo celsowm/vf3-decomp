@@ -14,6 +14,7 @@
 #include "fight/family_hooks.h"
 #include "fight/native_tick.h"
 #include "sys/guest_bus.h"
+#include "sys/sh4_irq.h"
 
 #define CHECK(expr) do { \
     if (!(expr)) { fprintf(stderr, "%d: %s\n", __LINE__, #expr); return 1; } \
@@ -88,6 +89,15 @@ int main(void)
     CHECK(bus.read(bus.context, 0x005F6900u, 4, &v) && v == 0u);
     CHECK(bus.write(bus.context, 0x005F6910u, 1, 0xFFFFFF10u));
     CHECK(bus.read(bus.context, 0x005F6910u, 4, &v) && v == 0x10u);
+
+    /* The SH-4's CCN INTEVT register: an accepted interrupt writes it and the
+     * guest's kernel reads it through the same bus, on both mirrors. */
+    vf3_sh4_intevt = 0x320u;
+    CHECK(bus.read(bus.context, 0x1F000028u, 4, &v) && v == 0x320u);
+    CHECK(bus.read(bus.context, 0xFF000028u, 4, &v) && v == 0x320u);
+    CHECK(bus.write(bus.context, 0xFF000028u, 4, 0x360u));
+    CHECK(bus.read(bus.context, 0x1F000028u, 4, &v) && v == 0x360u);
+    vf3_sh4_intevt = 0;
 
     /* The two store queues and their bursts.  QACR0/1 pick the area; area 4
      * is the Tile Accelerator's polygon stream and area 1 is the VRAM. */
