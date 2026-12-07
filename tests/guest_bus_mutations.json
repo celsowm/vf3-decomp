@@ -1,0 +1,65 @@
+[
+ {
+  "name": "the_second_word_of_a_double_read_is_dropped",
+  "subs": [
+   [
+    "        const uint64_t hi = vf3_matrix_read(map, address + 4u, 4);\n        *value = lo | (hi << 32);",
+    "        *value = lo;"
+   ]
+  ]
+ },
+ {
+  "name": "the_second_word_of_a_double_write_lands_on_the_first",
+  "subs": [
+   [
+    "        vf3_matrix_write(map, address, (uint32_t)value, 4);\n        vf3_matrix_write(map, address + 4u, (uint32_t)(value >> 32), 4);",
+    "        vf3_matrix_write(map, address, (uint32_t)value, 4);\n        vf3_matrix_write(map, address, (uint32_t)(value >> 32), 4);"
+   ]
+  ]
+ },
+ {
+  "name": "a_three_byte_access_is_served",
+  "subs": [
+   [
+    "    return width == 1u || width == 2u || width == 4u || width == 8u;",
+    "    return width == 1u || width == 2u || width == 3u || width == 4u || width == 8u;"
+   ]
+  ]
+ },
+ {
+  "name": "a_store_queue_write_is_not_a_word",
+  "subs": [
+   [
+    "    vf3_matrix_write(map, address, value, 4);",
+    "    vf3_matrix_write(map, address, value, 8);"
+   ]
+  ]
+ },
+ {
+  "name": "the_flush_drops_the_queue_address_bit",
+  "subs": [
+   [
+    "    vf3_matrix_pref(map, address);",
+    "    vf3_matrix_pref(map, address & ~0x20u);"
+   ]
+  ]
+ },
+ {
+  "name": "a_plain_write_ignores_the_access_width",
+  "subs": [
+   [
+    "        vf3_matrix_write(map, address, (uint32_t)value, width);",
+    "        vf3_matrix_write(map, address, (uint32_t)value, 4);"
+   ]
+  ]
+ },
+ {
+  "name": "the_attached_bus_has_no_reader",
+  "subs": [
+   [
+    "    bus->read = map ? vf3_guest_bus_read : NULL;",
+    "    bus->read = NULL;"
+   ]
+  ]
+ }
+]
