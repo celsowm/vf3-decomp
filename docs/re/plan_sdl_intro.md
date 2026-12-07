@@ -451,3 +451,7 @@ cmake --build build --target vf3introdispatch
 ## Ordem de trabalho
 
 A primeira entrega é o mapa de chamadas da intro e a primeira transição executada em C pelo SDL, com replay contra o Flycast. Usar os replays curtos de rotina durante a reescrita e rodar os três casos de vídeo ao integrar as correções do PVR. Reservar o boot completo para validar cada etapa. Quando faltar evidência, registrar o evento, registrador ou comando necessário e manter o comportamento em investigação identificado como prévia.
+
+## FIlhos do callback em C (2026-12-07)
+
+O ultimo filho direto do callback `0x0c0a7f5a` que ainda usava adapter gerado, `0x0c096864` (wrapper de ajuste de SR que salta por cauda para uma operacao de matriz), foi portado para C legivel: `src/fight/scene_sr_tail.c`, registrado em `matrix_family.c` como `vf3_scene_priv_tail_c`. Prova: replay diferencial contra a traducao gerada retida (`tests/scene_sr_tail_replay.c`, `vf3scenesrtail`) e gate de mutacao 8/8 (`tests/scene_sr_tail_mutations.json`). Com isso todos os filhos diretos do callback sao C legivel. docs/re/scene_sr_tail.md registra a leitura. A auditoria de zero-adapter do caminho inteiro e o port dos netos ainda estao pendentes (dependem de capturas do Flycast instrumentado para os servicos mais profundos).

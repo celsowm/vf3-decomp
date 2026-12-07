@@ -351,6 +351,7 @@ add_library(vf3core STATIC
     src/fight/scene_object_method_enumerate.c
     src/fight/scene_object_flag_value.c
     src/fight/scene_object_transfer.c
+    src/fight/scene_sr_tail.c
     src/fight/scene_object_buffer_prepare.c
     src/fight/scene_dispatch_vector.c
     src/fight/scene_event_object_callback.c
@@ -7749,6 +7750,8 @@ add_executable(vf3ta tests/ta_decode.c src/render/ta.c)
 target_link_libraries(vf3ta PRIVATE vf3core)
 add_executable(vf3introdispatch tests/intro_dispatch_replay.c)
 target_link_libraries(vf3introdispatch PRIVATE vf3core)
+add_executable(vf3scenesrtail tests/scene_sr_tail_replay.c)
+target_link_libraries(vf3scenesrtail PRIVATE vf3core)
 add_executable(vf3introaicadispatch tests/intro_aica_dispatch_probe.c)
 target_link_libraries(vf3introaicadispatch PRIVATE vf3core)
 
