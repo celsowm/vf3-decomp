@@ -64,6 +64,7 @@ typedef struct {
     uint32_t vblank_b;             /* the second vblank handler (0x8C062E94) */
     int asic_first;                /* the ASIC events before the vblank pair */
     int vblank_through_asic;       /* the vblank-in through ASIC bit 0x8 */
+    int irq_through_vector;        /* park the ASIC bit and let the SR-write poll deliver it at VBR+0x600 */
     int use_vblank_pair;           /* the vblank pair as its own event */
     uint64_t now;                  /* the cycle clock */
     uint64_t next;                 /* the next frame boundary */
