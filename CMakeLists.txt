@@ -352,6 +352,11 @@ add_library(vf3core STATIC
     src/fight/scene_object_flag_value.c
     src/fight/scene_object_transfer.c
     src/fight/scene_sr_tail.c
+    src/fight/object_vtbl_dispatch.c
+    src/fight/scene_clear.c
+    src/fight/matrix_op_jump.c
+    src/fight/scene_validate.c
+    src/fight/scene_box_grow.c
     src/fight/scene_object_buffer_prepare.c
     src/fight/scene_dispatch_vector.c
     src/fight/scene_event_object_callback.c
@@ -7752,6 +7757,16 @@ add_executable(vf3introdispatch tests/intro_dispatch_replay.c)
 target_link_libraries(vf3introdispatch PRIVATE vf3core)
 add_executable(vf3scenesrtail tests/scene_sr_tail_replay.c)
 target_link_libraries(vf3scenesrtail PRIVATE vf3core)
+add_executable(vf3objectvtbldispatch tests/object_vtbl_dispatch_replay.c)
+target_link_libraries(vf3objectvtbldispatch PRIVATE vf3core)
+add_executable(vf3sceneclear tests/scene_clear_replay.c)
+target_link_libraries(vf3sceneclear PRIVATE vf3core)
+add_executable(vf3matrixopjump tests/matrix_op_jump_replay.c)
+target_link_libraries(vf3matrixopjump PRIVATE vf3core)
+add_executable(vf3scenevalidate tests/scene_validate_replay.c)
+target_link_libraries(vf3scenevalidate PRIVATE vf3core)
+add_executable(vf3sceneboxgrow tests/scene_box_grow_replay.c)
+target_link_libraries(vf3sceneboxgrow PRIVATE vf3core)
 add_executable(vf3introaicadispatch tests/intro_aica_dispatch_probe.c)
 target_link_libraries(vf3introaicadispatch PRIVATE vf3core)
 
