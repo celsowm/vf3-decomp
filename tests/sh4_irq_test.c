@@ -36,6 +36,7 @@ int main(void)
     CHECK(ctx.spc == resume && ctx.ssr == 0x60000001u && ctx.sgr == 0x8c100000u);
     CHECK(ctx.intevt == 0x320u && cpu.pc == 0x8c002600u && cpu.v[17] == 0x70000001u);
     CHECK(cpu.v[16] == 0x8c120000u && asic.pending == dma_end);
+    CHECK(vf3_sh4_intevt == 0x320u);   /* the CCN register the kernel reads */
     CHECK(vf3_sh4_enter_asic_irq(&cpu, &ctx, &asic, cpu.pc) == VF3_SH4_IRQ_NONE);
     CHECK(ctx.spc == resume && asic.pending == dma_end);
     CHECK(vf3_asic_irq_write(&asic, 0x005f6900u, dma_end) && asic.pending == 0);
@@ -45,8 +46,10 @@ int main(void)
     user.v[0] = 0x11223344u;
     user.bank[0] = 0x55667788u;
     asic.pending = dma_end;
+    vf3_sh4_intevt = 0;
     CHECK(vf3_sh4_enter_asic_irq(&user, &other, &asic, 0x0c008012u) == VF3_SH4_IRQ_MISSING_BANK);
     CHECK(user.pc == 0 && user.v[17] == 0 && user.v[0] == 0x11223344u && other.intevt == 0);
+    CHECK(vf3_sh4_intevt == 0);        /* a refused entry writes no register */
     user.bank_known = 1;
     CHECK(vf3_sh4_enter_asic_irq(&user, &other, &asic, 0x0c008012u) == VF3_SH4_IRQ_ENTERED);
     CHECK(user.v[0] == 0x55667788u && user.bank[0] == 0x11223344u);

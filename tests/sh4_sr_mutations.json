@@ -1,0 +1,92 @@
+[
+ {
+  "name": "the_write_that_names_its_continuation_does_not_poll",
+  "subs": [
+   [
+    "    if (resume_pc && !vf3_sh4_irq_poll(s, resume_pc)) return 0;",
+    "    if (0) return 0;"
+   ]
+  ]
+ },
+ {
+  "name": "the_write_without_a_continuation_polls",
+  "subs": [
+   [
+    "    if (resume_pc && !vf3_sh4_irq_poll(s, resume_pc)) return 0;",
+    "    if (!vf3_sh4_irq_poll(s, resume_pc)) return 0;"
+   ]
+  ]
+ },
+ {
+  "name": "a_stopped_handler_still_lets_the_guest_continue",
+  "subs": [
+   [
+    "    if (resume_pc && !vf3_sh4_irq_poll(s, resume_pc)) return 0;\n    return 1;",
+    "    if (resume_pc && !vf3_sh4_irq_poll(s, resume_pc)) return 1;\n    return 1;"
+   ]
+  ]
+ },
+ {
+  "name": "a_refused_write_still_polls",
+  "subs": [
+   [
+    "    if (!vf3_sh4_commit_sr(s, s->v[17], value)) return 0;",
+    "    (void)vf3_sh4_commit_sr(s, s->v[17], value);"
+   ]
+  ]
+ },
+ {
+  "name": "a_bank_change_is_allowed_without_the_second_bank",
+  "subs": [
+   [
+    "        if (!s->bank_known) return 0;",
+    "        if (0) return 0;"
+   ]
+  ]
+ },
+ {
+  "name": "the_bank_swap_writes_the_active_register",
+  "subs": [
+   [
+    "            s->v[i] = s->bank[i];\n            s->bank[i] = active;",
+    "            s->v[i] = active;\n            s->bank[i] = active;"
+   ]
+  ]
+ },
+ {
+  "name": "the_status_word_is_committed_unmasked",
+  "subs": [
+   [
+    "    s->v[17] = value & VF3_SH4_SR_BITS;",
+    "    s->v[17] = value;"
+   ]
+  ]
+ },
+ {
+  "name": "the_memory_form_does_not_poll",
+  "subs": [
+   [
+    "    s->v[reg] = address + 4u;\n    return vf3_sh4_ldc_sr_at(s, value, resume_pc);",
+    "    s->v[reg] = address + 4u;\n    return vf3_sh4_ldc_sr(s, value);"
+   ]
+  ]
+ },
+ {
+  "name": "the_memory_form_does_not_install_the_status",
+  "subs": [
+   [
+    "    s->v[reg] = address + 4u;\n    return vf3_sh4_ldc_sr_at(s, value, resume_pc);",
+    "    s->v[reg] = address + 4u;\n    return 1;"
+   ]
+  ]
+ },
+ {
+  "name": "the_memory_form_loads_from_the_wrong_address",
+  "subs": [
+   [
+    "    const uint32_t address = s->v[reg];",
+    "    const uint32_t address = s->v[reg] - 4u;"
+   ]
+  ]
+ }
+]
