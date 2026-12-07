@@ -1,0 +1,47 @@
+[
+ {
+  "name": "the_null_and_non_null_arms_are_swapped",
+  "subs": [
+   [
+    "    if (R(17) & 1u) {",
+    "    if (!(R(17) & 1u)) {"
+   ]
+  ]
+ },
+ {
+  "name": "the_vtable_slot_is_read_at_52_not_48",
+  "subs": [
+   [
+    "        R(0) = READ(R(14) + 48u, 4);",
+    "        R(0) = READ(R(14) + 52u, 4);"
+   ]
+  ]
+ },
+ {
+  "name": "the_null_arm_returns_one_not_zero",
+  "subs": [
+   [
+    "        R(0) = 0;",
+    "        R(0) = 1;"
+   ]
+  ]
+ },
+ {
+  "name": "the_pool_pointer_is_read_from_the_wrong_slot",
+  "subs": [
+   [
+    "    R(3) = READ(0x0c035d60u, 4);",
+    "    R(3) = READ(0x0c035d5cu, 4);"
+   ]
+  ]
+ },
+ {
+  "name": "the_null_arm_does_not_pop_r14",
+  "subs": [
+   [
+    "            const uint32_t target = R(16);       /* pr: the caller's resume */\n            R(14) = READ(R(15), 4); R(15) += 4u;",
+    "            const uint32_t target = R(16);       /* pr: the caller's resume */"
+   ]
+  ]
+ }
+]

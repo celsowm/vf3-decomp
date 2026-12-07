@@ -1,0 +1,47 @@
+[
+ {
+  "name": "the_plus_0x48_field_offset_becomes_0x50",
+  "subs": [
+   [
+    "    R(0) = 0x48u;\n    R(2) = (uint32_t)(int32_t)(int16_t)READ(R(14) + R(0), 2);",
+    "    R(0) = 0x50u;\n    R(2) = (uint32_t)(int32_t)(int16_t)READ(R(14) + R(0), 2);"
+   ]
+  ]
+ },
+ {
+  "name": "the_leading_words_plus_40_gate_is_inverted",
+  "subs": [
+   [
+    "    R(2) = READ(R(14), 4);\n    R(3) = READ(R(2) + 40u, 4);\n    set_t(s, R(3) == 0);",
+    "    R(2) = READ(R(14), 4);\n    R(3) = READ(R(2) + 40u, 4);\n    set_t(s, R(3) != 0);"
+   ]
+  ]
+ },
+ {
+  "name": "the_region_delay_slot_writes_one_not_zero",
+  "subs": [
+   [
+    "    set_t(s, (int32_t)R(10) >= (int32_t)R(4));\n    R(13) = 0;",
+    "    set_t(s, (int32_t)R(10) >= (int32_t)R(4));\n    R(13) = 1;"
+   ]
+  ]
+ },
+ {
+  "name": "the_primitives_return_pc_is_wrong",
+  "subs": [
+   [
+    "    if (!call(s, ram, R(1), 0x0c03577eu)) return 0;",
+    "    if (!call(s, ram, R(1), 0x0c03577cu)) return 0;"
+   ]
+  ]
+ },
+ {
+  "name": "the_plus_0x46_field_write_is_a_doubleword",
+  "subs": [
+   [
+    "    R(0) = 0x46u;\n    WRITE(R(14) + R(0), R(11), 2);      /* [r14+0x46] = r11 (16-bit) */",
+    "    R(0) = 0x46u;\n    WRITE(R(14) + R(0), R(11), 4);      /* [r14+0x46] = r11 (32-bit) */"
+   ]
+  ]
+ }
+]

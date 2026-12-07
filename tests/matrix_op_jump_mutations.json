@@ -1,0 +1,47 @@
+[
+ {
+  "name": "the_op_is_read_from_the_wrong_pool_slot",
+  "subs": [
+   [
+    "    R(3) = READ(0x0c037234u, 4);",
+    "    R(3) = READ(0x0c037238u, 4);"
+   ]
+  ]
+ },
+ {
+  "name": "the_routers_target_is_a_fixed_op_not_the_pool_word",
+  "subs": [
+   [
+    "    return vf3_matrix_family(R(3), s, ram);",
+    "    return vf3_matrix_family(0x0c03b450u, s, ram);"
+   ]
+  ]
+ },
+ {
+  "name": "the_pool_word_is_left_in_r0_not_r3",
+  "subs": [
+   [
+    "    R(3) = READ(0x0c037234u, 4);",
+    "    R(0) = READ(0x0c037234u, 4);"
+   ]
+  ]
+ },
+ {
+  "name": "the_leaf_fails_closed_instead_of_routing",
+  "subs": [
+   [
+    "    return vf3_matrix_family(R(3), s, ram);",
+    "    s->failed_pc = 0x0c0371e6u; return 0;"
+   ]
+  ]
+ },
+ {
+  "name": "the_leaf_disturbs_the_stack_pointer",
+  "subs": [
+   [
+    "    R(3) = READ(0x0c037234u, 4);",
+    "    R(15) -= 4u; R(3) = READ(0x0c037234u, 4);"
+   ]
+  ]
+ }
+]

@@ -1,0 +1,56 @@
+[
+ {
+  "name": "the_plus_0x48_field_offset_becomes_0x4c",
+  "subs": [
+   [
+    "    R(0) = 0x48u;",
+    "    R(0) = 0x4cu;"
+   ]
+  ]
+ },
+ {
+  "name": "the_plus_0x4c_comparison_is_inverted",
+  "subs": [
+   [
+    "    set_t(s, R(0) == 2);",
+    "    set_t(s, R(0) != 2);"
+   ]
+  ]
+ },
+ {
+  "name": "the_leading_words_plus_40_field_becomes_36",
+  "subs": [
+   [
+    "    R(2) = READ(R(3) + 40u, 4);",
+    "    R(2) = READ(R(3) + 36u, 4);"
+   ]
+  ]
+ },
+ {
+  "name": "the_first_primitives_pointer_is_read_at_16_not_20",
+  "subs": [
+   [
+    "    R(1) = READ(R(3) + 20u, 4);",
+    "    R(1) = READ(R(3) + 16u, 4);"
+   ]
+  ]
+ },
+ {
+  "name": "the_second_primitives_return_pc_is_wrong",
+  "subs": [
+   [
+    "    if (!call(s, ram, 0x0c03550cu, 0x0c035a9cu)) return 0;",
+    "    if (!call(s, ram, 0x0c03550cu, 0x0c035a9eu)) return 0;"
+   ]
+  ]
+ },
+ {
+  "name": "the_null_object_returns_zero_not_minus_ten",
+  "subs": [
+   [
+    "    if (R(17) & 1u) return finish(s, ram, 0xfffffff6u); /* -10 */",
+    "    if (R(17) & 1u) return finish(s, ram, 0u);            /* wrong */"
+   ]
+  ]
+ }
+]
