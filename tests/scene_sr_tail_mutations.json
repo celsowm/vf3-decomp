@@ -1,0 +1,74 @@
+[
+ {
+  "name": "the_r14_nonzero_branch_skips_the_helpers_on_the_wrong_arm",
+  "subs": [
+   [
+    "    if (!(R(17) & 1u)) {                 /* bt +0x0e: the r14 != 0 path */",
+    "    if (R(17) & 1u) {                   /* bt +0x0e: the r14 != 0 path */"
+   ]
+  ]
+ },
+ {
+  "name": "the_sr_mask_is_not_sign_extended",
+  "subs": [
+   [
+    "    R(3) = (uint32_t)(int32_t)(int16_t)READ(0x0c0968b0u, 2);",
+    "    R(3) = READ(0x0c0968b0u, 2) & 0xFFFFu;"
+   ]
+  ]
+ },
+ {
+  "name": "the_second_sr_mask_uses_or_instead_of_and",
+  "subs": [
+   [
+    "    R(0) &= R(2);\n    R(17) = R(0);",
+    "    R(0) |= R(2);\n    R(17) = R(0);"
+   ]
+  ]
+ },
+ {
+  "name": "the_tail_jumps_to_call4s_target_instead_of_the_tail_slot",
+  "subs": [
+   [
+    "    R(3) = READ(0x0c0968c8u, 4);",
+    "    R(3) = READ(0x0c0968c0u, 4);"
+   ]
+  ]
+ },
+ {
+  "name": "call5_loads_its_pointer_from_the_tail_slot",
+  "subs": [
+   [
+    "        R(1) = READ(0x0c0968c4u, 4);",
+    "        R(1) = READ(0x0c0968c8u, 4);"
+   ]
+  ]
+ },
+ {
+  "name": "the_prologue_stores_r5_where_r4_goes",
+  "subs": [
+   [
+    "    WRITE(R(15), R(4), 4);\n    WRITE(R(15) + 4u, R(5), 4);",
+    "    WRITE(R(15), R(5), 4);\n    WRITE(R(15) + 4u, R(4), 4);"
+   ]
+  ]
+ },
+ {
+  "name": "call1_is_checked_against_the_wrong_return_address",
+  "subs": [
+   [
+    "    if (!call(s, ram, R(3), 0x0c096872u)) return 0;",
+    "    if (!call(s, ram, R(3), 0x0c096874u)) return 0;"
+   ]
+  ]
+ },
+ {
+  "name": "the_tail_restores_r14_from_the_pr_slot",
+  "subs": [
+   [
+    "    R(14) = READ(R(15), 4); R(15) += 4u;\n    return vf3_matrix_family(R(3), s, ram);",
+    "    R(14) = READ(R(15) - 4u, 4); R(15) += 4u;\n    return vf3_matrix_family(R(3), s, ram);"
+   ]
+  ]
+ }
+]
