@@ -1265,6 +1265,19 @@ static int unowned_hook(uint32_t entry, vf3_matrix_state *s, const vf3_ram_map *
     return 0;
 }
 
+void vf3_native_bus_map(vf3_ram_map *map, vf3_ram_win *window, uint8_t *ram)
+{
+    window->data = ram;
+    window->base = VF3_NATIVE_RAM_BASE;
+    window->len = ram ? VF3_NATIVE_RAM_LEN : 0u;
+    map->wins = window;
+    map->n = 1;
+    map->oob = 0;
+    map->device_read = device_read;
+    map->device_write = device_write;
+    map->device_context = NULL;
+}
+
 int vf3_native_tick_run(uint8_t *ram, const uint32_t regs[37], uint32_t entry, uint32_t gbr,
                         vf3_native_tick_result *out)
 {

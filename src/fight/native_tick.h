@@ -59,6 +59,16 @@ int vf3_native_load_exit(const char *path, unsigned pair, uint32_t regs[37], uin
 int vf3_native_tick_run(uint8_t *ram, const uint32_t regs[37], uint32_t entry, uint32_t gbr,
                         vf3_native_tick_result *out);
 
+/* The device side of the guest bus, for a caller that runs its own guest code
+ * against a RAM image (the RAM executor behind the interrupt vector): the map
+ * decodes exactly as a tick run does - the 0x0c/0x8c/0xac/0x0d..0x0f RAM
+ * mirrors, the device models of native_tick.c, the store queues.  `window`'s
+ * storage is the caller's and stays valid while the image does.  The models
+ * that move data into guest RAM (a GD sector copy, a Maple transfer) use the
+ * image of the run in progress, so pass the same buffer vf3_native_tick_run
+ * is running on when the executor runs inside a slice. */
+void vf3_native_bus_map(vf3_ram_map *map, vf3_ram_win *window, uint8_t *ram);
+
 /* Serve calls to the BIOS GD-ROM vector (VF3_BIOS_SYSCALL_VECTOR, r6 = 0) from `gd` instead of reporting them as
  * unowned code; sector transfers land in the RAM image of the running tick. Pass NULL to detach. The caller steps the
  * transfer with vf3_gd_sched_step() between ticks (the model has no clock). */

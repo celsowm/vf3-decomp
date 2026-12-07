@@ -156,8 +156,8 @@ distinguishes normal return, RTE, exhausted budget and bus faults. It
 reports the address and width of an unsuccessful bus access. It does not
 allocate or copy a second guest RAM image. The bridge requires exclusive
 access to the dream-recomp runtime hooks and does not schedule devices.
-The declarations themselves now live in `src/sys/ram_executor.h`, so a C
-caller in the port can name the types without depending on the runtime's
+The declarations themselves now live in `src/sys/ram_executor.h`, so the
+port's C bus adapter can name the types without depending on the runtime's
 headers; the `tools/recomp` header forwards to it and the probe's include
 path is unchanged.
 
@@ -165,10 +165,49 @@ The C probe passes with the patched runtime. It executes from a C memory
 buffer, stops at the budget, resumes, writes directly into the same
 buffer, and reports a refused write. A second path runs an RTE from that
 buffer and checks the saved PC, restored SR, and both banks. This gives
-the host a callable executor boundary; it is not connected to the SDL bus
-or scheduler yet.
+the host a callable executor boundary; the bus it can be handed is now the
+port's own (below), but it is not connected to the SDL scheduler yet.
 
 ```powershell
 powershell -File tools/recomp/probe_ram_irq.ps1 -DreamRecomp $DreamRecomp -CheckBridge
 ```
+
+## The SDL bus adapter
+
+`src/sys/guest_bus.c` implements the `vf3_ram_bus` operations over the port's
+own guest memory, so the interpreter and the translated code see one decode:
+
+| Piece | Behavior |
+|---|---|
+| `vf3_native_bus_map` (`native_tick.c`) | Fills the same `vf3_ram_map` a tick run builds: one 16 MiB window at `0x0C000000` and the device models behind it. |
+| `vf3_guest_bus_read` / `_write` | 1, 2 and 4-byte accesses go straight to `vf3_matrix_read` / `vf3_matrix_write`; an 8-byte access is two 4-byte cycles, because the SH-4 has no 64-bit data bus. |
+| `vf3_guest_bus_sq_write` | A 32-bit store to `0xE0000000..` fills SQ0/SQ1, exactly as a translated store does. |
+| `vf3_guest_bus_sq_flush` | The PREF burst through `vf3_matrix_pref`: QACR0/1 select the area; area 4 below 8 MB reaches the TA hook, area 1 the VRAM hook. |
+
+The bus is permissive the way the port is: an address the device model does
+not know reads as zero and a write to it is dropped, because that is what the
+generated code gets from `vf3_matrix_read` / `vf3_matrix_write`; the RAM
+mirrors (`0x8c`, `0xac`, `0x0d..0x0f`) are the map's own. The only refusal is
+an access width the SH-4 does not have (not 1, 2, 4 or 8), which is the
+`VF3_RAM_BUS_FAULT` the probe's strict bus exercises. The store queue follows
+`vf3_sq_model`, which every tick run turns on, so an executor called between
+two translated instructions sees the model on; `vf3_guest_bus_attach` does not
+change that switch itself.
+
+`vf3guestbus` checks the decode: every width and the little-endian assembly,
+the four RAM mirrors, an ASIC status read and its write-one-to-clear, the
+byte-store narrowing before the device model, both store queues and both burst
+destinations. 7/7 mutations of the adapter are caught.
+
+```powershell
+cmake --build build --target vf3guestbus
+.\build\vf3guestbus.exe
+python tools/mutate.py --port src/sys/guest_bus.c --exe build/vf3guestbus.exe `
+  --mutations tests/guest_bus_mutations.json --target vf3guestbus
+```
+
+Two boundaries remain. The bus is not mounted on `vf3sdl` yet: `slice_hook`
+still dispatches the ASIC subroutine and the executor still needs the live
+register file, the exception registers and the instruction accounting of
+gates 3 and 4 above. The intro delay has not been measured on this route.
 
