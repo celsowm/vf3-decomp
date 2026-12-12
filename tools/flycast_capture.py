@@ -148,6 +148,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="start matching state PCs after this TA list-init marker")
     parser.add_argument("--reference-title-poses", action="store_true",
                         help="record compact post-draw poses during a cold metadata capture")
+    parser.add_argument("--reference-title-hair", action="store_true",
+                        help="record opening head attachment matrices, cloth vertices and shadow volumes "
+                             "during a cold metadata capture")
+    parser.add_argument("--reference-draw-tas", metavar="TA[,TA...]",
+                        help="log every model submission (selector, node, caller, XF) of these TA frames")
     parser.add_argument("--reference-write-range", nargs=2, type=lambda value: int(value, 0),
                         metavar=("ADDRESS", "BYTES"), help="log SH-4 writes that touch this main RAM range")
     parser.add_argument("--trace-instructions", action="store_true",
@@ -262,6 +267,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("--reference-aica-state-pc requires --reference-frame and an aligned 32-bit PC")
         if args.reference_title_poses and (not args.reference_metadata or args.reference_frame is None):
             raise ValueError("--reference-title-poses requires cold --reference-metadata with --reference-frame")
+        if args.reference_title_hair and (not args.reference_metadata or args.reference_frame is None or state):
+            raise ValueError("--reference-title-hair requires cold --reference-metadata with --reference-frame")
         if args.reference_write_range:
             address, length = args.reference_write_range
             if ((args.reference_frame is None and not args.arcade_trace) or
@@ -331,6 +338,14 @@ def main(argv: list[str] | None = None) -> int:
         env["VF3_PLAY"] = str(play)
         if state is not None:
             env["VF3_STATE"] = str(state)
+    if args.reference_title_hair:
+        env["VF3_TITLE_HAIR"] = str(out / "reference_title_hair.bin")
+        env["VF3_TITLE_CLOTH"] = str(out / "reference_title_cloth.bin")
+        env["VF3_TITLE_SHADOW"] = str(out / "reference_title_shadow.bin")
+        env["VF3_TITLE_POSES_END"] = str(args.reference_frame)
+    if args.reference_draw_tas:
+        env["VF3_DRAW_LOG"] = str(out / "reference_draws.txt")
+        env["VF3_DRAW_TAS"] = args.reference_draw_tas
     if args.arcade_trace:
         if state is not None:
             shutil.copy2(state, out / "data/vf3.state")
@@ -407,7 +422,8 @@ def main(argv: list[str] | None = None) -> int:
         command.extend(("-config", "config:Dynarec.Enabled=yes",
                         "-config", "config:Dreamcast.AutoLoadState=" + ("yes" if state else "no"),
                         "-config", "log:LogToFile=no"))
-    if state_pc_specs or args.reference_write_range or args.reference_title_poses or args.reference_ta_word is not None:
+    if (state_pc_specs or args.reference_write_range or args.reference_title_poses or
+            args.reference_title_hair or args.reference_draw_tas or args.reference_ta_word is not None):
         command.extend(("-config", "config:Dynarec.Enabled=no"))
     rgb_path = out / "reference_rgb.bin"
     if args.reference_rgb:
@@ -449,6 +465,15 @@ def main(argv: list[str] | None = None) -> int:
         if not has_gd or (args.reference_frame is not None and last_marker < args.reference_frame):
             print("flycast_capture: missing GD-ROM events or requested title marker", file=sys.stderr)
             return 2
+        if args.reference_title_hair:
+            hair = out / "reference_title_hair.bin"
+            if not hair.is_file() or not hair.stat().st_size or hair.stat().st_size % 80:
+                print("flycast_capture: missing or incomplete title hair matrices", file=sys.stderr)
+                return 2
+            cloth = out / "reference_title_cloth.bin"
+            if not cloth.is_file() or not cloth.stat().st_size:
+                print("flycast_capture: missing title cloth vertices", file=sys.stderr)
+                return 2
         for pc in args.reference_state_pc:
             suffix = f".{(pc + 2) & 0xffffffff:08x}" if len(state_pc_specs) > 1 else ""
             checkpoint = out / f"reference_state.bin{suffix}"

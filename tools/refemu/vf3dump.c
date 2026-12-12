@@ -54,6 +54,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -267,7 +268,89 @@ void dumpName(char *out, size_t n, const char *path, u32 pc, u32 hits, bool once
 /* The Tile Accelerator's input, in the order the hardware receives it.  The
  * port's own FIFO has to match this stream word for word, so the blocks are
  * recorded exactly as they are handed to the TA. */
+/* TA input of the frames in VF3_DRAW_TAS, with the code that emitted it, to
+ * "<VF3_DRAW_LOG>.ta": "ta pc pr w0..w7 [return-address candidates]". */
+static void dumpDrawBlock(const void *block32) {
+    static const char *drawPath = getenv("VF3_DRAW_LOG");
+    static const char *drawTas = getenv("VF3_DRAW_TAS");
+    if (!drawPath || !drawTas || taFrameCount == 0)
+        return;
+    bool wanted = false;
+    for (const char *p = drawTas; *p; ) {
+        char *next;
+        wanted |= strtoul(p, &next, 10) == taFrameCount - 1;
+        p = *next == ',' ? next + 1 : "";
+    }
+    if (!wanted)
+        return;
+    static FILE *file = fopen((std::string(drawPath) + ".ta").c_str(), "w");
+    if (!file)
+        std::abort();
+    u32 words[8];
+    memcpy(words, block32, sizeof words);
+    fprintf(file, "%u %08x %08x", taFrameCount - 1, Sh4cntx.pc, Sh4cntx.pr);
+    for (u32 word : words)
+        fprintf(file, " %08x", word);
+    if ((words[0] >> 29) == 4 || (words[0] >> 29) == 5) {
+        u32 sp = Sh4cntx.r[15];
+        for (int found = 0, i = 0; i < 64 && found < 8; ++i, sp += 4) {
+            if ((sp & 0x1fffffff) < RAM_BASE || (sp & 0x1fffffff) >= RAM_BASE + RAM_LEN - 4)
+                break;
+            const u32 value = ReadMem32(sp);
+            if ((value & 1) == 0 && (value & 0x1fffffff) >= 0x0c030000 &&
+                    (value & 0x1fffffff) < 0x0c100000) {
+                fprintf(file, " %08x", value);
+                ++found;
+            }
+        }
+    }
+    fputc('\n', file);
+}
+
+/* The opaque modifier-volume list (the fighters' shadows) from TA 150 on:
+ * ta, kind (0 header: PCW, ISP; 1 triangle: screen x, y, 1/w three times),
+ * nine words. A header is one 32-byte block; a triangle is two. */
+static void dumpTitleShadow(const void *block32) {
+    static const char *path = getenv("VF3_TITLE_SHADOW");
+    static const char *limit = getenv("VF3_TITLE_POSES_END");
+    static const unsigned end = limit ? strtoul(limit, nullptr, 10) : 0;
+    static bool volumes = false, half = false;
+    static u32 first[8];
+    if (!path || taFrameCount <= 150 || (end && taFrameCount > end))
+        return;
+    u32 words[8];
+    memcpy(words, block32, sizeof words);
+    static FILE *file = fopen(path, "wb");
+    if (!file)
+        std::abort();
+    u32 record[11] = {taFrameCount - 1};
+    if (half) {
+        half = false;
+        record[1] = 1;
+        memcpy(record + 2, first + 1, 7 * sizeof(u32));
+        memcpy(record + 9, words, 2 * sizeof(u32));
+    } else if ((words[0] >> 29) == 4) {
+        volumes = ((words[0] >> 24) & 7) == 1;
+        if (!volumes)
+            return;
+        record[2] = words[0];
+        record[3] = words[1];
+    } else {
+        if ((words[0] >> 29) == 0)
+            volumes = false;
+        if (volumes && (words[0] >> 29) == 7) {
+            memcpy(first, words, sizeof first);
+            half = true;
+        }
+        return;
+    }
+    if (fwrite(record, sizeof record, 1, file) != 1 || fflush(file) != 0)
+        std::abort();
+}
+
 void vf3DumpTaBlock(const void *block32) {
+    dumpTitleShadow(block32);
+    dumpDrawBlock(block32);
     if (taPath == nullptr)
         return;
     if (taFile == nullptr) {
@@ -674,6 +757,113 @@ void vf3DumpInit() {
 void vf3DumpCheck(u32 pc) {
     if (!initialized)
         vf3DumpInit();
+    /* Every model submission of the selected frames: VF3_DRAW_TAS=277,2420 */
+    if ((pc & 0x1fffffff) == 0x0c0a7664 && taFrameCount != 0) {
+        static const char *drawPath = getenv("VF3_DRAW_LOG");
+        static const char *drawTas = getenv("VF3_DRAW_TAS");
+        bool wanted = false;
+        for (const char *p = drawTas; drawPath && p && *p; ) {
+            char *next;
+            wanted |= strtoul(p, &next, 10) == taFrameCount - 1;
+            p = *next == ',' ? next + 1 : "";
+        }
+        if (wanted && Sh4cntx.r[4] < 0x10a4) {
+            static FILE *draws = fopen(drawPath, "w");
+            if (!draws)
+                std::abort();
+            fprintf(draws, "%u %u %08x %08x %u %u", taFrameCount - 1, Sh4cntx.r[4],
+                    ReadMem32(0x0c2a1c3c + Sh4cntx.r[4] * 4), Sh4cntx.pr,
+                    ReadMem32(0x0c1fefe4 + 0x70), ReadMem32(0x0c20138c + 0x70));
+            for (int i = 0; i < 16; ++i) {
+                u32 bits;
+                memcpy(&bits, &Sh4cntx.xf[i], 4);
+                fprintf(draws, " %08x", bits);
+            }
+            fputc('\n', draws);
+            fflush(draws);
+        }
+    }
+    /* Cloth (0x8c072b50): each simulated panel is an ordinary linked model whose
+     * vertex array is swapped for the simulated one around its submission
+     * (r12 at 0x8c072ca0, r13 at 0x8c072caa). Record: ta, costume, model node,
+     * head anchor, ROB base, vertex count, XF, count * {position, normal}. */
+    if (((pc & 0x1fffffff) == 0x0c072ca2 || (pc & 0x1fffffff) == 0x0c072cac) &&
+        taFrameCount >= 150) {
+        static const char *path = getenv("VF3_TITLE_CLOTH");
+        static const char *limit = getenv("VF3_TITLE_POSES_END");
+        static const unsigned end = limit ? strtoul(limit, nullptr, 10) : 0;
+        if (path && (!end || taFrameCount <= end)) {
+            const u32 node = Sh4cntx.r[(pc & 0x1fffffff) == 0x0c072ca2 ? 12 : 13];
+            const u32 owner = ReadMem32(Sh4cntx.r[15]);
+            const u32 block = node ? ReadMem32(node + 4) : 0;
+            const u32 vertices = block ? ReadMem32(block + 4) : 0;
+            const u32 count = block ? ReadMem32(block + 8) : 0;
+            const u32 player = (owner & 0x1fffffff) == 0x0c20138c ? 1 : 0;
+            const u32 base = player ? 0x0c20138cu : 0x0c1fefe4u;
+            const u32 head = ReadMem32(base + 0x70);
+            if ((owner & 0x1fffffff) != base || head >= 0x10a4 || !vertices ||
+                    count == 0 || count > 4096)
+                std::abort();
+            static FILE *cloth = fopen(path, "wb");
+            if (!cloth)
+                std::abort();
+            put32(cloth, taFrameCount - 1);
+            put32(cloth, ReadMem8(base + 0x60));
+            put32(cloth, node & 0x1fffffff);
+            put32(cloth, ReadMem32(0x0c2a1c3c + head * 4) & 0x1fffffff);
+            put32(cloth, player ? 0x0c3d0800u : 0x0c350000u);
+            put32(cloth, count);
+            if (fwrite(Sh4cntx.xf, 4, 16, cloth) != 16)
+                std::abort();
+            for (u32 i = 0; i < count * 6; ++i)
+                put32(cloth, ReadMem32(vertices + i * 4));
+            if (fflush(cloth) != 0)
+                std::abort();
+        }
+    }
+    /* The interpreter advances PC before the instruction runs. */
+    if ((pc & 0x1fffffff) == 0x0c0a7664 && taFrameCount >= 150) {
+        static const char *path = getenv("VF3_TITLE_HAIR");
+        static const char *limit = getenv("VF3_TITLE_POSES_END");
+        static const unsigned end = limit ? strtoul(limit, nullptr, 10) : 0;
+        const u32 selector = Sh4cntx.r[4];
+        constexpr u32 descriptors = 0x0c2a1c3c;
+        if (path && (!end || taFrameCount <= end) && selector < 0x10a4) {
+            const u32 node = ReadMem32(descriptors + selector * 4) & 0x1fffffff;
+            if (node < RAM_BASE || node >= RAM_BASE + RAM_LEN)
+                return;
+            const u32 caller = Sh4cntx.pr & 0x1fffffff;
+            const bool attachment = caller == 0x0c094352 || caller == 0x0c094462 ||
+                caller == 0x0c0941aa || caller == 0x0c0b1c78 || caller == 0x0c086a86;
+            for (u32 base : {0x0c1fefe4u, 0x0c20138cu}) {
+                /* Each player's ROB_*.POL loads at a fixed address and may
+                 * overlap the head file's window, so a submission can yield
+                 * two records: an offset from the head model, and (bit 31) an
+                 * offset into ROB. tools/title_head_parts.py keeps only those
+                 * that land exactly on a tagged slot. */
+                const u32 body = base == 0x0c1fefe4u ? 0x0c350000u : 0x0c3d0800u;
+                const u32 head = ReadMem32(base + 0x70);
+                const u32 anchor = head < 0x10a4
+                    ? ReadMem32(descriptors + head * 4) & 0x1fffffff : 0;
+                const bool fromHead = anchor >= RAM_BASE && anchor < RAM_BASE + RAM_LEN &&
+                    node > anchor && node - anchor < 0x100000;
+                const bool fromBody = attachment && node >= body && node - body < 0x28000;
+                for (int kind = 0; kind < 2; ++kind) {
+                    if (kind == 0 ? !fromHead : !fromBody)
+                        continue;
+                    static FILE *hair = fopen(path, "wb");
+                    if (!hair)
+                        std::abort();
+                    put32(hair, taFrameCount - 1);
+                    put32(hair, ReadMem8(base + 0x60));
+                    put32(hair, kind == 0 ? node - anchor : 0x80000000u | (node - body));
+                    put32(hair, caller);
+                    if (fwrite(Sh4cntx.xf, 4, 16, hair) != 16 || fflush(hair) != 0)
+                        std::abort();
+                }
+            }
+        }
+    }
     if (hitsPath != nullptr) {
         if (pc >= IMAGE_BASE && pc < IMAGE_BASE + IMAGE_SIZE) {
             u32 off = pc - IMAGE_BASE;
