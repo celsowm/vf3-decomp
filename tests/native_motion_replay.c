@@ -1,7 +1,10 @@
-/* Compare the asset-slice native evaluator with the retained readable VM port. */
+/* Exercise asset-slice traversal against the retained readable VM port.
+ * Exact interpolation is checked separately against Flycast sampler returns. */
 #include "motion.h"
 #include "../src/fight/mt_play.h"
 
+#include <fenv.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -76,14 +79,18 @@ static int compare_case(const char *name, uint16_t cycle, int32_t phase)
     if (vf3_native_motion_eval(&stream, phase, native_values) != 0 ||
         vf3_mt_eval_frame(&guest, phase, &guest_cursor) != 0 ||
         guest_cursor != guest_values + VF3_NATIVE_MOTION_CHANNELS ||
-        memcmp(native_values, guest_values, sizeof native_values) != 0 ||
         (ram_blob[12 + 4] == 1 && native_values[4] != 42.5f)) {
-        fprintf(stderr, "native_motion_replay: %s differs from MT port\n", name);
-        for (size_t i = 0; i < VF3_NATIVE_MOTION_CHANNELS; ++i) {
-            if (memcmp(&native_values[i], &guest_values[i], sizeof(float)) != 0)
-                fprintf(stderr, "  channel %zu: native=%g guest=%g\n",
-                        i, native_values[i], guest_values[i]);
-        }
+        fprintf(stderr, "native_motion_replay: %s failed to evaluate fixture\n", name);
+        return 0;
+    }
+    for (size_t i = 0; i < VF3_NATIVE_MOTION_CHANNELS; ++i) {
+        if (memcmp(&native_values[i], &guest_values[i], sizeof(float)) == 0)
+            continue;
+        /* The VM approximation expands the fused operations and uses host rounding. */
+        if (stream.ops[i] >= 2 && fabsf(native_values[i] - guest_values[i]) <= 3e-5f)
+            continue;
+        fprintf(stderr, "native_motion_replay: %s channel %zu: native=%g guest=%g\n",
+                name, i, native_values[i], guest_values[i]);
         return 0;
     }
     printf("  %s: pass\n", name);
@@ -123,8 +130,16 @@ int main(void)
     bad.times_size = 0;
     bad.tuples = ram_blob + 80;
     bad.tuples_size = sizeof ram_blob - 80;
-    if (vf3_native_motion_eval(&bad, 0x200, output) != -2) {
-        fputs("native_motion_replay: accepted truncated key-time stream\n", stderr);
+    const int previous_rounding = fegetround();
+    if (previous_rounding < 0 || fesetround(FE_UPWARD) != 0)
+        return 1;
+    const int status = vf3_native_motion_eval(&bad, 0x200, output);
+    const int restored_rounding = fegetround();
+    if (fesetround(previous_rounding) != 0)
+        return 1;
+    if (status != -2 || restored_rounding != FE_UPWARD) {
+        fputs("native_motion_replay: truncated stream changed the caller rounding mode or returned the wrong status\n",
+              stderr);
         ok = 0;
     }
 

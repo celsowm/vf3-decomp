@@ -10,7 +10,210 @@ countdown 126, all 352 bytes in the SDL and Flycast TA streams match.
 The scanout pixels, absolute start timing, and full audio output still
 differ. Earlier checkpoints below describe the progression of fixes.
 
+## Rasterizer and render completion
+
+The SDL window now presents one output pixel per PVR scanout pixel. When
+the scanout is 640×476, the 640×480 window adds two black rows at each
+edge. `tools/intro_video_replay.py --sdl build/vf3sdl.exe` reads the SDL
+render target and verifies the 304,640 source pixels and the border for
+each checkpoint below. The script renders the captured TA list into PVR
+VRAM, points the scanout registers at that bank, and passes the result to
+the same SDL presentation path as the running game. It compares those
+pixels with the reference scanout decoded independently from Flycast's VRAM.
+
+The normal Windows launch finds `vf3_assets` beside the executable with
+`SDL_GetBasePath`. SDL3 owns the returned string. Freeing it during bundle
+lookup corrupted the heap when `SDL_Quit` later cleaned up. The same build
+exited normally when passed an explicit `--assets` path. After removing
+the free, the default launch with SDL's dummy video and audio drivers
+reached the demo and exited with code 0 after 445 fields. The SDL PPM
+matches all 304,640 pixels decoded independently from that run's VRAM
+snapshot. The final winding correction was verified in the offline
+replays below.
+
+The retail demo sets `FOG_DENSITY=0x890d`. The old rasterizer treated its
+exponent as four signed bits and used the inverse of the fog-table
+coefficients. The replacement uses the signed low byte and the
+interpolated reciprocal depth, as in the reference's Dreamcast PVR model.
+The renderer also keeps the blend target in ARGB8888 until RGB565
+writeback, uses perspective-correct Gouraud colors, applies the cull mode
+with strip winding, and sorts translucent triangles when the region
+configuration enables autosort.
+
+| Capture | TA | Scanout | Previous differing pixels | Current differing pixels | Largest current RGB channel error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Logo fade at countdown 126 | 24 | 25 | 0 | 0 | 0 |
+| First 3D transition with the logo overlay | 152 | 154 | 13 | 13 | 8 |
+| Attract | 173 | 175 | 90 | 77 | 8 |
+| Akira close-up | 218 | 220 | 28 | 24 | 8 |
+| Attract | 263 | 265 | 55 | 26 | 80 |
+| Attract | 318 | 320 | 51 | 23 | 8 |
+| Attract | 478 | 480 | 18 | 14 | 8 |
+
+Each comparison covers 304,640 pixels with the same TA stream and VRAM
+snapshot. Flycast's `core/hw/pvr/ta_vtx.cpp` converts the face colour and
+intensity separately from the upper float halfwords to bytes, multiplies
+RGB as integers and divides by 256 before interpolation. It passes face
+alpha through and preserves the offset latch when a header only updates
+the base latch. The research renderer's TA decoder also reads the alpha components
+of all three float-colour vertex layouts. Flat shading takes the strip
+triangle's last vertex, as described in Flycast's `core/rend/sorter.cpp`.
+
+The ARGB4444 texture path now expands alpha to eight bits by replicating
+the nibble, like RGB. This matches `Unpacker4444_32` in Flycast's
+`core/rend/texconv.h`. Using the original four-bit value for alpha reduced
+even the fully opaque texel's source blend to 15/255. The close-up dropped
+from 10,644 differing pixels to 2,048 with this fix alone. With coverage
+and interpolation on the 8-bit subpixel grid and a top-left fill rule,
+the remaining 17 high-error title pixels at x=322 disappeared. The sprite
+sample there lands just below texel U=170 on that interpolation grid and
+just above it using the original floating-point vertices.
+
+For 8-bit fractional offsets X and Y, the hardware sampler rounds the
+bottom-right weight with `(X * Y + 128) >> 8`. The other three weights keep
+the X and Y totals intact, and the filtered channel rounds to UNORM16 before
+conversion to float. A D3D11 compute probe on the local GPU matched the model
+for all 4,194,304 channels of a synthetic 2×2 RGBA8 texture sampled on a
+1,024×1,024 grid. The TA replays verify the model against the NVIDIA OpenGL
+captures, including the normalized precision of the fog-table lookup. The
+rasterizer applies the reference's clip-space and viewport conversions
+before rounding vertices to even at subpixel ties. Together these changes
+lowered the total from 7,282 to 255 differing pixels across seven checkpoints.
+
+For the later fight shots the PVR now evaluates opaque modifier volumes
+against opaque and punch-through depth, combines their inclusion and
+exclusion areas, and scales RGB by the low byte of `FPU_SHAD_SCALE` over
+256 for receivers with the PCW Shadow bit. This follows the ordering and
+stencil operations in Flycast's `core/rend/gles/gldraw.cpp`. The TA 263
+replay had 8,818 pixels with a channel difference above 24 before applying
+the modifier volumes. TA 318 had 4,698 such pixels before that pass.
+
+The OpenGL reference writes logarithmic reciprocal depth in `core/rend/gles/gles.cpp`
+and allocates a 24-bit depth attachment in `core/rend/gles/gltex.cpp`. The port
+now compares quantized depth keys, retaining reciprocal depth for shading.
+Triangle edge equations use double precision, and Gouraud interpolation
+starts from the per-vertex colour products, matching the shader's operation
+order. These changes lowered the total from 255 to 177 differences. At
+TA 263, pixel (483, 207) now differs by up to 80 in one RGB channel. Two
+opaque fragments at reciprocal depths 0.0984085873 and 0.0984086245 map to
+the same local depth key, 6,545,441. The strict greater-than test keeps the
+first fragment at that pixel, while the capture has the second. TA 318 now
+has zero channel errors above 8. Translucent modifier volumes and a complete
+cold-boot comparison remain open.
+
+The replay returns 1 when a frame differs from Flycast.
+
+```powershell
+cmake --build build --target vf3sdl vf3frameevents vf3pvr vf3ta
+.\build\vf3frameevents.exe
+.\build\vf3ta.exe --self-test
+.\build\vf3pvr.exe --self-test
+python tools/intro_video_replay.py --sdl build/vf3sdl.exe
+```
+
+The standalone sampler probe uses a D3D11 compute device and a synthetic
+texture. It opens no window and requires no game files.
+
+```powershell
+gcc -std=gnu99 -Isrc tools/pvr2_filter_probe.c -o build/pvr2_filter_probe.exe -ld3d11 -ld3dcompiler
+.\build\pvr2_filter_probe.exe
+```
+
+With these raster changes, the SDL host also ran 18 live attract fields
+from `extract/analysis/p1/frm_keep/st.bin.000280` at entry `0x8c059b48`
+with the VRAM snapshot from scanout 265. The final field submitted 146,576
+TA words and its exported PPM matched all 304,640 pixels decoded from the
+port's own VRAM. This checks runtime rendering and scanout from the saved
+state. The seven captured checkpoints above measure Flycast parity.
+
+With the colour changes, the cold SDL run reached scene 3, substate 5
+and exited at field 465. The exported image matched all 304,640 pixels
+decoded independently from the SDL run's VRAM snapshot.
+
+```powershell
+$env:SDL_VIDEODRIVER = 'dummy'
+$env:SDL_AUDIODRIVER = 'dummy'
+$env:VF3_TALOG = '1'
+$out = 'extract/analysis/intro_video_replay/sdl465'
+.\build\vf3sdl.exe --assets build/vf3_assets --frames 465 --headless --fps 0 `
+    --dump-frame "$out.ppm" --dump-pvr "$out.pvr" --wav-out "$out.wav" *> "$out.log"
+python tools/pvr2_scanout.py "$out.pvr" "${out}_vram.ppm"
+python tools/pvr2_frame_diff.py "$out.ppm" "${out}_vram.ppm"
+```
+
+The host now schedules the render-completion IRQ using the timing model
+in Flycast's `core/hw/pvr/spg.cpp`. A populated TA list takes 450,000 cycles
+plus 100 cycles per byte, capped at 1,500,000 cycles. The host delivers the
+IRQ at a slice boundary after the deadline. The regression test covers an
+empty list, the 88-word fade and a full demo list, including the cycle
+before completion and acknowledgement. The boot with this schedule reached
+field 475. The first 16 demo TA intervals retained their 3,446,568-cycle
+median versus 13,345,472 in Flycast, so the render-end deadline alone does
+not account for the cadence gap. Its 349,485 PCM frames matched the
+earlier SDL boot, while 19,977 of the first 20,000 stereo frames aligned
+at first sound still differ from Flycast.
+
+## Drawing and displaying separate PVR banks
+
+A cold boot of the previous SDL host drew 925,146 pixels from 186,904
+TA words at field 426 with zero `STARTRENDER` writes in that field.
+It consumed the TA list at VBlank and displayed the software rasterizer's
+surface directly. The reference PVR checkpoint `.151` from
+`extract/analysis/intro_e2e_flycast` has `FB_W_SOF1=0x200000` and
+`FB_R_SOF1/2=0x600000/0x600500`. The SDK writes and displays different
+banks at this point.
+
+The SDL host now drains TA words in order and retains them across VBlank
+until `STARTRENDER` consumes the list or a `TA_LIST_INIT` resets it.
+The RGB565 rasterizer writes to the bank selected by `FB_W_SOF1`.
+SDL presentation and PPM export read the bank selected by `FB_R_SOF1/2`.
+The snapshot exporter also includes the rendered banks. This models the
+opening's RGB565 layout. The rasterizer still approximates some PVR draw
+operations, and the interrupt and audio clocks still need parity checks.
+
+The corrected boot retains all 186,904 words at field 426 and draws the
+756 primitives when `STARTRENDER` arrives, before the end of field 427.
+The two SDL fields at the logo fade (268 and 269) still match Flycast TA
+frame 24 in all 352 command bytes. The first demo intervals still have a
+median of 3.45 million modeled cycles in SDL and 13.35 million SH-4 cycles
+in Flycast.
+
+A 490-field boot through SDL's dummy video and audio drivers rendered the
+demo and wrote 360,522 stereo PCM frames. The PPM from the SDL host and
+the independent decode of its VRAM snapshot at field 490 agree in all
+304,640 pixels. The first 360,000 PCM frames agree with the previous SDL
+build. The Flycast logo replay still differs from the software rasterizer
+in 167 pixels.
+
+```powershell
+cmake --build build --target vf3sdl vf3pvr
+.\build\vf3pvr.exe --self-test
+$env:VF3_TALOG = '1'
+.\build\vf3sdl.exe --assets build/vf3_assets --frames 490 --headless --fps 0 `
+    --ta-out extract/analysis/intro_fixed_live.ta `
+    --dump-pvr extract/analysis/intro_fixed_live.pvr `
+    --dump-frame extract/analysis/intro_fixed_live.ppm `
+    --wav-out extract/analysis/intro_fixed_live.wav `
+    2> extract/analysis/intro_fixed_live.log
+python tools/ta_split.py extract/analysis/intro_fixed_live.ta 268 269 `
+    --sdl-field-log extract/analysis/intro_fixed_live.log `
+    --out-dir extract/analysis/intro_fixed_live_frames
+python tools/ta_split.py extract/analysis/vf3_intro_scanout_phase_ref/reference_ta.bin `
+    24 --out-dir extract/analysis/intro_fixed_live_frames
+python tools/ta_block_diff.py extract/analysis/intro_fixed_live_frames/ta_fr24.bin `
+    extract/analysis/intro_fixed_live_frames/ta_field268.bin
+python tools/pvr2_scanout.py extract/analysis/intro_fixed_live.pvr `
+    extract/analysis/intro_fixed_live_vram.ppm
+python tools/pvr2_frame_diff.py extract/analysis/intro_fixed_live.ppm `
+    extract/analysis/intro_fixed_live_vram.ppm
+```
+
 ## Cold boot and presentation
+
+`vf3sdl --preview-pvr <capture>` opens the recorded scanout in an SDL
+window without booting the guest. For example, use
+`extract/analysis/vf3_intro_flycast_landmarks/reference_pvr.bin.85` to
+inspect the fully visible logo.
 
 ### Repeat Flycast capture through the first attract fight
 
@@ -18,6 +221,1316 @@ A cold MK-51001 boot with REIOS and neutral input reached scene 3,
 sub-state 5 at TA 150. The TA 220 scanout shows Akira and the Press Start
 overlay at 640×476. The AICA capture contains 619,084 stereo frames (44.1 kHz)
 through TA 220. Local captures are under `extract/analysis/intro_e2e_flycast/`.
+
+### Files used through the first 3D shots
+
+The first-key-on capture logs both TA markers and REIOS requests on one
+SH-4 clock. With `rom/track03.bin` providing the ISO9660 extent table, the
+requests resolve to these files:
+
+| Boundary | Disc reads and presentation |
+| --- | --- |
+| TA 21 | The 128-field logo fade begins. ST0C, Akira, Wolf, `MOTHEAD.BIN`, and `MTAKIWOL.BIN` have already been requested. |
+| After TA 149 | The drive requests `BGM_VAN.BIN` at cycle 1,856,792,448. |
+| Before TA 150 | The drive requests `CP_TITL.BIN` at cycle 2,026,831,296. |
+| Between TA 151 and 152 | The first audible key-on is at PCM frame 451,122. |
+| TA 220 | The Akira close-up and Press Start overlay are visible. The trace contains 44 drive requests through this marker, with no requests owned by `MOVIE.BIN` or either Sofdec stream. |
+
+The early opening is rendered in 3D from the loaded stage and character
+assets. This read ledger establishes the resources at the selected markers.
+The shot order, camera transforms, and motion assignments remain unresolved.
+
+```powershell
+python tools/boot_reads.py extract/analysis/vf3_intro_keyon_aram_ref/run.log `
+    --reference-format reios --through-ta 220 --limit 50
+```
+
+### Match loads and first active motion rows
+
+`--reference-metadata` keeps the cold REIOS run log with TA markers and GD-ROM
+requests. The reference build sends its raw TA stream to the null device. Use
+the same log for both event sources so that each request can be placed after
+the latest TA marker using SH-4 cycles. The TA index tracks list initialization.
+Visual cuts still need scanout or camera evidence.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 5000 --timeout 255 `
+    --out extract/analysis/intro_cycle_meta_b
+python tools/boot_reads.py extract/analysis/intro_cycle_meta_b/run.log `
+    --reference-format reios --title-timeline
+```
+
+The first cold run (`intro_cycle_meta_a`) records TA 0–3197. The second run
+reaches TA 4480 in the 255-second window, short of the requested TA 5000.
+Its retained log covers the sixth pair-pack request. The last column is the
+load boundary and the call may complete between two TA markers.
+
+| Characters in model loads | Motion pack | Last TA at DMA request |
+|---|---|---:|
+| Akira, Wolf | `MTAKIWOL.BIN` | 20 |
+| Lau, Sarah | `MTLAUSAR.BIN` | 1030 |
+| Aoi, Kage | `MTAIKKAG.BIN` | 1691 |
+| Jacky, Shun | `MTJACSUI.BIN` | 2402 |
+| Lion, Pai | `MTRIKPAI.BIN` | 3093 |
+| Taka-Arashi, Jeffry | `MTJEFTOU.BIN` | 3814 |
+
+The `CP_M_*` preloads precede each pair and the retail build manifest places
+them in `SCROLL/CNVS/CPIC_MATCH_*`. Both runs agree on the first 3,198 title
+markers and the first 102 DMA request parameters. At TA 3192 and 3195, both
+runs read the Taka-Arashi and Jeffry canvases. Their model reads follow at TA
+3805 and 3814 in the second run. Across these load requests the title stays
+in scene 3, substate 5. This state therefore cannot identify individual shots.
+The second run ends in that same substate without another pair-pack request.
+It records neither a return to the initial pair nor a Dural model request.
+
+The Akira and Wolf `CP_M_*` canvases decode as twiddled YUV422 at 512×512.
+Each row stores luma with alternating U and V bytes. Flip the decoded atlas
+vertically for offline inspection. Akira's page contains his portrait and
+the `FIRST MATCH`, `NEXT`, `FINAL`, and `VS` labels. The file loads alone
+do not establish when those cells reach the screen.
+
+```powershell
+python tools/hud_atlas.py extract/gamedata/CP_M_AKI.BIN `
+    extract/analysis/intro_video_replay/inspect_CP_M_AKI_twiddled.png --format yuv422 --flip-y
+```
+
+### Portrait submissions between the first two pairings
+
+The cold retail trace reads `CP_M_LAU.BIN` and `CP_M_SAR.BIN` at TA 248 and
+254. Their complete 512 KiB pages match VRAM64 at `0x371800` and `0x772c80`
+in the TA 265, 320, and 480 snapshots. The title is still showing the first
+3D pair in the scanouts at TA 265 and 320.
+
+In the `intro_e2e_flycast` TA stream, the first textured sprite submissions
+to those addresses occur much later. These numbers identify the starting
+TA markers, rather than the following marker used by `ta_split.py` when
+exporting the same packet range.
+
+| Page | TCW | First and last submitting marker | Submission counts per marker |
+|---|---|---|---|
+| Lau | `0x1806e300` | 993–1025 | 240 through 1007, then 1 through 1025 |
+| Sarah | `0x180ee590` | 1021–1046 | 1 through 5 on 1021–1025, 1 on 1026–1031, then 240 through 1046 |
+
+The TCWs select twiddled YUV422 and the TSP size bits select 512×512.
+In a second cold capture, marker 993 changes the count of `0xa0000009`
+headers at `PC=0x0c03fa88`, `PR=0x0c03f9ea`, from 3 to 243. This is the
+sprite submission path already mirrored by `vf3_sprite_quad_entry` in
+`src/fight/sprite_readable.c`. The original scanout at TA 1005 shows Lau
+over the wall scene with horizontal strips. TA 1028 shows Sarah's portrait
+over Lau's page, and TA 1049 shows the next 3D pair with the portrait
+transition still visible at the edges.
+
+The native host embeds the generated sprite track in `vf3port.exe` when
+the capture below is available at build time. Builds without the capture
+can use `<archive>.title-sprites` next to their chosen VFA. It draws the
+captured rectangles in submission order over the 3D scene, then submits
+the prompt and the two bottom-corner sprites. `tools/title_sprites.py`
+matches the 512×512 pages against VRAM by their complete byte contents and
+exports the texture names, positions and UVs. The sidecar holds sprite
+commands only. The pixels are decoded from the asset archive's YUV422 pages
+at runtime. Both seek and live playback index commands at `field / 3` from
+TA 149, the same update clock used by the native pair tracks. At 60 fields
+per second the first strip arrives 42.2 seconds after the 3D opening begins.
+Rectangles outside the 640×480 title aperture are clipped and the title's
+side margins stay black. Live playback presents each active strip update
+even if slow rendering would otherwise advance the field clock across it.
+
+The filtered cold capture covers TA 149 through 4584, all six 3D pairings.
+It contains 36,147 portrait submissions. Akira and Wolf open the sequence
+as 3D actors. The first photograph is Lau's, at the transition to the
+second 3D pair. Across the captured opening the only submitted portrait
+pages are:
+
+| Pages, in submission order | First and last submitting markers |
+|---|---|
+| Lau, Sarah | 993–1046 |
+| Kage, Aoi | 1664–1707 |
+| Shun, Jacky | 2366–2418 |
+| Taka-Arashi (`CP_M_RIK.BIN`), Pai | 3066–3109 |
+| Lion (`CP_M_TOU.BIN`), Jeffry | 3787–3830 |
+
+The capture filter in `tools/refemu/vf3dump.c` retains the TA markers and
+the three blocks of each YUV sprite. Install that observer source in the
+local reference Flycast build and rebuild it before capturing. With the
+following local capture present, CMake generates the sprite commands when
+building `vf3port` and retains the binary track for inspection.
+
+```powershell
+$ref = 'tools/emu/flycast-ref-build/flycast.exe'
+$out = 'extract/analysis/intro_portraits_ref'
+python tools/flycast_capture.py --emulator $ref --hle-bios --reference-frame 4590 `
+    --pvr-checkpoint 265 --pvr-checkpoint 1150 --pvr-checkpoint 1810 `
+    --pvr-checkpoint 2525 --pvr-checkpoint 3220 --reference-title `
+    --reference-ta-yuv-only --timeout 400 --out $out
+cmake -S . -B build
+cmake --build build --target vf3port
+.\build\vf3port.exe --title-field 2628 --capture build/portrait-ta1025.png
+.\build\vf3port.exe --title --frames 2700 --camera-trace build/portrait-playback.csv
+$shown = (Import-Csv build/portrait-playback.csv | ForEach-Object {
+    149 + [math]::Floor([long]$_.tick / 3)
+})
+$missing = 993..1046 | Where-Object { $_ -notin $shown }
+if ($missing) { throw "Skipped portrait submissions $missing" }
+```
+
+The PVR scanout timestamps follow display completion. For instance, the
+interior of reference scanout 1005 matches the strip geometry submitted at
+TA 1002. In a 640×480 resample of the native image, the mean absolute RGB
+error is 2.55 across 850 samples in the portrait's solid center. Comparing
+reference scanout 1028 to the native submission at TA 1025 gives 4.45 across
+5,500 samples inside the Sarah panel. SDL and PVR filtering, pixel rounding,
+and the 3D background can still differ.
+
+```powershell
+python tools/pvr2_scanout.py extract/analysis/vf3_intro_flycast_landmarks/reference_pvr.bin.265 `
+    --locate-texture extract/gamedata/CP_M_LAU.BIN `
+    --locate-texture extract/gamedata/CP_M_SAR.BIN
+python tools/ta_split.py extract/analysis/intro_e2e_flycast/reference_ta.bin --sprite-texture 0x1806e300
+python tools/ta_split.py extract/analysis/intro_e2e_flycast/reference_ta.bin --sprite-texture 0x180ee590
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 1049 --pvr-checkpoint 1005 --pvr-checkpoint 1028 `
+    --reference-title --reference-ta-sprites --reference-ta-word 0xa0000009 `
+    --timeout 95 --out extract/analysis/intro_portrait_draw_v2
+python tools/pvr2_scanout.py extract/analysis/intro_portrait_draw_v2/reference_pvr.bin.1028 `
+    extract/analysis/intro_portrait_draw_v2/scanout1028.ppm --png
+```
+
+### First 3D actor motions
+
+The checkpoint `intro_substate5_pair/reference_state.bin.0c097042` records
+the active actors at the entrance to the first 3D sequence. Both motion IDs
+resolve to complete three-offset rows in the GD-ROM's `MTAKIWOL.BIN`.
+
+| Actor slot | Pointer | Motion ID | Cycle field | Row offsets |
+|---:|---|---|---:|---|
+| 0 | `0x0c1fefe4` | `0x41a` | 60 | `0x09d724`, `0x09d740`, `0x09d750` |
+| 1 | `0x0c20138c` | `0x5c8` | 48 | `0x0dadd0`, `0x0dadf2`, `0x0dae0c` |
+
+```powershell
+python tools/mt_motion_find.py `
+    --title-state extract/analysis/intro_substate5_pair/reference_state.bin.0c097042 `
+    --assets extract/gamedata/MTAKIWOL.BIN
+```
+
+The checkpoint in `vf3_intro_attract_irq_ref/reference_state.bin.0c063d8a`
+returns the same IDs and cycle fields. The matrix at `0x0c2a5f60` is identity
+at `0c097042` and has a nonidentity basis and translation at `0c063d8a`.
+This gives a camera probe for the first 3D render. Per-shot camera, pose
+changes, and subsequent motion assignments remain open.
+
+### Return from the idle fight
+
+The GD-ROM survey `intro_cycle_meta_jit` matches all 114 request tuples of
+`intro_cycle_meta_b` through `MTJEFTOU.BIN` and continues through the next
+opening. The recompiler run emits GD-ROM events without title TA markers.
+Its SH-4 cycle counts differ from the interpreter capture and serve as
+ordering evidence within that run.
+
+| Request (zero-based) | Resource | Evidence |
+|---:|---|---|
+| 114 | `CP_ADV_E.BIN` | Canvas read after the sixth opening pair |
+| 116–133 | `ST01.CLI`, stage assets, `ROB_LA2.POL`, `ROB_WOL.POL`, `MTLAUWOL.BIN` | Arena and pairing assets for the idle fight |
+| 134–135 | `CP_LOGO.BIN` | Two logo requests, separated by 6,839,630,336 SH-4 cycles |
+| 153–154 | `MTAKIWOL.BIN`, `CP_TITL.BIN` | Opening resources reload after the second logo request |
+| 168, 182 | `MTLAUSAR.BIN`, `MTAIKKAG.BIN` | Same next two pair packs as the first pass |
+
+Requests 44–73 and 155–184 match in FAD, length and destination. There
+are no reads of the Sofdec streams or Dural's models across this trace.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-dynarec --timeout 145 `
+    --out extract/analysis/intro_cycle_gd_survey
+python tools/boot_reads.py extract/analysis/intro_cycle_gd_survey/run.log `
+    --reference-format reios --limit 200
+```
+
+The saved checkpoints in `st01_oracle_view_v1` independently distinguish
+the six ST0C pairs in substate 5, the intervening substate 7 on ST0C, and
+the ST01 bout in substate 10. Identification of the active pack compares all
+35,520 bytes of its offset table in RAM with the corresponding disc file.
+The actor columns are sampled motion IDs in slot order.
+
+| Save slot | Substate | Stage | Active pairing pack | Motion IDs |
+|---:|---:|---|---|---|
+| 5 | 5 | `ST0C` | `MTAKIWOL.BIN` | `0x840`, `0x4cc` |
+| 10 | 5 | `ST0C` | `MTLAUSAR.BIN` | `0x956`, `0x14d` |
+| 12 | 5 | `ST0C` | `MTAIKKAG.BIN` | `0x60f`, `0x605` |
+| 15 | 5 | `ST0C` | `MTJACSUI.BIN` | `0x60f`, `0x544` |
+| 18 | 5 | `ST0C` | `MTRIKPAI.BIN` | `0x36f`, `0x7d1` |
+| 22 | 5 | `ST0C` | `MTJEFTOU.BIN` | `0x40c`, `0x955` |
+| 24–25 | 7 | `ST0C` | `MTJEFTOU.BIN` | `0x40c`, `0x955` |
+| 26 | 10 | `ST01` | `MTLAUWOL.BIN` | `0x6be`, `0x5c8` |
+
+```powershell
+python tools/mt_motion_find.py --title-state extract/analysis/st01_oracle_view_v1/data/vf3_26.state `
+    --title-image extract/exe/1ST_READ.unsc.bin
+```
+
+### Measured camera changes in the first pairing
+
+The `intro_view_first` capture keeps the interpreter's stores to the 64-byte
+view matrix at `0x0c2a5f60`. At return PC `0x0c0a71c6`, each captured TA
+index has two full matrix copies. At TA 149–177 the second copy matches the
+3D matrix from `vf3_intro_attract_irq_ref/reference_state.bin.0c063d8a`
+word for word. Its rotational basis remains orthonormal through TA 857,
+with maximum unit-length or row-dot error of `3.14e-7`.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 420 `
+    --reference-write-range 0x0c2a5f60 64 --timeout 38 `
+    --out extract/analysis/intro_view_first
+python tools/title_view_trace.py extract/analysis/intro_view_first/run.log --last-ta 420
+```
+
+| First TA with changed view | Relative rotation | Matrix translation delta |
+|---:|---:|---:|
+| 178 | 28.834° | 44.221 |
+| 198 | 77.222° | 8.065 |
+| 218 | 79.894° | 3.248 |
+| 242 | 65.052° | 4.084 |
+| 320 | 89.857° | 3.801 |
+| 384 | 115.890° | 6.217 |
+
+The table lists jumps of at least 15 degrees or 3 matrix translation units
+through TA 420. These are matrix events. The close-up visible in the TA 220
+scanout follows the rotation at TA 218. The same filter also detects two
+consecutive steps during a fast turn at TA 657 and 658, so crossing a threshold
+alone cannot establish a visual cut. The matrix translation column is the
+distance between translation components, which can change when the basis
+rotates. It does not measure the camera's travel through world space.
+
+### Motion writes during Akira and Wolf's opening segment
+
+Separate narrow traces of the two actors' motion fields (`actor+0x3c`)
+have the same TA indices and SH-4 cycles as the view trace from TA 0 through
+742. The two actors make 21 and 22 assignments in that interval, respectively.
+Each actor uses 17 distinct IDs. All recorded IDs resolve to complete rows in
+`MTAKIWOL.BIN`.
+
+Both initial motions are assigned at TA 20 and assigned again at TA 149.
+The first subsequent changes are the second actor's `0x7d0`, `0x754`, and
+`0x4cc` at TA 242–244 and the first actor's `0x27` at TA 247. At TA 285,
+both fields change (`0x0d`, `0x0e`). The store trace records the motion IDs and
+their callers. It does not resolve the playback cursor, blending, pose, or
+meaning of a repeated assignment.
+
+The native opening now installs Wolf's paired `0x0e` clip when it reads
+Akira's authored `0x0c00000d` command at TA 285. It also installs the
+first-pair reactions recorded outside Wolf's authored cue list, at TA 284,
+371, 417, 438, 449 and 511. The assignments at TA 438 and 449 both start
+`0x60f` at frame 1. These observed events are scoped to the first pairing.
+
+At TA 427, the reference is 11 frames into Wolf's `0x1a3` reaction.
+The draw-entry capture has actor flag `0x20000000` set. The seven-point pass
+subtracts the clip's first point in this mode, so the pelvis must coincide
+with the recorded actor origin. With the flag wired, the SDL pelvis moves
+from `(-0.116672, 10.617755, -1.802070)` to
+`(-0.834840, 9.819771, -1.267195)`, matching the reference XYZ at this
+checkpoint. The captured yaw track supplies `0xf738` for Wolf and
+`0x7607` for Akira at TA 427, matching both words in the draw-entry
+snapshot. Akira's pelvis now also matches that snapshot within a maximum
+coordinate error of `9.54e-7` world units. These checks cover the two
+headings and the pelvis positions at that draw, with separate validation
+needed for the remaining attachment rows.
+
+The next checked reaction at TA 445 uses Wolf's `0x60f`, frame 8, with
+the same actor flag. Using the actor origin lowers the rendered pelvis
+from Y `10.947405` to `9.730490`, matching the reference. Both actors'
+animation IDs, frame counts and yaw words match at TA 427 and TA 445.
+
+```powershell
+$env:VF3_TITLE_POSE_TRACE = '1'
+.\build\vf3port.exe --title-field 834 --capture build/intro-wolf-reaction-834.png
+.\build\vf3port.exe --title-field 888 --capture build/intro-yaw-888.png
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 435 --reference-state-ta 427 `
+    --reference-state-pc 0x0c06d138 --timeout 40 --out extract/analysis/intro_wolf_pose_427
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 455 --reference-state-ta 445 `
+    --reference-state-pc 0x0c06d138 --timeout 35 --out extract/analysis/intro_wolf_pose_445
+```
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 530 `
+    --reference-write-range 0x0c1ff020 2 --timeout 33 `
+    --out extract/analysis/intro_actor0_motion_trace
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 530 `
+    --reference-write-range 0x0c2013c8 2 --timeout 35 `
+    --out extract/analysis/intro_actor1_motion_trace
+foreach ($actor in 0,1) {
+    python tools/mt_motion_find.py `
+        --title-motion-log "extract/analysis/intro_actor${actor}_motion_trace/run.log" `
+        --last-ta 742 --assets extract/gamedata/MTAKIWOL.BIN
+}
+```
+
+### Wolf's counterattack and throw
+
+The first pair's captured SDL playback now drives both actors from TA 149
+through TA 1029. At TA 617, Akira switches to reaction `0x0760` while Wolf
+is in `0x05a9`. The TA 770 writes from `0x0c0ac938` and `0x0c0acb28`
+install Wolf's `0x0b1c` and Akira's `0x0b1d` on the same update. At
+TA 778 the two clips are on frame 9. Before this change the SDL path gave
+Akira `0x0045` on frame 43 at that checkpoint, placing his pelvis more
+than one world unit away from the reference.
+
+The local `VF3TRVL4` sidecar appends a pose track after the V3 yaw block.
+Each actor record holds the actor flags, MT ID and frame, 63 postprocessed
+channels, 15 aim offsets at `+0x208c`, three correction halfwords
+(`+0x22e4`, `+0x22e8`, `+0x22ea`) and 25 turns per hand. The renderer uses
+the existing C pose solver with the recorded origin and yaw. The hands
+use the angles written during the draw. The entry checkpoint precedes
+that hand update and still has the last draw's angles. The sidecar
+captures the outcomes of the retail scene's contact logic. Live Arcade
+collision still runs through the playable fight model.
+
+The aligned write captures were checked against separate retail draw-entry
+states at TA 427, 445, 620 and 778. On the same four SDL draws, both actors'
+motion, frame and yaw were identical to the reference. The largest error
+on any measured axis across origins, hips and both wrists was below
+`0.000002` world units. In TA 620 the aim inputs reduced the largest wrist
+error from about `0.03192` to under `0.000002`.
+
+```powershell
+$bases = 0x0c1fefe4, 0x0c20138c
+$ranges = @{ pose = @(0, 0x50); channels = @(0x1d04, 252); aim = @(0x208c, 0x260) }
+foreach ($track in $ranges.Keys) {
+    $offset, $length = $ranges[$track]
+    foreach ($actor in 0, 1) {
+        python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+            --hle-bios --reference-metadata --reference-frame 1032 `
+            --reference-write-range ($bases[$actor] + $offset) $length --timeout 74 `
+            --out "extract/analysis/intro_first_pair_${track}_actor$actor"
+    }
+}
+foreach ($ta in 620, 778) {
+    python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+        --hle-bios --reference-metadata --reference-frame ($ta + 8) --reference-state-ta $ta `
+        --reference-state-pc 0x0c06d138 --timeout 66 --out "extract/analysis/intro_wolf_attack_$ta"
+}
+cmake --build build --target vf3port
+$env:SDL_VIDEODRIVER = 'dummy'
+$env:SDL_AUDIODRIVER = 'dummy'
+$env:VF3_TITLE_POSE_TRACE = '1'
+foreach ($ta in 620, 778) {
+    build/vf3port.exe --title-field (($ta - 149) * 3) --capture "build/intro-wolf-$ta-after.png" `
+        2> "build/intro-wolf-$ta-after.log"
+}
+python tools/physics_audit.py intro-check `
+    --checkpoint 620 extract/analysis/intro_wolf_attack_620/reference_state.bin build/intro-wolf-620-after.log `
+    --checkpoint 778 extract/analysis/intro_wolf_attack_778/reference_state.bin build/intro-wolf-778-after.log
+```
+
+### Body reactions across all six pairings
+
+At TA 1193, nine updates into Lau's `0x05de`, the retail scene uses
+`0x060f` frame 9 for Sarah. The SDL preview was still playing `0x01b8`
+frame 45 and placed her pelvis 1.010393 world units too high. That error
+persisted even with the original actor origin because the `0x060f` reaction
+uses that origin as the pelvis itself.
+
+The cold capture records both actors at the next TA boundary after each
+draw. Its 4,436 updates cover TA 149 through TA 4584. The exporter checks
+the SH-4 cycle at every boundary, all twelve position tracks and the
+overlapping headings against independent traces. All 1,762 Akira and Wolf
+pose records also match the earlier write traces byte for byte. `VF3TRVL5`
+includes pose records for each captured pair. `VF3TRVL6` also stores the
+support flags at `+0x48`, basis turns at `+0x22bc` and `+0x22be`, and the
+heading and pitch produced by the facing pass at `+0x1fd4` and `+0x1fd8`.
+
+The native solver uses the retail per-kind facing and basis tables at
+`0x0c10dad0` and `0x0c10daea`. The second supplies the lower-body rotations
+for Sarah, Kage and Pai. The support flags let `seven_pass` determine when
+to apply the per-kind height correction, `0.055` world units for Aoi.
+The replay then uses the settled facing angles in the existing matrix pass.
+The opening uses the recorded results of each contact. The live Arcade
+contact and juggle model still needs separate differential verification.
+
+The seven independent savestates below cover all twelve actors. The
+motion IDs, clip frames and headings match at every checkpoint. Across
+all 18 matrices per actor, the largest translation error is `3.82e-6`
+world units and the largest rotation coefficient error is `1.82e-5`.
+
+```powershell
+Copy-Item tools/refemu/vf3dump.c tools/emu/flycast/core/hw/sh4/vf3dump.cpp
+cmake --build tools/emu/flycast-ref-build --target flycast
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 4590 --reference-title-poses `
+    --timeout 350 --out extract/analysis/intro_all_body_poses
+cmake -S . -B build
+cmake --build build --target vf3port vf3titledata vf3nativemotionpose
+$env:SDL_VIDEODRIVER = 'dummy'
+$env:SDL_AUDIODRIVER = 'dummy'
+$env:VF3_TITLE_POSE_TRACE = '1'
+$audit = @('tools/physics_audit.py', 'intro-check', '--joints', '--epsilon', '0.0001')
+$states = [ordered]@{ '250'=5; '1193'=9; '1462'=10; '1856'=12; '2521'=15; '3168'=18; '4104'=22 }
+foreach ($entry in $states.GetEnumerator()) {
+    $ta = [int]$entry.Key
+    $log = "build/intro-pose-$ta.log"
+    .\build\vf3port.exe --title-field (($ta - 149) * 3) --capture build/intro-pose.png 2> $log
+    $audit += @('--savestate', $ta, "extract/analysis/st01_oracle_view_v1/data/vf3_$($entry.Value).state", $log)
+}
+python @audit
+```
+
+### Disc-backed actor command records
+
+The opening's actor motion changes include commands authored in the disc's
+`1ST_READ.BIN`. The interpreter checkpoint at `0x0c0aa4c0`, after TA 242,
+shows Wolf's motion command `0x7d0` both at actor `+0x38` and in the stack
+argument copied by the caller. The original `MOV.L` at `0x0c06704e` places
+the current command in actor `+0x30`. That word then reaches `+0x38` through
+the `0x0c0aa190` store and is dispatched to the motion setter. The memory
+write hook prints the already advanced PC, so those stores appear in the log
+as `0x0c067050` and `0x0c0aa192`, respectively.
+
+The actor cursor at `+0x2020` points to the third word of the current
+12-byte record. When the countdown at `+0x2030` expires, `0x0c067020` reads
+the next command and two following words. The middle word's low half is
+written back into the countdown. Keep the third word raw pending evidence
+for its use, especially when the command contains flags. At TA 242 the
+three adjacent executable records at `0x0c1147dc`, `0x0c1147e8` and
+`0x0c1147f4` contain command IDs `0x7d0`, `0x754` and `0x4cc`. Their delay
+words are `1`, `1` and `40`. RAM and the executable agree byte for byte.
+The actors' motion logs show the three corresponding writes at TA 242,
+243 and 244.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 275 --reference-state-ta 242 `
+    --reference-state-pc 0x0c0aa4c0 --reference-write-range 0x0c31fa14 4 --timeout 21 `
+    --out extract/analysis/intro_motion_command_writer
+python tools/title_command_records.py extract/analysis/intro_motion_command_writer/reference_state.bin
+```
+
+The same record check matches both actor cursors against the executable in
+all six opening pair samples (`st01_oracle_view_v1` slots 5, 10, 12, 15, 18
+and 22). In the substate-10 fight (slot 26), the old cursors still reference
+executable data, while the active motion IDs are `0x6be` and `0x5c8` and the
+current sampled command words are zero. The live idle-fight action source
+requires separate evidence. This probe also leaves the camera command
+source and stream boundaries open.
+
+### Disc-backed camera records
+
+The draw callback at `0x0c06d138` selects camera mode 20 immediately before
+and after the TA 178 cut. This mode returns without changing the camera
+record. The upstream title task `0x0c068636` supplies its data. The camera
+pointer at `0x0c29bba4` is `0x0c21b4b8` in both checkpoints. Its field
+`+0x938` addresses a 28-byte record in the loaded `1ST_READ.BIN` image. Each
+row contains three eye coordinates, three target coordinates, a 16-bit time,
+a mode byte and a final byte retained raw. When the current time reaches
+the timestamp in the next row, the reader advances by 28 bytes.
+
+At TA 177 the cursor reads `0x0c113ac8`. At TA 178 it reads `0x0c113ae4`.
+The live eye and target coordinates match each row exactly. The eye moves
+from `(-23.184, 16.918, -45.410)` to `(0.763, 11.644, -7.065)`, a jump of
+45.515 world units. The direct position stores for the first seven records
+match the retail image bit for bit:
+
+| TA | Camera record | Record time |
+|---:|---|---:|
+| 149 | `0x0c113ac8` | 1 |
+| 178 | `0x0c113ae4` | 30 |
+| 198 | `0x0c113b00` | 50 |
+| 218 | `0x0c113b1c` | 70 |
+| 242 | `0x0c113b38` | 94 |
+| 320 | `0x0c113b54` | 172 |
+| 384 | `0x0c113b70` | 236 |
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 189 --reference-state-ta 177 `
+    --reference-state-pc 0x0c06d138 --reference-state-pc 0x0c06d16a --timeout 26 `
+    --out extract/analysis/intro_camera_before_cut
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 390 `
+    --reference-write-range 0x0c21b4c8 16 --timeout 24 `
+    --out extract/analysis/intro_camera_record_writes
+python tools/title_command_records.py extract/analysis/intro_camera_before_cut/reference_state.bin.0c06d13a `
+    --camera --records 7 --camera-writes extract/analysis/intro_camera_record_writes/run.log
+```
+
+The camera records addressed by all six opening pair samples and the ST01
+sample (`st01_oracle_view_v1` slots 5, 10, 12, 15, 18, 22 and 26) also match
+the disc image. The ST01 camera points to `0x0c1145b8` in slot 26. Samples
+with mode 2 have live coordinates that differ from the active record and
+the executable routes them through a distinct interpolation path. The initial
+direct stores establish mode 0. Full timing, the interpolation modes and
+the active camera stream boundaries still require validation.
+
+### Pair index and native record readers
+
+The title descriptor table starts at `0x0c115b7c` and holds six 28-byte
+records. The first byte at `0x0c115c24` is `0xff`, the list terminator read
+by `0x0c066e38`. The current descriptor sits one record before the pointer
+at camera `+0x9a0`. Across the six substate-5 samples, the descriptor in RAM
+matches the disc image and both actor cursors and the camera cursor advance
+by whole record strides from their respective stored addresses.
+
+| Save slot | Descriptor | Actor 0 commands | Actor 1 commands | Camera records |
+|---:|---|---|---|---|
+| 5 | `0x0c115b7c` | `0x0c1146e8` | `0x0c1147c0` | `0x0c113ac8` |
+| 10 | `0x0c115b98` | `0x0c1148b0` | `0x0c1149d0` | `0x0c113d30` |
+| 12 | `0x0c115bb4` | `0x0c114a90` | `0x0c114b38` | `0x0c113ed4` |
+| 15 | `0x0c115bd0` | `0x0c114c34` | `0x0c114d30` | `0x0c1140e8` |
+| 18 | `0x0c115bec` | `0x0c114e44` | `0x0c114f1c` | `0x0c114254` |
+| 22 | `0x0c115c08` | `0x0c114fe8` | `0x0c1150cc` | `0x0c114468` |
+
+`src/media/title_records.c` decodes these descriptors and the actor and
+camera records from bounded data spans. `vf3titledata` verifies all six
+descriptor pointers and the terminator, Wolf's three observed commands,
+Akira's flagged command, the camera coordinates across the TA 178 cut,
+and rejection of truncated and invalid offsets. The verification executable
+opens the local image offline. The decoder has no executable loader. The
+SDL opening still stops at the existing logo and title preview.
+
+```powershell
+foreach ($slot in 5,10,12,15,18,22) {
+    python tools/title_command_records.py "extract/analysis/st01_oracle_view_v1/data/vf3_$slot.state" `
+        --savestate --pair
+}
+cmake --build build --target vf3titledata vf3port
+.\build\vf3titledata.exe extract/exe/1ST_READ.unsc.bin
+```
+
+### Title data in the native asset archive
+
+The normal asset build now recognizes the verified MK-51001 V1.002 image
+in the extracted directory and adds `TITLE_RECORDS.BIN` to `vf3_assets.vfa`.
+The 6,384-byte entry carries only the confirmed record sections. The image
+and firmware remain excluded from the archive. Asset builds from other
+revisions keep working and omit this entry.
+
+| Source range | Contents |
+|---|---|
+| `0x0c113ac8` through `0x0c1146eb` | 111 camera records of 28 bytes |
+| `0x0c1146ec` through `0x0c1152f7` | 257 actor command records of 12 bytes |
+| `0x0c115b7c` through `0x0c115c23` | Six pair descriptors of 28 bytes |
+
+The entry begins with eight bytes `VF3TITLE`, then four little-endian
+32-bit words for the camera source origin and the three section counts.
+The sections follow in table order with their original bytes. The C reader
+returns bounded spans and translates each pair's source addresses to offsets
+into those spans. Actor command cursors refer to the preceding word, so
+the first usable command is at cursor plus four. The upper halfword of each
+descriptor gives its duration in title fields.
+
+```powershell
+cmake --build build --target vf3port vf3titledata vf3assetcheck
+.\build\vf3titledata.exe extract/exe/1ST_READ.unsc.bin build/vf3_assets.vfa
+.\build\vf3assetcheck.exe build/vf3_assets.vfa
+```
+
+The regression checks open the generated archive, decode the first pair's
+camera and actor commands and reject a cut-off archive entry and a descriptor
+with an invalid address. The SDL opening still uses its existing preview.
+
+`vf3_title_data_actor_at()` resolves the active raw command row and its
+start time by accumulating each actor's delays within the current pair.
+The test walks every field for both actors through the six durations
+(880, 660, 710, 690, 720 and 770 fields), checks the exclusive end, and
+compares eight first-pair cue boundaries against the observed command writes.
+This covers the authored rows. Actor-state dispatch can publish a different
+motion from the raw command, including when the authored command is zero.
+
+### Native camera sampling and projection
+
+The camera sampler consumes the authored position records from the asset
+archive. Mode 0 holds the eye and target until the next time. Mode 2
+interpolates both with a cubic Hermite segment. Its start tangent is zero
+after a mode-0 row, and its end tangent is zero when the next row uses
+mode 0. The target tangents use different endpoint differences than the eye
+tangents. The checkpoint's elapsed counter has already been incremented
+after the evaluation, so the sampled time is the counter value minus one.
+The archive's original camera rows use modes 0 and 2.
+
+`vf3titledata` samples the ST0C cameras from save slots 10, 12, 15, 18 and
+22. The largest absolute difference across all six coordinates per sample
+is `9.54e-7` world units. Its mode-0 boundary check verifies that the first
+position holds through time 29 and changes at time 30. The sampled ST01
+position in slot 26 differs from the authored track evaluation, leaving
+the idle fight's active camera behavior unresolved.
+
+`vf3_title_data_camera_at()` keeps each requested field inside its pair and
+rejects fields before its first camera key. The test samples every active
+field for all six pairs, including the end of the last track. The first
+keys are at fields 1, 15, 0, 1, 10 and 14. The tests exercise the authored
+cameras while the preceding view state and the idle fight camera still
+need their own validation.
+
+The SDL stage renderer can now construct a view from a supplied eye,
+target, and lens. The `vf3nativeviewtest --title-camera` check reads the
+first seven rows from the native archive and matches the seven reference
+pitch and yaw words. The largest matrix element difference across the views
+immediately before and after the first cut is `2.36e-6`. The test covers
+the view matrix. The complete title composition still needs verification.
+
+```powershell
+cmake --build build --target vf3titledata vf3nativeviewtest vf3port
+.\build\vf3titledata.exe extract/exe/1ST_READ.unsc.bin build/vf3_assets.vfa
+.\build\vf3nativeviewtest.exe --title-camera
+```
+
+### Native MT sampling in the opening
+
+At the sampler return, before the channel postprocessor, the active MT ID
+and cycle are in the actor that `r14` points to and `r12` holds the Q8 phase.
+The PC checkpoint stores the fetch PC, two bytes ahead of the instruction.
+`mt_capture_eval_compare.py --raw-title-checkpoint` compares the C evaluator's
+63 float32 channels directly with the actor's raw output at that boundary.
+
+| TA marker | Actor | MT ID | Cycle | Phase | Identical float32 words | Maximum absolute error |
+|---:|---|---:|---:|---:|---:|---:|
+| 175 | Akira | `0x41a` | 60 | `0x1b00` | 58/63 | `3.05176e-5` |
+| 243 | Akira | `0x41a` | 60 | `0x2300` | 58/63 | `6.10352e-5` |
+| 243 | Wolf | `0x754` | 28 | `0x0100` | 63/63 | 0 |
+
+Both of the active motion rows in each saved checkpoint for the six opening
+pairs and the ST01 idle fight also load and sample at frame 1 through
+the C evaluator. Their captured MT tables identify all seven source packs.
+This checks asset lookup and stream decoding across the roster. Retail
+channel equality was measured at the three raw checkpoints above. It
+precedes joint transforms, model rendering and stage placement.
+
+The sampler now follows the operation order at `0x8c09d762..0x8c09d7f0`,
+including the fused multiply-adds and the captured `FPSCR.RM = 1`
+rounding mode. The figures in the table above are the baseline before this
+arithmetic change. The C sampler now matches all 63 float32 words in 22
+comparisons covering both actor slots in all six opening pairs and in the
+idle fight. The checkpoint tool identifies the pairing pack from the
+resident MT table. The low 12 bits of the MT descriptor also match every
+observed cycle, following the installer at `0x8c0ad422..0x8c0ad440`.
+
+```powershell
+foreach ($slot in 5,10,12,15,18,22,26) {
+    $capture = "extract/analysis/title_mt_checkpoint_$slot"
+    python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+        --state "extract/analysis/st01_oracle_view_v1/data/vf3_$slot.state" `
+        --reference-frame 4 --reference-state-ta 1 --reference-state-pc 0x0c09ee62 `
+        --reference-state-pc 0x0c09ef8a --timeout 12 --out $capture
+    foreach ($state in Get-ChildItem -LiteralPath $capture -Filter 'reference_state.bin.*') {
+        python tools/mt_capture_eval_compare.py $state.FullName --raw-title-checkpoint `
+            --detect-assets extract/gamedata --vfa build/vf3_assets.vfa `
+            --abs-tolerance 0 --rel-tolerance 0 --verify-source-cycle
+    }
+}
+foreach ($slot in 5,10,15,18) {
+    $capture = "extract/analysis/title_mt_active_$slot"
+    python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+        --state "extract/analysis/st01_oracle_view_v1/data/vf3_$slot.state" `
+        --reference-frame 2 --reference-state-ta 1 `
+        --reference-state-pc-series 0x0c09ef8a:1:0 --timeout 12 --out $capture
+    $returns = Get-ChildItem -LiteralPath $capture -Filter 'reference_state.bin.*' |
+        Sort-Object Name | Select-Object -First 2
+    foreach ($state in $returns) {
+        python tools/mt_capture_eval_compare.py $state.FullName --raw-title-checkpoint `
+            --detect-assets extract/gamedata --vfa build/vf3_assets.vfa `
+            --abs-tolerance 0 --rel-tolerance 0 --verify-source-cycle
+    }
+}
+```
+
+```powershell
+cmake --build build --target vf3titledata vf3mtmotiondump
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 190 --reference-state-ta 175 `
+    --reference-state-pc 0x0c09ef8a --timeout 20 --out extract/analysis/intro_raw_motion_pose
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 254 --reference-state-ta 243 `
+    --reference-state-pc 0x0c09ee62 --reference-state-pc 0x0c09ef8a --timeout 25 `
+    --out extract/analysis/intro_raw_motion_pose_after_cue
+python tools/mt_capture_eval_compare.py extract/analysis/intro_raw_motion_pose/reference_state.bin `
+    --raw-title-checkpoint --asset MTAKIWOL.BIN --vfa build/vf3_assets.vfa --rel-tolerance 0
+foreach ($pc in '0c09ee64','0c09ef8c') {
+    python tools/mt_capture_eval_compare.py "extract/analysis/intro_raw_motion_pose_after_cue/reference_state.bin.$pc" `
+        --raw-title-checkpoint --asset MTAKIWOL.BIN --vfa build/vf3_assets.vfa --rel-tolerance 0
+}
+foreach ($slot in 5,10,12,15,18,22,26) {
+    python tools/mt_motion_find.py --title-state "extract/analysis/st01_oracle_view_v1/data/vf3_$slot.state" `
+        --title-image extract/exe/1ST_READ.unsc.bin --assets extract/gamedata --native-vfa build/vf3_assets.vfa
+}
+```
+
+### Indexed fighter bodies across the opening
+
+The C POL reader walks the 13 indexed body nodes rooted at slot zero. Each
+arm restores the vertex queue saved after the upper body. The second leg
+restores the queue saved after the pelvis. A signed index can refer back to
+a vertex registered under an earlier attachment. The native Wolf loader
+now uses this reader for its offsets and queue operations.
+
+The seven checkpoints contain 14 costume packages with distinct body
+assets. All 182 native node offsets match the live addresses after applying
+the file's relocation base. The command comparison verifies all 5,455
+source vertex records and the index records for 6,369 strip triangles. The
+native mesh decoder reads all 14 of those packages. Jacky's tagged
+slot 42 contains four vertices whose normal triples are SH-4 default NaNs
+(`0x7fbfffff`). The reader represents those undefined normals as zero vectors
+while preserving their positions and UVs.
+
+Kage's `ROB_KA2.POL` uses command `0x13` on rows 11, 12, 13, 15 and 16.
+Its 116 strips contain 466 triangles with one signed halfword per corner.
+The writer at `0x8c056ee0` reads packed UV16 from the separate buffer that
+`0x8c057060` fills. For each normal, it applies the basis of the current
+model-view matrix, adds the draw scale to X and Y, multiplies by `0.5/scale`,
+and keeps the high halfword of each float. The row-11 checkpoint's matrix
+matches the captured scene matrix times Kage's attachment 11 matrix within
+`1.17e-7`. The native UV test matches all 75 packed words bit for bit. The
+SDL attachment draw uses the vertex's source attachment to transform its
+normal, including corner references to earlier rows. The current rigid
+attachment path uses scale 1, as observed in this checkpoint.
+
+The SDL software renderer loads the linked geometry and all referenced body
+textures for the 14 packages. The loader handles row-major rectangles (`0x09`)
+and twiddled rectangles (`0x0d`). Pai's body has a 128×64 ARGB4444 twiddled
+rectangle referenced by slots 53 and 56. The loader only decodes texture
+descriptors referenced by the decoded scene, leaving Lau's unused bump-map
+descriptor untouched. Rigid part selection and complete SDL playback remain
+outside the indexed body comparison.
+
+```powershell
+cmake --build build --target vf3nativeviewtest vf3port
+$pairs = @{5=@('AKI','WO2'); 10=@('LAU','SA2'); 12=@('AIK','KA2'); 15=@('JAC','SU2');
+           18=@('RIK','PA2'); 22=@('TOU','JE2'); 26=@('LA2','WOL')}
+foreach ($slot in 5,10,12,15,18,22,26) {
+    for ($i = 0; $i -lt 2; $i++) {
+        $actor = @('0x0c1fefe4','0x0c20138c')[$i]
+        $asset = "ROB_$($pairs[$slot][$i]).POL"
+        python tools/flycast_fighter_links.py "extract/analysis/st01_oracle_view_v1/data/vf3_$slot.state" `
+            --actor $actor --pol "extract/gamedata/$asset" --verify-native build/vf3_assets.vfa
+    }
+}
+foreach ($name in 'AKI','WO2','LAU','SA2','AIK','KA2','JAC','SU2','RIK','PA2','TOU','JE2','LA2','WOL') {
+    .\build\vf3nativeviewtest.exe --fighter-meshes "ROB_$name.POL"
+}
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --state extract/analysis/st01_oracle_view_v1/data/vf3_12.state --reference-frame 3 `
+    --reference-state-pc 0x0c057060 --reference-state-pc 0x0c05709e --timeout 4 `
+    --out extract/analysis/intro_kage_tex_project
+python tools/flycast_fighter_links.py extract/analysis/intro_kage_tex_project/reference_state.bin.0c057062 `
+    --normal-uv-exit extract/analysis/intro_kage_tex_project/reference_state.bin.0c0570a0
+```
+
+### Rigid body and hand selectors
+
+The title part queue resolves the 16 populated attachment selectors from
+each of the 14 costume layouts. Thirteen layouts use body slots 50–62,
+and `ROB_AIK.POL` uses slots 64–76. Attachment 1 uses head slot 3.
+Attachments 14 and 17 use body slots 36 and 35, respectively. Attachments
+5 and 9 have empty ordinary selectors and route through separate hand
+chains at actor `+0x20c8` and `+0x217c`.
+
+`--verify-title-parts` compares the native queue with the relocated live
+slot pointers and counts the original meshes by reading each payload.
+All 224 populated ordinary selectors match the captured pointers and the
+payloads of all 554 queued meshes match the POL files byte for byte. The
+two hand chains select slots 1–16 and 17–32 in the body POL across the
+seven checkpoints. All 448 hand slot selections and their mesh payloads
+match. Each hand's 100-byte geometry record also matches the retail image
+at the address held by the actor.
+
+Re-run the seven checkpoint pairs above with `--verify-title-parts
+build/vf3_assets.vfa` in place of `--verify-native build/vf3_assets.vfa`.
+
+### Articulated hand matrices
+
+The plain C hand evaluator takes a wrist matrix, five finger origins, two
+lengths per finger, and 25 signed turns. It builds one palm matrix and
+three matrices per finger. Every finger starts from the same wrist.
+Mirroring negates the local X and Y turns and changes the sign convention
+for the Z component of the origin. The palm matrix matches the incoming
+wrist on both sides. In the original draw path, the pop following the
+temporary basis flip restores the incoming matrix before submission.
+
+`--verify-hand-pose` checks all 64 matrices for Akira and Wolf at the draw
+calls reached from save slot 5. It validates the selector and stack frame
+at each call before comparing the XF bank. The largest matrix element
+error is `2.86102e-6`. The verifier supplies the captured wrist and angle
+inputs to the native evaluator. SDL playback still needs those inputs to
+be produced for each field of the opening.
+
+```powershell
+cmake --build build --target vf3nativeviewtest vf3port
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --state extract/analysis/st01_oracle_view_v1/data/vf3_5.state --reference-frame 2 `
+    --reference-state-pc-series 0x0c091c20:100000:0 --reference-state-pc-series 0x0c091c20:100000:1 `
+    --reference-state-pc-series 0x0c091c20:100000:2 --reference-state-pc-series 0x0c091c20:100000:3 `
+    --reference-state-pc-series 0x0c091c72:1:0:1 --reference-state-pc-series 0x0c091cf4:1:0:1 `
+    --reference-state-pc-series 0x0c091d12:1:0:1 --reference-state-pc-series 0x0c091d30:1:0:1 `
+    --timeout 3 --out extract/analysis/intro_hand_pose_four
+python tools/flycast_fighter_links.py extract/analysis/intro_hand_pose_four --verify-hand-pose
+```
+
+### Hand pose interpolation during the opening
+
+`vf3_native_hand_turns_step()` advances a hand pose from its current phase,
+phase increment, and two 26-word angle rows. The float phase addition uses
+round toward zero and stops at 1. The signed angle rows use a Q14 blend
+weight and an arithmetic right shift. The first 25 results feed the finger
+matrices. The final halfword remains in the angle record.
+
+The first Akira hand in save slot 5 supplies an entry checkpoint at
+`0x0c091de6`. The write log records the phase store and all 26 angle
+stores for each of 72 complete periodic updates. The verifier maintains
+the observed state of the source and target rows and checks the C result
+against every phase and angle store. All 72 phase words and 1,872 signed
+angle words match exactly, including after the endpoints change at TA 14.
+
+The TA 14 checkpoint at `0x0c0aeb74` reads a seven-byte event beginning
+`13 01 00 00 00 0f 00`. Its side and pose bytes are at offsets 3 and 4,
+and the last two bytes give a 15-tick duration. In the write trace this
+event copies the current angle row into the blend start, sets the phase
+increment, clears the phase, and fills the target. The capture at TA 34
+shows the same operation with a nine-tick duration and two different poses.
+
+The native reader decodes these commands from `MOTHEAD.BIN`. Motion IDs
+`0x503` and `0x00d` select rows 1282 and 12, respectively. The checkpoint
+bytes locate the events inside these rows at offsets `0x610e`/`0x6115`
+and `0x5ffc`/`0x6003`. `vf3_native_hand_pose_start()` copies the current
+angles and builds a new target using the two actor endpoints for values
+0–31. Values 32–35 select a fixed row from the four-entry preset table.
+For both hands at TA 14 and 34, the native start and target angles, phase
+increment and all 26 angles after the first update agree with the trace.
+These four cases exercise endpoint interpolation. The native motion reader
+verifies the event deadlines and cursor of the captured streams.
+[MOTHEAD event clock](mothead.md#opening-event-clock)
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --state extract/analysis/st01_oracle_view_v1/data/vf3_5.state --reference-frame 3 `
+    --reference-state-pc 0x0c091de6 --reference-write-range 0x0c2010ac 164 `
+    --timeout 4 --out extract/analysis/intro_hand_turn_state
+python tools/flycast_fighter_links.py extract/analysis/intro_hand_turn_state --verify-hand-turns
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --state extract/analysis/st01_oracle_view_v1/data/vf3_5.state --reference-frame 17 `
+    --reference-state-ta 13 --reference-state-pc 0x0c0aeb74 --timeout 3 `
+    --out extract/analysis/intro_hand_event
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --state extract/analysis/st01_oracle_view_v1/data/vf3_5.state --reference-frame 37 `
+    --reference-write-range 0x0c2010ac 344 --timeout 4 --out extract/analysis/intro_hand_pair_events
+python tools/flycast_fighter_links.py extract/analysis/intro_hand_event/reference_state.bin `
+    --verify-hand-event extract/analysis/intro_hand_pair_events/run.log 14
+```
+
+Use the state guard 33 and a frame limit of 37 to capture the TA 34 event.
+To capture the second event at either boundary, request `--reference-state-pc-series
+0x0c0aeb74:100000:1` with `--reference-state-pc 0x0c091de6`, and pass the
+resulting `reference_state.bin.0c0aeb76.000001` to the verifier.
+
+### Retail title sprites in the SDL window
+
+The three title overlays in TA frame 220 use these regions of the original
+disc assets. Each complete texture matches the Flycast VRAM64 snapshot
+byte for byte. `CP_TITL.BIN` supplies additional title resources. The three
+overlay submissions use `CP_GM_J.BIN` and `CP_ASC.BIN`.
+
+| Sprite area | Asset and offset | VRAM64 texture | Texture dimensions |
+|---|---|---|---|
+| Press Start | `CP_GM_J.BIN` at `0` | `0x1e4000` | 512×512 |
+| Lower left | `CP_ASC.BIN` at `0x28000` | `0x589880` | 1024×64 |
+| Lower right | `CP_ASC.BIN` at `0x48000` | `0x5a9880` | 256×256 |
+
+```powershell
+python tools/pvr2_scanout.py extract/analysis/intro_e2e_flycast/reference_pvr.bin.220 `
+    --verify-texture extract/gamedata/CP_GM_J.BIN 0 0x1e4000 0x80000 `
+    --verify-texture extract/gamedata/CP_ASC.BIN 0x28000 0x589880 0x20000 `
+    --verify-texture extract/gamedata/CP_ASC.BIN 0x48000 0x5a9880 0x20000
+.\build\vf3nativeviewtest.exe --title-overlay
+```
+
+The native title draws the three atlas regions using the captured positions
+and UVs, scaled with its viewport. The captured prompt repeats over 32 TA
+lists with 24 visible and 8 hidden. The native clock uses three fields per
+TA list here, measured over the steady first shot. The software-renderer
+test checks both blink boundaries and coverage of all three regions without
+writing an image.
+
+### Authored camera in the SDL opening preview
+
+### Opening pose postprocessing
+
+The source-level C postprocessor takes the evaluated MT channels, the
+actor's frame and cycle, the two band boundaries and the cached turns.
+It calls the native port of `0x0c09f432` before the later channel modifiers
+and the 42-field conversion at `0x0c09d590`. The caller can reuse the pose
+workspace for subsequent stages.
+
+The sampler and postprocessor match all 63 float32 words at eight pairs
+of Flycast checkpoints covering all six opening MT packs and the idle
+pack. The postprocessor changes four to six channels in these comparisons.
+All six cached halfwords match, including one that changes on the
+first-frame return for slot 1 with `MTJEFTOU.BIN`. The native synthetic
+replay also exercises the cache writes and the gate that bypasses wrapping.
+
+```powershell
+cmake --build build --target vf3mtmotiondump vf3nativeposepost
+.\build\vf3nativeposepost.exe
+foreach ($slot in 5,10,12,15,18,22,26) {
+    $capture = "extract/analysis/title_pose_post_$slot"
+    python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+        --state "extract/analysis/st01_oracle_view_v1/data/vf3_$slot.state" `
+        --reference-frame 4 --reference-state-ta 1 --reference-state-pc 0x0c09ef8a `
+        --reference-state-pc 0x0c09ef90 --timeout 12 --out $capture
+    python tools/mt_capture_eval_compare.py "$capture/reference_state.bin.0c09ef8c" `
+        --raw-title-checkpoint --detect-assets extract/gamedata --vfa build/vf3_assets.vfa `
+        --abs-tolerance 0 --rel-tolerance 0 --verify-source-cycle `
+        --postprocessed-checkpoint "$capture/reference_state.bin.0c09ef92"
+}
+$capture = "extract/analysis/title_pose_post_initial_22"
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --state extract/analysis/st01_oracle_view_v1/data/vf3_22.state `
+    --reference-frame 4 --reference-state-ta 1 --reference-state-pc 0x0c09ee62 `
+    --reference-state-pc 0x0c09ee68 --timeout 12 --out $capture
+python tools/mt_capture_eval_compare.py "$capture/reference_state.bin.0c09ee64" `
+    --raw-title-checkpoint --detect-assets extract/gamedata --vfa build/vf3_assets.vfa `
+    --abs-tolerance 0 --rel-tolerance 0 --verify-source-cycle `
+    --postprocessed-checkpoint "$capture/reference_state.bin.0c09ee6a"
+```
+
+### Motion blends and packed joint turns
+
+The flags at the sampler return select reflection (`0x80`), the blend
+from a cached pose (`0x01`), and the blend near the cycle's end (`0x02`).
+The native finishing function runs them in that order, then packs the 42
+joint turns. Both blends share the 63-channel fused interpolation helper.
+The closing blend can consume an existing end pose or build one from a
+terminal MT sample and the actor's cached seed pose.
+
+Seven Flycast updates cover the full set of opening motion packs and the
+idle fight pack. The previous-pose blend ran in save slots 5, 10 and 26.
+The closing blend ran in slot 18. Slot 22 exercised the reflected path.
+The composed result matches the 63 final channel words and all 42 joint
+turns in each update.
+
+```powershell
+cmake --build build --target vf3nativeposepost
+foreach ($slot in 5,10,12,15,18,26) {
+    python tools/mt_capture_eval_compare.py "extract/analysis/title_pose_fields_$slot" --blend-checkpoints
+}
+python tools/mt_capture_eval_compare.py extract/analysis/title_pose_fields_mirrored_22 `
+    --blend-checkpoints --pre-reflection-checkpoint extract/analysis/title_pose_post_22/reference_state.bin.0c09ef92
+```
+
+To reproduce those inputs, run `tools/flycast_capture.py` with the same
+saved states and timing as the postprocessing checks. Capture PCs
+`0x0c09ef92`, `0x0c09efaa`, `0x0c09efba` and `0x0c09efc0` for the
+ordinary path. For mirrored slot 22, use `0x0c09efa4` instead of
+`0x0c09ef92` to obtain the already reflected block for the isolated
+blend check. The composed check reads the pre-reflection block from the
+earlier postprocessing capture.
+
+For the active closing blend in slot 18, the installer chose seed kind
+`0`, so the copy at `0x0c09f81a` reads the resident motion record at
+`actor[0x1d00] + 0x634`. The verification checks the copy against that
+record before using its 63 words as input. The native worker samples the
+terminal frame from the VFA's MT asset, aligns the seven horizontal point
+triples at `0x0c09f890`, and unwraps the 42 cached turns at `0x0c09f6d0`.
+At motion `0x36f`, cycle 40 and Q8 phase `0x2100`, the generated endpoint,
+the final blended channels and the packed joint turns each match the
+Flycast return bit for bit. This case leaves the seed's optional reflection
+and rotation branches inactive.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --state extract/analysis/st01_oracle_view_v1/data/vf3_18.state `
+    --reference-frame 4 --reference-state-ta 1 `
+    --reference-state-pc 0x0c09fa56 --reference-state-pc 0x0c09fac4 `
+    --reference-state-pc 0x0c09fb28 --reference-state-pc 0x0c09fb58 `
+    --timeout 12 --out extract/analysis/title_pose_endpoint_18
+python tools/mt_capture_eval_compare.py extract/analysis/title_pose_endpoint_18 `
+    --loop-endpoint-checkpoints extract/analysis/title_pose_fields_18 `
+    --vfa build/vf3_assets.vfa --detect-assets extract/gamedata
+```
+
+### Opening actor placements
+
+The six pair descriptors route both actor placement streams through
+`0x0c066e38`. The stream reader at `0x0c06705e` consumes 24-byte records
+containing the actor slot, costume, yaw, delay word, XYZ and motion request.
+The verified span `0x0c1152f8..0x0c115688` contains 38 records. Ten streams
+have three rows each, and the second actor in each of the last two pairs
+has four. The native asset archive preserves the original fields.
+
+The ST0C placement transform is now available to native callers.
+`0x0c06705e` negates the authored Z for the actor. Its terrain call at
+`0x0c0670f6`, and the costume initialization call at `0x0c0c7e98`, use
+the original Z for the height lookup. The ST0C descriptor supplies zero
+X offset and rotation to the initializer. `vf3_stage_title_position`
+applies this transform using `ST0C.CLI`. Against the first-pair checkpoint
+`intro_substate5_pair/reference_state.bin.0c097042`, both X and Z and both
+authored yaw words match exactly. The maximum height error is one float32
+step (9.54e-7 stage units).
+
+```powershell
+cmake --build build --target vf3nativeviewtest
+.\build\vf3nativeviewtest.exe --title-placements
+python tools/state_ram.py extract/analysis/intro_substate5_pair/reference_state.bin.0c097042 0x0c1feff4 0x10
+python tools/state_ram.py extract/analysis/intro_substate5_pair/reference_state.bin.0c097042 0x0c20139c 0x10
+```
+
+```powershell
+python tools/title_command_records.py --placements
+foreach ($slot in 5,10,12,15,18,22) {
+    python tools/title_command_records.py --placements "extract/analysis/st01_oracle_view_v1/data/vf3_$slot.state" --savestate
+}
+.\build\vf3titledata.exe extract/exe/1ST_READ.unsc.bin build/vf3_assets.vfa
+```
+
+The tool compared all six descriptors and all 38 records byte for byte
+against each of those six Flycast states. The C check covers archive
+extraction, per-actor bounds, decoded position bits and initial costumes.
+
+When the archive supplies `TITLE_RECORDS.BIN`, `vf3port` draws the opening
+against `ST0C.POL`, `ST0C_E.POL` and `CP_SKY09.BIN`. The gameplay arena
+still follows the `--stage` selection. The SDL title samples the six camera
+tracks using time 1 at entry and one authored step every three fields.
+It switches directly at a cut and holds the last camera while a new pair
+has no active key. The preview uses the first shot's lens `0x2000` across
+the tracks. Pair loading gaps, later shot lenses and the separate ST01
+idle fight remain outside the preview clock.
+
+With `--title --frames 86` the SDL camera reports eye `(-23.184, 16.918,
+-45.410)`, yaw `-4833` and pitch `-1242`. The bounded run at field 87
+reports `(0.763, 11.644, -7.065)`, yaw `416` and pitch `-1241`. These are
+the two views at the reference TA 177–178 cut. The measurement compares
+camera state at SDL presentation.
+
+### Opening fighter playback in `vf3port`
+
+The native title renderer applies the ST0C terrain placement, loads each
+costume's body and head, and samples MT clips from its pairing package.
+It draws the linked strips, the rigid attachment slots and both hand chains
+against the stage depth buffer. The pose solver uses the 192-byte joint
+dimensions copied to actor `+0xc0` and the 108-byte kind record at
+`0x0c10d3c4 + kind * 0x6c`. The initial motion comes from halfword zero of
+the descriptor at actor `+0x58`. The hand chains use the retail geometry
+and the first authored hand angle row. Save slots 5, 10, 12, 15, 18 and 22
+verify the sources for all 12 actors. Kind 12 selects aim record 2 from
+`0x0c10dabc` even when the actor's aim byte is zero.
+
+| Pair | Opening costumes in slot order | Sampled native field |
+|---:|---|---:|
+| 1 | Akira and Wolf | 87 |
+| 2 | Lau and Sarah | 2742 |
+| 3 | Aoi and Kage | 4662 |
+| 4 | Jacky and Shun | 6780 |
+| 5 | Riki and Pai | 8922 |
+| 6 | Taka-Arashi and Jeffry | 11082 |
+
+Each of those captures contains the assigned fighters. At field 87 the
+960×540 render changes 9,168 pixels relative to the previous stage-only
+build, all within the fighters' rectangle `[426,575) × [244,384)`. The
+Akira close-ups at fields 147 and 207 also render. This comparison isolates
+the impact of the new draw path on the same native camera and stage.
+Continuous playback through field 13,290 exits normally and produces the
+same final image as a direct capture of that field.
+
+The preview requests the initial clip at each placement and samples valid
+direct MT IDs from the authored cues. The motion clock follows the
+MOTHEAD successor and restarts the event stream on a self-loop. Actor
+commands use zero-based pair time.
+At TA 243 Wolf installs `0x754` at frame 1, while the camera evaluates
+time 95. Using camera time for the actors selected the following command
+`0x4cc` one update early. The one-update offset also matches the active
+clip and phase for Sarah in slot 10 (`0x14d`, frame 34), Kage in slot 12
+(`0x605`, frame 9), Shun in slot 15 (`0x544`, frame 6), and Lion in slot
+18 (`0x36f`, frame 31).
+
+The SDL renderer now reads timed hand events from `MOTHEAD.BIN` for its
+active clips and applies them before the hand blend update. The hand
+endpoints at chain offsets `+0xac/+0xb0` match the executable for both
+hands of all 12 fighters. The existing Flycast replays at TA 14 and 34
+exercise the runtime's hand update function with the captured start
+angles. Both hands match all 26 target angles and the first blended
+angles, including phase and step. Seeking directly to SDL field 408
+produces the same PNG as playing up to field 408.
+
+Hand playback retains its blend across same-costume placements, including
+when the left actor carries into the next pair. The
+opening player feeds the current MT channels through `0x0c09f432` pose
+postprocessing, reflection and the frame-band transition blend. It keeps the
+previous body pose when a new clip is installed and uses the recovered
+closing blend for seed kind zero. A direct field capture runs the same
+actor ticks as sequential playback. The slot 5 replay matches 63 channel
+words and 42 joint words through the active blend. The slot 18 replay also
+matches 63 prepared endpoint words and all 42 joint words at the closing
+blend. Those are isolated checks using the captured reference state. The
+player still approximates special cue dispatch, transition seed foot and yaw
+adjustments, and closing blends that need other descriptor rows.
+
+### Opening eyes and gaze
+
+The native opening submits both original eye meshes for each costume. In
+`0x8c08dee6`, the game indexes the socket table at `0x0c0fa8c8` by actor byte
+`+0x60` and negates the socket Y for the other eye. The opening uses the
+selectors from `0x0c0faa34`. Both selector tables resolve to the same head
+POL in the six Flycast savestates, with slots 0 and 16 for each of the 12
+costumes. The renderer attaches slot 16 to the head joint, applies each
+eye's Y turn followed by its negated Z turn, and shares depth with the
+face. At TA list 218, the Akira eye texture matches texture 6 from
+`MKAO_AKI.TEX` byte for byte at VRAM `0x2be400`. The two eye primitives
+each contain 52 vertices. Their head-local origins measure approximately
+`(0.06906, ±0.03139, 0.13699)`, matching the retail socket table.
+
+The `VF3TRVL2` sidecar includes the four displayed turns from actor
+`+0x2048..+0x204e` and a submission flag for each actor and camera tick.
+The capture has 8,807 complete submissions over 8,872 actor ticks. The
+remaining 65 ticks are cut tails where the draw routine makes no eye
+submission for the left actor. The four displayed halfwords match both
+actors in saves 5, 10, 12, 15, 18 and 22. The SDL build plays those recorded
+turns, including differences between the two eyes. Archives with the
+earlier track version use a fixed gaze preview. Facial animation such as
+blinks, and the runtime gaze controller for interactive fights, are still
+pending.
+
+```powershell
+$ref = 'tools/emu/flycast-ref-build/flycast.exe'
+$out = 'extract/analysis'
+python tools/flycast_capture.py --emulator $ref --hle-bios --reference-metadata `
+    --reference-frame 4900 --reference-write-range 0x0c201028 12 `
+    --timeout 390 --out "$out/intro_eyes_left"
+python tools/flycast_capture.py --emulator $ref --hle-bios --reference-metadata `
+    --reference-frame 4900 --reference-write-range 0x0c2033d0 12 `
+    --timeout 390 --out "$out/intro_eyes_right"
+python tools/title_travel.py --clock "$out/intro_travel_clock/run.log" `
+    --actor0 "$out/intro_travel_actor0/run.log" --actor1 "$out/intro_travel_actor1/run.log" `
+    --eyes "$out/intro_eyes_left/run.log" "$out/intro_eyes_right/run.log" `
+    --savestates "$out/st01_oracle_view_v1/data" --game-data extract/gamedata
+.\build\vf3port.exe build/vf3_assets.vfa --title-field 147 --capture build/title-eyes-147.png
+```
+
+### Opening world-position playback
+
+`vf3port` uses a local `vf3_assets.vfa.title-travel` sidecar when present.
+The sidecar contains one XYZ origin per actor and camera update for all
+six pairs. It supplies the world origin to the existing pose solver, so the
+animation channels still describe the local joints. Pair duration follows
+the captured clock while the camera and clip preview hold their final
+authored time through the extra boundary updates. Archives without the
+sidecar use the placement-only preview.
+
+`tools/title_travel.py` derives the positions from the actor RAM writes of
+three cold Flycast runs of MK-51001 V1.002. It aligns the runs on the TA
+cycle markers and reads the pair pointer and camera counter stores at
+`0x0c066e9c` and `0x0c06869c`. The first pair has 881 samples
+(TA 149–1029), and each pair has one more camera update than its authored
+duration word. The reader validates each pair's sample count and all
+coordinates before rendering. Both actors' XYZ words match independent
+draw-entry RAM checkpoints at TA 177 and 178. They also match both actors
+in save slots 5, 10, 12, 15, 18 and 22 bit for bit at local camera times
+102, 433, 166, 120, 76 and 291, respectively. SDL rendered all six pairs,
+and seeking to field 408 produced the same PNG as playing to field 408.
+Regenerate the sidecar alongside the archive you run. The sidecar stays
+in the local build directory. When the three local travel logs are present,
+building the `vf3port` target generates the track next to the archive and
+adds gaze data if both eye logs are available. The optional yaw logs record
+the two `actor + 0x1e` words and are aligned using the same TA markers.
+Both actors' headings are available for 1,542 updates across the first
+two pairs (TA 149–1690). The third pair was only partially captured,
+so its heading still comes from the authored placement.
+The V3 sidecar stores its yaw sample count after the per-pair counts,
+with bit 31 marking whether the eye track is present. Each yaw update
+appends two little-endian halfwords in actor slot order after the position
+and gaze data. The loader accepts V1 and V2 for captures without yaw.
+
+```powershell
+$ref = 'tools/emu/flycast-ref-build/flycast.exe'
+python tools/flycast_capture.py --emulator $ref --hle-bios --reference-metadata `
+    --reference-frame 1040 --reference-write-range 0x0c1ff002 2 `
+    --timeout 90 --out extract/analysis/intro_yaw_akira_pair1
+python tools/flycast_capture.py --emulator $ref --hle-bios --reference-metadata `
+    --reference-frame 1040 --reference-write-range 0x0c2013aa 2 `
+    --timeout 90 --out extract/analysis/intro_yaw_wolf_pair1
+cmake -S . -B build
+cmake --build build --target vf3port
+```
+
+Both metadata runs reached at least TA 1950 before their timeout.
+The exporter uses complete pairs covered by both logs. Use a longer
+timeout when capturing additional pairs. The host reports when it falls
+back to the placement preview because the travel track is absent.
+
+```powershell
+$ref = 'tools/emu/flycast-ref-build/flycast.exe'
+$out = 'extract/analysis/intro_travel'
+python tools/flycast_capture.py --emulator $ref --hle-bios --reference-metadata `
+    --reference-frame 4900 --reference-write-range 0x0c21b4be 0x99e `
+    --timeout 390 --out "${out}_clock"
+python tools/flycast_capture.py --emulator $ref --hle-bios --reference-metadata `
+    --reference-frame 4900 --reference-write-range 0x0c1feff4 12 `
+    --timeout 390 --out "${out}_actor0"
+python tools/flycast_capture.py --emulator $ref --hle-bios --reference-metadata `
+    --reference-frame 4900 --reference-write-range 0x0c20139c 12 `
+    --timeout 390 --out "${out}_actor1"
+python tools/title_travel.py --clock "${out}_clock/run.log" `
+    --actor0 "${out}_actor0/run.log" --actor1 "${out}_actor1/run.log" `
+    --savestates extract/analysis/st01_oracle_view_v1/data
+.\build\vf3port.exe --title-field 408 --capture build/intro_travel.png
+```
+
+The captured positions include terrain and the resulting contact
+corrections. For example, at TA 0 of the separate slot 5 position trace,
+Akira's origin changes from `(0.1193118, 8.989998, -3.226257)` to
+`(0.1000890, 8.989998, -3.211941)` in the pair-contact path at
+`0x0c074854`. The X and Z writes at `0x0c074874` and `0x0c074886`
+follow the integration pass at `0x0c0bf484`. The preview replays the
+recorded result. Recomputing it from live contact points, along with
+runtime yaw, still requires the native motion and contact paths.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --state extract/analysis/st01_oracle_view_v1/data/vf3_5.state `
+    --reference-frame 4 --reference-write-range 0x0c1feff4 12 `
+    --timeout 12 --out extract/analysis/intro_akira_position_writes
+rg -n '0c0bf484|0c074874|0c074886' extract/analysis/intro_akira_position_writes/run.log
+```
+
+```powershell
+foreach ($slot in 5,10,12,15,18,22) {
+    python tools/title_command_records.py --savestate --cast "extract/analysis/st01_oracle_view_v1/data/vf3_$slot.state"
+}
+$env:SDL_VIDEODRIVER = "dummy"
+$env:SDL_AUDIODRIVER = "dummy"
+foreach ($field in 87,147,207,2742,4662,6780,8922,11082) {
+    .\build\vf3port.exe --title-field $field --capture "build/title-cast-$field.png"
+}
+.\build\vf3port.exe --title --frames 13290 --capture build/title-after-full.png
+```
+
+```powershell
+cmake --build build --target vf3port vf3nativeviewtest
+foreach ($entry in 'intro_hand_event','intro_hand_event_right','intro_hand_close_event','intro_hand_close_event_right') {
+    $ta = if ($entry -like '*close*') { 34 } else { 14 }
+    $state = Get-ChildItem "extract/analysis/$entry" -Filter 'reference_state.bin*' |
+        Where-Object { $_.Name -eq 'reference_state.bin' -or $_.Name -like '*0c0aeb76*' } |
+        Select-Object -First 1
+    python tools/flycast_fighter_links.py $state.FullName `
+        --verify-hand-event extract/analysis/intro_hand_pair_events/run.log $ta
+}
+.\build\vf3port.exe --title-field 408 --capture build/title-hand-408.png
+.\build\vf3port.exe --title --frames 408 --capture build/title-hand-continuous-408.png
+Get-FileHash build/title-hand-408.png,build/title-hand-continuous-408.png
+.\build\vf3port.exe --title-field 2742 --capture build/title-motion-2742.png
+.\build\vf3port.exe --title --frames 2742 --capture build/title-motion-continuous-2742.png
+Get-FileHash build/title-motion-2742.png,build/title-motion-continuous-2742.png
+```
+
+```powershell
+foreach ($field in 86,87) {
+    $trace = Join-Path ([IO.Path]::GetTempPath()) "vf3-opening-$field.csv"
+    .\build\vf3port.exe --title --frames $field --camera-trace $trace
+    (Import-Csv -LiteralPath $trace)[-1]
+    Remove-Item -LiteralPath $trace
+}
+```
+
+### Timing of the first 3D shots
 
 With the existing `vf3_intro_default_full.log` SDL baseline, the first
 measured timing difference in the aligned title states is already visible

@@ -29,8 +29,9 @@ the evaluator pre-increments that pointer before its first count read, so the
 source count bytes begin at `offset0 + 18`. The runtime header's other two
 stream pointers are `offset1` and `offset2`. `src/media/mt.c` resolves this
 layout for native code and bounds counts, times, and tuples against their
-source spans. The first descriptor word is retained as metadata; it is not
-the loop period. The cycle remains runtime state at actor `+0x1A00`.
+source spans. The motion installer at `0x8C0AD422..0x8C0AD440` reads the first
+descriptor word, masks it with `0x0fff`, and uses that to initialize the cycle
+at actor `+0x1A00`. The sampler takes the live cycle from the actor.
 
 This recovers stream slicing, not every record's semantic role. It does not
 identify which channels drive which bones or POL slots, and it does not

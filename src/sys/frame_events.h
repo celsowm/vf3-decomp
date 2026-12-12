@@ -68,6 +68,7 @@ typedef struct {
     int use_vblank_pair;           /* the vblank pair as its own event */
     uint64_t now;                  /* the cycle clock */
     uint64_t next;                 /* the next frame boundary */
+    uint64_t render_due;           /* render completion cycle, or 0 when idle */
     uint32_t cyc_per_insn;         /* what one guest step costs (Q16) */
     unsigned frames;               /* the vblanks taken */
     unsigned cap;                  /* the vblank cap (0: none) */
@@ -80,6 +81,7 @@ void vf3_frame_events_init(vf3_frame_events *ev, uint8_t *ram, uint32_t gbr,
  * the ASIC handler at 0x8C06423A (which calls the vblank handler 0x8C063D1E
  * and then 0x8C05FCC4), the vblank pair (0x8C063D1E, 0x8C062E94). */
 void vf3_frame_events_default_handlers(vf3_frame_events *ev);
+void vf3_frame_events_start_render(vf3_frame_events *ev, uint64_t start, unsigned words);
 /* The budget hook: the guest's step budget ran out.  Time passes, the events
  * that came due are dispatched, and the next budget is returned (0: stop).
  * The handlers run with `regs`, the register file the guest had at that

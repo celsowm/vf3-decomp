@@ -1167,6 +1167,15 @@ python tools/native_motion_corpus_audit.py `
    A seeded test projects two fighter roots from state 12 within 0.002
    pixels in the SDL viewport.
 
+   ST0C now uses a common depth buffer for the arena, scenery, and fighters.
+   At opening field 87 the old SDL submission order let cliff and wall faces
+   cover the stair treads and parapets. With the same camera and POL data,
+   depth testing exposes those surfaces. The wide shot at field 86 also
+   shows the foreground platform and the rear parapet visible in Flycast
+   landmark TA 175. The `vf3nativeviewtest` occlusion check submits the same
+   two overlapping triangles in both orders and requires the near color
+   and a depth of 2.0 at the center pixel.
+
    ST0C's sky uses the full `CP_SKY09.BIN` texture matched at VRAM
    `0x264000` and the sprite scroll from `0x8C0C4F80`. The test checks
    the four sprite rectangles for the same state. SDL repeats the sky into
@@ -1520,9 +1529,63 @@ the retail actor-kind byte (`+97`) to select radii, the separate mask byte
 the recovered 1.2 scaling rules, the `+76` bit to gate that distance mask,
 and the `+0x1560` byte to preserve already-built radii when requested. The
 mask does not disable hit pairs; it only filters the nearest-gap accumulator.
-The API consumes already-built segment endpoints. Their runtime producer is
-still unresolved, so the native blockout's distance check remains in place
-until the pose path supplies real capsule geometry.
+The SDL match preview samples the same animated attachment matrices as the
+renderer for active attacks. It builds a subset of body segments using the
+retail radius table and the distal bounds of `ROB_AKI.POL` and `ROB_WO2.POL`
+slots 34–36. Punches use forearms and hands, kicks use shins and feet, and
+throws test hands against the opponent's torso. Both sides use terrain height
+and the same X/Z scale as the rendered scene. The grounded separation uses
+the two torso radii. The original endpoint producer and move-specific contact
+rules remain unresolved. CPU decisions still use the preview attack ranges.
+
+An unblocked kick in the preview uses `MTAKIWOL.BIN` reaction `0x87b`. Its
+99-frame cycle comes from the MT descriptor. The lower of the two source foot
+anchors clears 0.175 on frames 20–33 after takeoff, reaching 0.723 on frame 28.
+The SDL match checks the posed capsules throughout a launch reaction. The
+assetless match test still uses the narrow frame window with its simplified
+capsules. A follow-up hit keeps the current reaction frame. Standing throws
+are rejected during the reaction, and forward attacks require the opponent
+to be on the attacker's front side. The move-to-reaction assignment remains
+a preview rule.
+
+The standalone match buffers one new attack press during an attack's
+recovery. The queued command starts on the first actionable tick and is
+cleared if the fighter takes an unblocked hit. A held button produces one
+press, and a new punch press can be buffered while kick is still held.
+
+```powershell
+.\build\vf3mtmotiondump.exe build/vf3_assets.vfa MTAKIWOL.BIN 0x87b 99 1 99 --verify-source-cycle
+.\build\vf3nativefight.exe
+.\build\vf3nativeviewtest.exe --fight-contacts build/vf3_assets.vfa
+```
+
+With Akira and Wolf 0.45 world units apart, the pose check reports a punch
+gap of −0.1339, a gap of +0.7442 after a 1.50-unit depth step, and a follow-up
+gap of −0.0248 during the airborne reaction. Negative values indicate overlap.
+
+The following scripted fight uses the standard SDL update, pose and contact
+paths. The player advances for 20 ticks, kicks at tick 24 and taps punch
+at tick 48, during kick recovery. The kick contacts Wolf at tick 38. The
+buffered punch starts at tick 57 and contacts at tick 65, when Wolf's
+launch pose is at frame 27. His health goes from 100 to 83 to 73.
+
+```powershell
+$pad = for ($tick = 1; $tick -le 100; ++$tick) {
+    if ($tick -le 20) { '2' }
+    elseif ($tick -eq 24) { '20' }
+    elseif ($tick -eq 48) { '10' }
+    else { '0' }
+}
+$pad | Set-Content build/juggle-input.txt -Encoding ascii
+$env:SDL_VIDEODRIVER = 'dummy'
+$env:SDL_AUDIODRIVER = 'dummy'
+.\build\vf3port.exe --stage ST0C --frames 100 `
+    --physics-input build/juggle-input.txt --physics-trace build/juggle-sdl.csv
+```
+
+The [physics audit](native_physics_audit.md) compares the normal SDL fight
+tick trace with consecutive original-game checkpoints and reports the first
+divergence or a mismatch in setup.
 
 ## Next implementation order
 

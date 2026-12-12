@@ -21,10 +21,11 @@
  * VRAM's linear order.  (The bank interleaving applies to the *guest's* view
  * of the VRAM window, not to the TA's view of a texture.)
  *
- * What it does not do yet: the fog, the mipmaps, the palette textures, the
- * YUV textures, the modifier volumes and the user clip rectangle.
+ * Known omissions include mipmap level selection, YUV textures, translucent
+ * modifier volumes and the user clip rectangle.
  */
 #include "render/pvr2.h"
+#include "render/pvr_filter.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -34,6 +35,8 @@
 /* The register file's offsets (the file is a byte array; the 32-bit
  * registers are little-endian). */
 #define REG_PARAM_BASE      0x20u
+#define REG_REGION_BASE     0x2Cu
+#define REG_BORDER_COL      0x40u
 #define REG_FB_R_CTRL       0x44u
 #define REG_FB_W_CTRL       0x48u
 #define REG_FB_W_LINESTRIDE 0x4Cu
@@ -44,9 +47,12 @@
 #define REG_FB_X_CLIP       0x68u
 #define REG_FB_Y_CLIP       0x6Cu
 #define REG_FPU_SHAD_SCALE  0x74u
+#define REG_FPU_PARAM_CFG   0x7Cu
 #define REG_ISP_BACKGND_D   0x88u
 #define REG_ISP_BACKGND_T   0x8Cu
+#define REG_ISP_FEED_CFG    0x98u
 #define REG_SPG_CONTROL     0xD0u
+#define REG_VO_CONTROL      0xE8u
 #define REG_PT_ALPHA_REF    0x11Cu
 #define REG_TA_OL_BASE      0x124u
 #define REG_TA_ISP_BASE     0x128u
@@ -57,6 +63,7 @@ void vf3_pvr2_init(vf3_pvr2 *p)
 {
     memset(p, 0, sizeof *p);
     p->fb = malloc((size_t)VF3_PVR2_PIXELS * sizeof *p->fb);
+    p->color = malloc((size_t)VF3_PVR2_PIXELS * sizeof *p->color);
     p->depth = malloc((size_t)VF3_PVR2_PIXELS * sizeof *p->depth);
     p->vram = calloc(VF3_PVR2_VRAM_SIZE, 1);
     p->regs = calloc(VF3_PVR2_REG_SIZE / 4, sizeof *p->regs);
@@ -85,11 +92,13 @@ void vf3_pvr2_init(vf3_pvr2 *p)
 void vf3_pvr2_free(vf3_pvr2 *p)
 {
     free(p->fb);
+    free(p->color);
     free(p->depth);
     free(p->vram);
     free(p->regs);
     free(p->ta);
     p->fb = NULL;
+    p->color = NULL;
     p->depth = NULL;
     p->vram = NULL;
     p->regs = NULL;
@@ -327,12 +336,19 @@ static uint8_t float_to_u8(float v)
     return (uint8_t)(v * 255.0f);
 }
 
-/* The reference dithers the fragment before blending, stores the blended
- * color in the 8-bit render target, then shifts its channels for RGB565. */
-static uint16_t pack565(float r, float g, float b, int truncate)
+static uint32_t pack_argb(float r, float g, float b, float a)
 {
-    const float bias = truncate ? 0.5f / 255.0f : 0.0f;
-    const uint32_t r8 = float_to_u8(r + bias), g8 = float_to_u8(g + bias), b8 = float_to_u8(b + bias);
+    const float bias = 0.5f / 255.0f;
+    return ((uint32_t)float_to_u8(a + bias) << 24) |
+           ((uint32_t)float_to_u8(r + bias) << 16) |
+           ((uint32_t)float_to_u8(g + bias) << 8) | float_to_u8(b + bias);
+}
+
+static uint16_t pack565(uint32_t argb, int truncate)
+{
+    const uint32_t r8 = (argb >> 16) & 255u;
+    const uint32_t g8 = (argb >> 8) & 255u;
+    const uint32_t b8 = argb & 255u;
     const uint32_t r5 = truncate ? r8 >> 3 : (r8 * 31u + 127u) / 255u;
     const uint32_t g6 = truncate ? g8 >> 2 : (g8 * 63u + 127u) / 255u;
     const uint32_t b5 = truncate ? b8 >> 3 : (b8 * 31u + 127u) / 255u;
@@ -498,7 +514,7 @@ static uint32_t decode_texel(uint32_t format, uint32_t v)
         const uint32_t r = (v >> 8) & 0xFu;
         const uint32_t g = (v >> 4) & 0xFu;
         const uint32_t b = v & 0xFu;
-        return (a << 24) | ((r << 4 | r) << 16) | ((g << 4 | g) << 8) | (b << 4 | b);
+        return ((a << 4 | a) << 24) | ((r << 4 | r) << 16) | ((g << 4 | g) << 8) | (b << 4 | b);
     }
     default:
         return 0xFFFFFFFFu;
@@ -613,6 +629,21 @@ static void sample_filtered(const vf3_pvr2 *p, const texinfo *t, float u, float 
         texel_at(p, t, x0, y0), texel_at(p, t, x0 + 1, y0),
         texel_at(p, t, x0, y0 + 1), texel_at(p, t, x0 + 1, y0 + 1)
     };
+    if (t->format != 5 && t->format != 6) {
+        /* The GPU sampler rounds the corner weight itself to 1/256 and
+         * returns a normalized 16-bit value after filtering. */
+        unsigned weights[4];
+        vf3_pvr_filter_weights((unsigned)(ax * 256.0f + 0.5f),
+                               (unsigned)(ay * 256.0f + 0.5f), weights);
+        for (unsigned channel = 0; channel < 4; ++channel) {
+            uint32_t sum = 0;
+            for (unsigned k = 0; k < 4; ++k)
+                sum += weights[k] * ((c[k] >> shift[channel]) & 0xFFu);
+            rgba[channel] = (float)vf3_pvr_filter_unorm16(sum) / 65535.0f;
+        }
+        return;
+    }
+    /* The palette shader interpolates between already decoded texels. */
     const float wgt[4] = {(1 - ax) * (1 - ay), ax * (1 - ay), (1 - ax) * ay, ax * ay};
     for (unsigned channel = 0; channel < 4; ++channel) {
         float acc = 0.0f;
@@ -621,6 +652,20 @@ static void sample_filtered(const vf3_pvr2 *p, const texinfo *t, float u, float 
         rgba[channel] = acc / 255.0f;
     }
 }
+
+typedef enum {
+    MODIFIER_NONE,
+    MODIFIER_TOGGLE,
+    MODIFIER_SET,
+    MODIFIER_INCLUDE,
+    MODIFIER_EXCLUDE
+} modifier_operation;
+
+enum {
+    SHADOW_AREA = 1,     /* sum of completed groups */
+    SHADOW_VOLUME = 2,   /* current group */
+    SHADOW_RECEIVER = 4  /* visible opaque fragment accepts shadows */
+};
 
 /* The primitive's own settings, taken out of the parameter block once. */
 typedef struct {
@@ -638,6 +683,9 @@ typedef struct {
     int ignore_alpha;
     unsigned list_type;
     uint32_t alpha_ref;
+    uint8_t *shadow;
+    modifier_operation modifier_op;
+    int shadow_receiver;
 } primstate;
 
 static void read_prim(const vf3_ta_prim *prim, const vf3_pvr2 *p, primstate *s)
@@ -661,6 +709,7 @@ static void read_prim(const vf3_ta_prim *prim, const vf3_pvr2 *p, primstate *s)
     s->ignore_alpha = ((tsp >> 19) & 1u) != 0;
     s->list_type = prim->list_type;
     s->alpha_ref = p->alpha_ref;
+    s->shadow_receiver = (pcw & 0x80u) != 0;
 }
 
 /* The colour of a vertex: the packed colour, the float colour, or the face
@@ -669,16 +718,7 @@ static void vertex_colour(const vf3_ta_prim *prim, const vf3_ta_vertex *v,
                            float *r, float *g, float *b, float *a)
 {
     const unsigned col = vf3_ta_coltype(prim->param.pcw);
-    if (col == 0) {
-        const uint32_t c = v->colour;
-        *r = (float)((c >> 16) & 0xFFu) / 255.0f;
-        *g = (float)((c >> 8) & 0xFFu) / 255.0f;
-        *b = (float)(c & 0xFFu) / 255.0f;
-        *a = (float)((c >> 24) & 0xFFu) / 255.0f;
-        return;
-    }
-    if (col == 1) {
-        /* the float colour is kept as a packed colour by the decoder */
+    if (col < 2 || prim->is_sprite) {
         const uint32_t c = v->colour;
         *r = (float)((c >> 16) & 0xFFu) / 255.0f;
         *g = (float)((c >> 8) & 0xFFu) / 255.0f;
@@ -688,11 +728,11 @@ static void vertex_colour(const vf3_ta_prim *prim, const vf3_ta_vertex *v,
     }
     /* the intensity colour: the face colour scaled by the intensity */
     const float *face = prim->param.face;
-    const uint32_t sat = float_to_u8(v->intensity);
-    *r = face[1] * (float)sat / 256.0f;
-    *g = face[2] * (float)sat / 256.0f;
-    *b = face[3] * (float)sat / 256.0f;
-    *a = face[0];
+    const uint32_t sat = vf3_ta_colour_u8(v->intensity);
+    *r = (vf3_ta_colour_u8(face[1]) * sat / 256u) / 255.0f;
+    *g = (vf3_ta_colour_u8(face[2]) * sat / 256u) / 255.0f;
+    *b = (vf3_ta_colour_u8(face[3]) * sat / 256u) / 255.0f;
+    *a = vf3_ta_colour_u8(face[0]) / 255.0f;
 }
 
 /* The offset colour of a vertex: the same, with the offset face colour. */
@@ -700,7 +740,7 @@ static void vertex_offset_colour(const vf3_ta_prim *prim, const vf3_ta_vertex *v
                                   float *r, float *g, float *b, float *a)
 {
     const unsigned col = vf3_ta_coltype(prim->param.pcw);
-    if (col == 0 || col == 1) {
+    if (col < 2 || prim->is_sprite) {
         const uint32_t c = v->offset_colour;
         *r = (float)((c >> 16) & 0xFFu) / 255.0f;
         *g = (float)((c >> 8) & 0xFFu) / 255.0f;
@@ -709,17 +749,23 @@ static void vertex_offset_colour(const vf3_ta_prim *prim, const vf3_ta_vertex *v
         return;
     }
     const float *face = prim->param.face;
-    const uint32_t sat = float_to_u8(v->offset_intensity);
-    *r = face[5] * (float)sat / 256.0f;
-    *g = face[6] * (float)sat / 256.0f;
-    *b = face[7] * (float)sat / 256.0f;
-    *a = face[4];
+    const uint32_t sat = vf3_ta_colour_u8(v->offset_intensity);
+    *r = (vf3_ta_colour_u8(face[5]) * sat / 256u) / 255.0f;
+    *g = (vf3_ta_colour_u8(face[6]) * sat / 256u) / 255.0f;
+    *b = (vf3_ta_colour_u8(face[7]) * sat / 256u) / 255.0f;
+    *a = vf3_ta_colour_u8(face[4]) / 255.0f;
 }
 
-/* The depth test.  The depth buffer holds the interpolated 1/w, so the
- * nearest surface is the largest; the ISP's comparison is on that value, and
- * the game asks for "greater or equal" on the opaque list. */
-static int depth_passes(unsigned mode, float frag, float stored)
+/* Flycast writes logarithmic reciprocal depth to a D24S8 attachment.
+ * Coplanar surfaces can therefore compare equal at different input depths. */
+static uint32_t framebuffer_depth(float z)
+{
+    const double depth = log2(1.0 + (double)z * 100000.0) / 34.0;
+    const uint32_t max_depth = 0xffffffu;
+    return (uint32_t)(fmin(depth, 1.0) * max_depth + 0.5);
+}
+
+static int depth_passes(unsigned mode, uint32_t frag, uint32_t stored)
 {
     switch (mode) {
     case 0: return 0;                    /* never */
@@ -733,17 +779,15 @@ static int depth_passes(unsigned mode, float frag, float stored)
     }
 }
 
-/* The blend: the source factor comes from the TSP's SrcInstr and the
- * destination factor from its DstInstr.  The framebuffer holds RGB565, so
- * the colours are read back as the 5-6-5 the hardware would have. */
-static void blend(uint16_t *dst, float sr, float sg, float sb, float sa,
-                  unsigned src_instr, unsigned dst_instr, int truncate)
+/* Blend against the 8-bit render target before the final RGB565 conversion. */
+static void blend(uint32_t *dst, float sr, float sg, float sb, float sa,
+                  unsigned src_instr, unsigned dst_instr)
 {
     const uint32_t d = *dst;
-    const float dr = (float)(((d >> 11) & 0x1Fu) * 255u / 31u) / 255.0f;
-    const float dg = (float)(((d >> 5) & 0x3Fu) * 255u / 63u) / 255.0f;
-    const float db = (float)((d & 0x1Fu) * 255u / 31u) / 255.0f;
-    const float da = 1.0f;
+    const float dr = (float)((d >> 16) & 255u) / 255.0f;
+    const float dg = (float)((d >> 8) & 255u) / 255.0f;
+    const float db = (float)(d & 255u) / 255.0f;
+    const float da = (float)(d >> 24) / 255.0f;
 
     float sf[4], df[4];
     switch (src_instr) {
@@ -770,7 +814,7 @@ static void blend(uint16_t *dst, float sr, float sg, float sb, float sa,
     const float g = sg * sf[1] + dg * df[1];
     const float b = sb * sf[2] + db * df[2];
     const float a = sa * sf[3] + da * df[3];
-    *dst = pack565(r, g, b, truncate);
+    *dst = pack_argb(r, g, b, a);
 }
 
 static float dither_color(float color, float offset)
@@ -778,32 +822,41 @@ static float dither_color(float color, float offset)
     return fminf(255.0f, fmaxf(0.0f, floorf(color * 255.0f + offset))) / 255.0f;
 }
 
-/* The fog coefficient for a pixel of depth 1/w = z.  The density register
- * holds a mantissa (bits 15-8, over 128) and a signed four bit exponent; the
- * product with w picks one of the table's 128 entries (sixteen to the octave)
- * and the entry's second byte is blended towards the next entry's by the
- * fraction.  The exponent's offset is an empirical fit: the reference's sky
- * (w = 301, fog share 0.457) needs a density between 2^-4 and 2^-3 times the
- * mantissa for 0x890d. */
+/* Table fog uses reciprocal depth. FOG_DENSITY holds an unsigned mantissa
+ * over 128 and a signed eight-bit exponent. Each entry holds both endpoint
+ * coefficients for interpolation across its interval. */
 static float fog_coefficient(const vf3_pvr2 *p, float z)
 {
     const uint32_t dens = reg32(p, 0xB8u);
-    const int e = (((int)((dens & 0xFu) << 28)) >> 28) - 1;
-    const float density = (float)((dens >> 8) & 0xFFu) / 128.0f * ldexpf(1.0f, e);
-    float w = z > 0.0f ? 1.0f / z : 255.0f;
-    float zz = w * density;
+    const int exponent = (int8_t)(dens & 0xFFu);
+    const float density = ldexpf((float)((dens >> 8) & 0xFFu) / 128.0f, exponent);
+    float zz = z * density;
     if (zz < 1.0f) zz = 1.0f;
     if (zz > 255.99998f) zz = 255.99998f;
     const int ex = (int)floorf(log2f(zz));
     const float m = zz * 16.0f / ldexpf(1.0f, ex) - 16.0f;
     int idx = (int)m + ex * 16;
     if (idx > 127) idx = 127;
-    const float frac = m - floorf(m);
+    const unsigned frac = (unsigned)((m - floorf(m)) * 256.0f + 0.5f);
     const uint32_t entry = reg32(p, 0x200u + (uint32_t)idx * 4u);
-    const float hi = (float)((entry >> 8) & 0xFFu);
-    const float lo = (float)(entry & 0xFFu);
-    /* the table holds the *visibility*: the fog's share is what is left */
-    return 1.0f - (hi * (1.0f - frac) + lo * frac) / 255.0f;
+    const uint32_t hi = (entry >> 8) & 0xFFu;
+    const uint32_t lo = entry & 0xFFu;
+    return (float)vf3_pvr_filter_unorm16(hi * (256u - frac) + lo * frac) / 65535.0f;
+}
+
+/* Include the reference's clip-space conversion and viewport transform
+ * before rounding a vertex to an even subpixel at a half-step. */
+static float snap_subpixel(float position, float extent)
+{
+    const float ndc = position * (2.0f / extent) - 1.0f;
+    const float screen = (ndc + 1.0f) * (extent * 0.5f);
+    return nearbyintf(screen * 256.0f) / 256.0f;
+}
+
+/* Give shared edges to exactly one triangle in screen coordinates (Y down). */
+static int top_left_edge(double dx, double dy, double winding)
+{
+    return dy * winding < 0.0f || (dy == 0.0f && dx * winding > 0.0f);
 }
 
 /* Draw one triangle. */
@@ -827,7 +880,26 @@ static void draw_triangle(vf3_pvr2 *p, const rvertex *a, const rvertex *b,
 
     const float area = (b->x - a->x) * (c->y - a->y) - (b->y - a->y) * (c->x - a->x);
     if (area == 0.0f) return;
-    const float inv = 1.0f / area;
+    if ((s->cull_mode == 2u && area < 0.0f) ||
+        (s->cull_mode == 3u && area > 0.0f)) return;
+    /* Subpixel edges and interpolation use the same grid as the samples
+     * recovered from the OpenGL captures. */
+    const double ax = snap_subpixel(a->x, VF3_PVR2_WIDTH);
+    const double ay = snap_subpixel(a->y, VF3_PVR2_HEIGHT);
+    const double bx = snap_subpixel(b->x, VF3_PVR2_WIDTH);
+    const double by = snap_subpixel(b->y, VF3_PVR2_HEIGHT);
+    const double cx = snap_subpixel(c->x, VF3_PVR2_WIDTH);
+    const double cy = snap_subpixel(c->y, VF3_PVR2_HEIGHT);
+    const double abx = bx - ax, aby = by - ay;
+    const double bcx = cx - bx, bcy = cy - by;
+    const double cax = ax - cx, cay = ay - cy;
+    const double subpixel_area = aby * cax - abx * cay;
+    if (subpixel_area == 0.0f) return;
+    const double inv = 1.0 / subpixel_area;
+    const int ab_top_left = top_left_edge(abx, aby, inv);
+    const int bc_top_left = top_left_edge(bcx, bcy, inv);
+    const int ca_top_left = top_left_edge(cax, cay, inv);
+
     /* The RGB565 framebuffer dither uses a 4x4 matrix. Its RGB offsets
      * cover one quantization step, as in Flycast's framebuffer shader. */
     const int dither = (reg32(p, REG_FB_W_CTRL) & 15u) == 9u;
@@ -838,35 +910,57 @@ static void draw_triangle(vf3_pvr2 *p, const rvertex *a, const rvertex *b,
     for (int y = y0; y < y1; ++y) {
         for (int x = x0; x < x1; ++x) {
             const float px = (float)x + 0.5f, py = (float)y + 0.5f;
-            const float w0 = ((b->x - a->x) * (py - a->y) - (b->y - a->y) * (px - a->x)) * inv;
-            const float w1 = ((c->x - b->x) * (py - b->y) - (c->y - b->y) * (px - b->x)) * inv;
-            const float w2 = 1.0f - w0 - w1;
-            if (w0 < 0.0f || w1 < 0.0f || w2 < 0.0f) continue;
-            /* the barycentric weights: w1 belongs to a, w2 to b, w0 to c */
-            const float l0 = w1, l1 = w2, l2 = w0;
+            const double l2 = (abx * (py - ay) - aby * (px - ax)) * inv;
+            const double l0 = (bcx * (py - by) - bcy * (px - bx)) * inv;
+            const double edge_ca = (cax * (py - cy) - cay * (px - cx)) * inv;
+            if (l2 < 0.0f || (l2 == 0.0f && !ab_top_left) ||
+                l0 < 0.0f || (l0 == 0.0f && !bc_top_left) ||
+                edge_ca < 0.0f || (edge_ca == 0.0f && !ca_top_left)) continue;
+            const double l1 = 1.0 - l0 - l2;
             const float z = l0 * a->z + l1 * b->z + l2 * c->z;
-            if (z <= 0.0f) continue;
+            if (!(z > 0.0f)) continue;
             const uint32_t index = (uint32_t)y * VF3_PVR2_WIDTH + (uint32_t)x;
-            if (!depth_passes(s->depth_mode, z, p->depth[index])) continue;
+            const uint32_t frag_depth = framebuffer_depth(z);
+            if (!depth_passes(s->depth_mode, frag_depth, p->depth[index])) continue;
 
-            /* the colour */
+            if (s->modifier_op != MODIFIER_NONE) {
+                uint8_t *mask = &s->shadow[index];
+                switch (s->modifier_op) {
+                case MODIFIER_NONE: break;
+                case MODIFIER_TOGGLE: *mask ^= SHADOW_VOLUME; break;
+                case MODIFIER_SET: *mask |= SHADOW_VOLUME; break;
+                case MODIFIER_INCLUDE:
+                    if (*mask & SHADOW_VOLUME) *mask |= SHADOW_AREA;
+                    *mask &= ~SHADOW_VOLUME;
+                    break;
+                case MODIFIER_EXCLUDE:
+                    if (*mask & SHADOW_VOLUME) *mask &= ~(SHADOW_VOLUME | SHADOW_AREA);
+                    break;
+                }
+                continue;
+            }
+
+            /* The vertex shader multiplies Gouraud colours by reciprocal depth.
+             * Interpolate those float products, then divide once per channel. */
             float cr, cg, cb, ca;
             if (s->gouraud) {
-                cr = l0 * a->r + l1 * b->r + l2 * c->r;
-                cg = l0 * a->g + l1 * b->g + l2 * c->g;
-                cb = l0 * a->b + l1 * b->b + l2 * c->b;
-                ca = l0 * a->a + l1 * b->a + l2 * c->a;
+                cr = (l0 * (a->r * a->z) + l1 * (b->r * b->z) + l2 * (c->r * c->z)) / z;
+                cg = (l0 * (a->g * a->z) + l1 * (b->g * b->z) + l2 * (c->g * c->z)) / z;
+                cb = (l0 * (a->b * a->z) + l1 * (b->b * b->z) + l2 * (c->b * c->z)) / z;
+                ca = (l0 * (a->a * a->z) + l1 * (b->a * b->z) + l2 * (c->a * c->z)) / z;
             } else {
-                cr = a->r; cg = a->g; cb = a->b; ca = a->a;
+                /* The last vertex of the strip triangle supplies flat colour. */
+                cr = c->r; cg = c->g; cb = c->b; ca = c->a;
             }
+            if (!s->use_alpha) ca = 1.0f;
             float orr = 0.0f, og = 0.0f, ob = 0.0f;
             if (s->offset) {
                 if (s->gouraud) {
-                    orr = l0 * a->orr + l1 * b->orr + l2 * c->orr;
-                    og = l0 * a->og + l1 * b->og + l2 * c->og;
-                    ob = l0 * a->ob + l1 * b->ob + l2 * c->ob;
+                    orr = (l0 * (a->orr * a->z) + l1 * (b->orr * b->z) + l2 * (c->orr * c->z)) / z;
+                    og = (l0 * (a->og * a->z) + l1 * (b->og * b->z) + l2 * (c->og * c->z)) / z;
+                    ob = (l0 * (a->ob * a->z) + l1 * (b->ob * b->z) + l2 * (c->ob * c->z)) / z;
                 } else {
-                    orr = a->orr; og = a->og; ob = a->ob;
+                    orr = c->orr; og = c->og; ob = c->ob;
                 }
             }
 
@@ -893,7 +987,6 @@ static void draw_triangle(vf3_pvr2 *p, const rvertex *a, const rvertex *b,
                     cr = cr + (tr - cr) * ta;
                     cg = cg + (tg - cg) * ta;
                     cb = cb + (tb - cb) * ta;
-                    ca = ta;
                     break;
                 default:                /* the texture modulates everything */
                     cr *= tr; cg *= tg; cb *= tb; ca *= ta;
@@ -903,14 +996,14 @@ static void draw_triangle(vf3_pvr2 *p, const rvertex *a, const rvertex *b,
                     cr += orr; cg += og; cb += ob;
                 }
             }
-            if (s->fog_ctrl == 0 || s->fog_ctrl == 1) {
+            if (s->fog_ctrl == 0 || (s->fog_ctrl == 1 && s->offset)) {
                 float coef;
                 uint32_t fc;
                 if (s->fog_ctrl == 0) {
                     coef = fog_coefficient(p, z);
                     fc = reg32(p, 0xB0u);
                 } else {
-                    coef = l0 * a->oa + l1 * b->oa + l2 * c->oa;
+                    coef = s->gouraud ? (l0 * (a->oa * a->z) + l1 * (b->oa * b->z) + l2 * (c->oa * c->z)) / z : c->oa;
                     fc = reg32(p, 0xB4u);
                 }
                 cr += ((float)((fc >> 16) & 0xFFu) / 255.0f - cr) * coef;
@@ -937,17 +1030,16 @@ static void draw_triangle(vf3_pvr2 *p, const rvertex *a, const rvertex *b,
                 ca = dither_color(ca, 1.0f);
             }
             if (s->src_instr != 1 || s->dst_instr != 0) {
-                uint16_t dst = p->fb[index];
-                blend(&dst, cr, cg, cb, ca, s->src_instr, s->dst_instr, dither);
-                p->fb[index] = dst;
+                blend(&p->color[index], cr, cg, cb, ca, s->src_instr, s->dst_instr);
             } else {
-                p->fb[index] = pack565(cr, cg, cb, dither);
+                p->color[index] = pack_argb(cr, cg, cb, ca);
             }
-            if (!s->z_write_dis) p->depth[index] = z;
+            if (!s->z_write_dis) p->depth[index] = frag_depth;
+            if (s->shadow) s->shadow[index] = s->shadow_receiver ? SHADOW_RECEIVER : 0;
             ++p->stats.pixels;
         }
     }
-    ++p->stats.triangles;
+    if (s->modifier_op == MODIFIER_NONE) ++p->stats.triangles;
 }
 
 /* Build the rasteriser's vertex from the decoder's. */
@@ -963,16 +1055,59 @@ static void make_vertex(const vf3_ta_prim *prim, const vf3_ta_vertex *src,
     vertex_offset_colour(prim, src, &dst->orr, &dst->og, &dst->ob, &dst->oa);
 }
 
+typedef struct {
+    rvertex v[3];
+    texinfo texture;
+    primstate state;
+    float depth;
+    unsigned order;
+} sorted_triangle;
+
+typedef struct {
+    sorted_triangle *triangles;
+    unsigned count;
+} translucent_list;
+
+static void submit_triangle(vf3_pvr2 *p, translucent_list *list, const rvertex *a,
+                            const rvertex *b, const rvertex *c, const texinfo *t,
+                            const primstate *s)
+{
+    if (!list) {
+        draw_triangle(p, a, b, c, t, s);
+        return;
+    }
+    sorted_triangle *triangle = &list->triangles[list->count];
+    triangle->v[0] = *a;
+    triangle->v[1] = *b;
+    triangle->v[2] = *c;
+    triangle->texture = *t;
+    triangle->state = *s;
+    triangle->state.depth_mode = 6;
+    triangle->state.z_write_dis = 1;
+    triangle->depth = fminf(a->z, fminf(b->z, c->z));
+    triangle->order = list->count++;
+}
+
+static int compare_translucent_depth(const void *left, const void *right)
+{
+    const sorted_triangle *a = left, *b = right;
+    if (a->depth < b->depth) return -1;
+    if (a->depth > b->depth) return 1;
+    return (a->order > b->order) - (a->order < b->order);
+}
+
 /* Draw the strips of a polygon: a strip of n vertices is the triangles
  * (0,1,2), (1,2,3), ... */
 static void draw_polygon(vf3_pvr2 *p, const vf3_ta_prim *prim,
-                         const vf3_ta_vertex *verts)
+                         const vf3_ta_vertex *verts, translucent_list *translucent,
+                         uint8_t *shadow)
 {
     if (prim->count < 3) return;
     texinfo t;
     primstate s;
     read_texture(p, prim, &t);
     read_prim(prim, p, &s);
+    s.shadow = shadow;
     if (getenv("VF3_PVR_DEBUG3"))
         fprintf(stderr, "prim list %u fmt %u %ux%u col %u shad %u src %u dst %u ua %d gour %d off %d v0 %08x oc %08x isp %08x\n",
                 prim->list_type, t.format, t.width, t.height, vf3_ta_coltype(prim->param.pcw), s.shad_instr,
@@ -985,11 +1120,16 @@ static void draw_polygon(vf3_pvr2 *p, const vf3_ta_prim *prim,
         make_vertex(prim, &verts[i], &rv[i]);
 
     unsigned start = 0;
+    const unsigned cull = s.cull_mode;
     for (unsigned i = 0; i < prim->count; ++i) {
         if (!verts[i].end_strip && i + 1 < prim->count) continue;
         const unsigned n = i - start + 1;
-        for (unsigned k = 2; k < n; ++k)
-            draw_triangle(p, &rv[start + k - 2], &rv[start + k - 1], &rv[start + k], &t, &s);
+        for (unsigned k = 2; k < n; ++k) {
+            /* Strip winding alternates even though the vertices stay in TA order. */
+            s.cull_mode = cull ^ (k & 1u);
+            submit_triangle(p, translucent, &rv[start + k - 2], &rv[start + k - 1],
+                            &rv[start + k], &t, &s);
+        }
         start = i + 1;
     }
     free(rv);
@@ -1025,13 +1165,15 @@ static void sprite_plane(rvertex *base)
 /* A sprite is a rectangle: the hardware turns the four corners into a
  * triangle strip in the order (x3,y3), (x2,y2), (x0,y0), (x1,y1). */
 static void draw_sprite(vf3_pvr2 *p, const vf3_ta_prim *prim,
-                        const vf3_ta_vertex *verts)
+                        const vf3_ta_vertex *verts, translucent_list *translucent,
+                        uint8_t *shadow)
 {
     if (prim->count < 4) return;
     texinfo t;
     primstate s;
     read_texture(p, prim, &t);
     read_prim(prim, p, &s);
+    s.shadow = shadow;
     if (getenv("VF3_PVR_DEBUG3"))
         fprintf(stderr, "sprite list %u fmt %u %ux%u shad %u src %u dst %u ua %d ign %d col %08x off %08x tsp %08x\n",
                 prim->list_type, t.format, t.width, t.height, s.shad_instr, s.src_instr, s.dst_instr, s.use_alpha, s.ignore_alpha, verts[0].colour, verts[0].offset_colour, prim->param.tsp);
@@ -1051,8 +1193,9 @@ static void draw_sprite(vf3_pvr2 *p, const vf3_ta_prim *prim,
         for (int k = 0; k < 4; ++k)
             fprintf(stderr, "  rv%d x %.1f y %.1f z %g u %.3f v %.3f c %.2f %.2f %.2f %.2f\n", k, rv[k].x, rv[k].y, rv[k].z, rv[k].u, rv[k].v, rv[k].r, rv[k].g, rv[k].b, rv[k].a);
 
-    draw_triangle(p, &rv[0], &rv[1], &rv[2], &t, &s);
-    draw_triangle(p, &rv[1], &rv[2], &rv[3], &t, &s);
+    submit_triangle(p, translucent, &rv[0], &rv[1], &rv[2], &t, &s);
+    s.cull_mode ^= 1u;
+    submit_triangle(p, translucent, &rv[1], &rv[2], &rv[3], &t, &s);
     if (getenv("VF3_PVR_DEBUG3"))
         fprintf(stderr, "  -> pixels %u depth_mode %u cull %u zwd %d\n", p->stats.pixels, s.depth_mode, s.cull_mode, s.z_write_dis);
 }
@@ -1061,6 +1204,20 @@ static uint32_t vram_parameter(const vf3_pvr2 *p, uint32_t address)
 {
     const uint8_t *b = p->vram + vram_map(address & (VF3_PVR2_VRAM_SIZE - 1u));
     return (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+}
+
+static int translucent_autosort(const vf3_pvr2 *p)
+{
+    if (!(reg32(p, REG_FPU_PARAM_CFG) & (1u << 21)))
+        return !(reg32(p, REG_ISP_FEED_CFG) & 1u);
+    if (!p->vram) return 0;
+    uint32_t tile = reg32(p, REG_REGION_BASE) & ~3u;
+    /* Type 2 uses the first populated region's PreSort bit. */
+    unsigned list = 1;
+    while (list <= 5 && (vram_parameter(p, tile + list * 4u) & 0x80000000u))
+        ++list;
+    if (list == 6) tile += 24u;
+    return !(vram_parameter(p, tile) & (1u << 29));
 }
 
 /* ISP_BACKGND_T points to a primitive in the parameter buffer. The game's
@@ -1088,44 +1245,147 @@ static void draw_solid_background(vf3_pvr2 *p)
     if (color != vram_parameter(p, color_at + stride) || color != vram_parameter(p, color_at + 2u * stride))
         return;
 
-    const uint16_t packed = (uint16_t)(((color >> 8) & 0xF800u) | ((color >> 5) & 0x07E0u) | ((color >> 3) & 0x001Fu));
-    const float background_depth = (isp & 0x04000000u) ? 0.0f : fmaxf(depth - 1e-6f, 1e-11f);
+    const uint32_t background_depth = (isp & 0x04000000u) ? 0 : framebuffer_depth(fmaxf(depth - 1e-6f, 1e-11f));
     for (unsigned y = p->clip_y0; y <= p->clip_y1; ++y) {
         for (unsigned x = p->clip_x0; x <= p->clip_x1; ++x) {
             const unsigned index = y * VF3_PVR2_WIDTH + x;
-            p->fb[index] = packed;
+            p->color[index] = 0xff000000u | color;
             p->depth[index] = background_depth;
         }
     }
 }
 
+static int opaque_modifier(const vf3_ta_prim *prim)
+{
+    return prim->is_modvol && prim->list_type == VF3_TA_LIST_OPAQUE_MODVOL && prim->count >= 3;
+}
+
+static void draw_modifier(vf3_pvr2 *p, const vf3_ta_list *list,
+                          const vf3_ta_prim *prim, const primstate *s)
+{
+    const vf3_ta_vertex *verts = list->verts + prim->vstart;
+    for (unsigned i = 0; i + 2 < prim->count; i += 3) {
+        rvertex a = {.x = verts[i].x, .y = verts[i].y, .z = verts[i].z};
+        rvertex b = {.x = verts[i + 1].x, .y = verts[i + 1].y, .z = verts[i + 1].z};
+        rvertex c = {.x = verts[i + 2].x, .y = verts[i + 2].y, .z = verts[i + 2].z};
+        draw_triangle(p, &a, &b, &c, NULL, s);
+    }
+}
+
+static void apply_opaque_modifiers(vf3_pvr2 *p, const vf3_ta_list *list, uint8_t *shadow)
+{
+    unsigned start = 0;
+    for (unsigned i = 0; i < list->count; ++i) {
+        const vf3_ta_prim *prim = &list->prims[i];
+        if (!opaque_modifier(prim)) continue;
+        const unsigned mode = prim->param.isp_tsp >> 29;
+        const int last = vf3_ta_volume(prim->param.pcw);
+        primstate s = {
+            .depth_mode = 4,
+            .cull_mode = ((prim->param.isp_tsp >> 27) & 3u) ^ 1u,
+            .shadow = shadow,
+            .modifier_op = !last && mode ? MODIFIER_SET : MODIFIER_TOGGLE,
+        };
+        draw_modifier(p, list, prim, &s);
+        if (mode != 1 && mode != 2) continue;
+
+        /* Combine the accumulated volume with the shadow area over the group. */
+        s.depth_mode = 7;
+        s.modifier_op = mode == 1 ? MODIFIER_INCLUDE : MODIFIER_EXCLUDE;
+        for (unsigned j = start; j <= i; ++j) {
+            if (opaque_modifier(&list->prims[j])) draw_modifier(p, list, &list->prims[j], &s);
+        }
+        start = i + 1;
+    }
+
+    const float factor = (reg32(p, REG_FPU_SHAD_SCALE) & 0xffu) / 256.0f;
+    for (unsigned y = p->clip_y0; y <= p->clip_y1; ++y) {
+        for (unsigned x = p->clip_x0; x <= p->clip_x1; ++x) {
+            const unsigned index = y * VF3_PVR2_WIDTH + x;
+            const unsigned enabled = SHADOW_AREA | SHADOW_RECEIVER;
+            if ((shadow[index] & enabled) == enabled)
+                blend(&p->color[index], 0.0f, 0.0f, 0.0f, 1.0f - factor, 4, 5);
+        }
+    }
+}
+
+static void draw_colour_list(vf3_pvr2 *p, const vf3_ta_list *list,
+                             int draw_translucent, translucent_list *queue, uint8_t *shadow)
+{
+    /* Track TA face latches in submission order even when drawing one pass. */
+    float last_face[8] = {1, 1, 1, 1, 1, 1, 1, 1};
+    for (unsigned i = 0; i < list->count; ++i) {
+        const vf3_ta_prim *prim = &list->prims[i];
+        if (prim->is_modvol) continue;
+        vf3_ta_prim shared;
+        if (!prim->is_sprite && vf3_ta_coltype(prim->param.pcw) >= 2) {
+            if (prim->param.param_type == VF3_TA_PARAM_FACE_OFFSET)
+                memcpy(last_face, prim->param.face, sizeof last_face);
+            else if (vf3_ta_coltype(prim->param.pcw) == 2)
+                memcpy(last_face, prim->param.face, 4 * sizeof *last_face);
+            shared = *prim;
+            memcpy(shared.param.face, last_face, sizeof last_face);
+            prim = &shared;
+        }
+        if ((prim->list_type == VF3_TA_LIST_TRANSLUCENT) != draw_translucent) continue;
+        const vf3_ta_vertex *verts = list->verts + prim->vstart;
+        if (prim->is_sprite) draw_sprite(p, prim, verts, queue, shadow);
+        else draw_polygon(p, prim, verts, queue, shadow);
+        if (vf3_ta_texture(prim->param.pcw)) ++p->stats.textured;
+    }
+}
+
 unsigned vf3_pvr2_rasterise(vf3_pvr2 *p, const vf3_ta_list *list)
 {
-    if (!p->fb) return 0;
+    if (!p->fb || !p->color || !p->depth) return 0;
+    for (unsigned y = p->clip_y0; y <= p->clip_y1; ++y) {
+        for (unsigned x = p->clip_x0; x <= p->clip_x1; ++x) {
+            const unsigned index = y * VF3_PVR2_WIDTH + x;
+            p->color[index] = decode_texel(1, p->fb[index]);
+        }
+    }
     /* Reset per-render depth, then draw the surface named by the ISP tag. */
     memset(p->depth, 0, (size_t)VF3_PVR2_PIXELS * sizeof *p->depth);
     draw_solid_background(p);
     p->stats.pixels = 0;
     p->stats.triangles = 0;
     p->stats.textured = 0;
-    /* Intensity mode 2 has no face colour of its own: the TA keeps the one
-     * the last intensity mode 1 header carried and scales that. */
-    float last_face[8] = {0};
-    for (unsigned i = 0; i < list->count; ++i) {
-        const vf3_ta_prim *prim = &list->prims[i];
-        vf3_ta_prim shared;
-        if (!prim->is_modvol && vf3_ta_coltype(prim->param.pcw) == 2) {
-            memcpy(last_face, prim->param.face, sizeof last_face);
-        } else if (!prim->is_modvol && vf3_ta_coltype(prim->param.pcw) == 3) {
-            shared = *prim;
-            memcpy(shared.param.face, last_face, sizeof last_face);
-            prim = &shared;
+    translucent_list translucent = {0};
+    if (translucent_autosort(p)) {
+        size_t vertices = 0;
+        for (unsigned i = 0; i < list->count; ++i) {
+            if (list->prims[i].list_type == VF3_TA_LIST_TRANSLUCENT)
+                vertices += list->prims[i].count;
         }
-        if (prim->is_modvol) continue;
-        const vf3_ta_vertex *verts = list->verts + prim->vstart;
-        if (prim->is_sprite) draw_sprite(p, prim, verts);
-        else draw_polygon(p, prim, verts);
-        if (vf3_ta_texture(prim->param.pcw)) ++p->stats.textured;
+        if (vertices && vertices <= SIZE_MAX / sizeof *translucent.triangles)
+            translucent.triangles = malloc(vertices * sizeof *translucent.triangles);
+    }
+    uint8_t *shadow = NULL;
+    for (unsigned i = 0; i < list->count; ++i) {
+        if (opaque_modifier(&list->prims[i])) {
+            shadow = calloc(VF3_PVR2_PIXELS, 1);
+            break;
+        }
+    }
+    draw_colour_list(p, list, 0, NULL, shadow);
+    if (shadow) apply_opaque_modifiers(p, list, shadow);
+    free(shadow);
+    draw_colour_list(p, list, 1, translucent.triangles ? &translucent : NULL, NULL);
+    if (translucent.count) {
+        qsort(translucent.triangles, translucent.count, sizeof *translucent.triangles,
+              compare_translucent_depth);
+        for (unsigned i = 0; i < translucent.count; ++i) {
+            const sorted_triangle *triangle = &translucent.triangles[i];
+            draw_triangle(p, &triangle->v[0], &triangle->v[1], &triangle->v[2],
+                          &triangle->texture, &triangle->state);
+        }
+    }
+    free(translucent.triangles);
+    for (unsigned y = p->clip_y0; y <= p->clip_y1; ++y) {
+        for (unsigned x = p->clip_x0; x <= p->clip_x1; ++x) {
+            const unsigned index = y * VF3_PVR2_WIDTH + x;
+            p->fb[index] = pack565(p->color[index], p->pack_mode == 1);
+        }
     }
     return p->stats.pixels;
 }
@@ -1141,9 +1401,42 @@ unsigned vf3_pvr2_frame_end(vf3_pvr2 *p)
     return 0;
 }
 
+unsigned vf3_pvr2_render_to_vram(vf3_pvr2 *p, const vf3_ta_list *list)
+{
+    if (!p->vram || !p->fb || p->pack_mode != 1 || (p->fb_base & 0x1000000u))
+        return vf3_pvr2_rasterise(p, list);
+
+    unsigned stride = p->fb_stride;
+    if (stride < VF3_PVR2_WIDTH * 2u) stride = VF3_PVR2_WIDTH * 2u;
+    /* Blending and clipped-out regions retain the contents of this bank. */
+    for (unsigned y = p->clip_y0; y <= p->clip_y1; ++y) {
+        for (unsigned x = p->clip_x0; x <= p->clip_x1; ++x) {
+            const uint32_t off = vram_map((p->fb_base & ~1u) + y * stride + x * 2u);
+            p->fb[y * VF3_PVR2_WIDTH + x] = (uint16_t)(p->vram[off] | (p->vram[off + 1] << 8));
+        }
+    }
+    const unsigned pixels = vf3_pvr2_rasterise(p, list);
+    for (unsigned y = p->clip_y0; y <= p->clip_y1; ++y) {
+        for (unsigned x = p->clip_x0; x <= p->clip_x1; ++x) {
+            const uint32_t off = vram_map((p->fb_base & ~1u) + y * stride + x * 2u);
+            const uint16_t pixel = p->fb[y * VF3_PVR2_WIDTH + x];
+            p->vram[off] = (uint8_t)pixel;
+            p->vram[off + 1] = (uint8_t)(pixel >> 8);
+        }
+    }
+    return pixels;
+}
+
 const uint16_t *vf3_pvr2_framebuffer(const vf3_pvr2 *p)
 {
     return p->fb;
+}
+
+static int interleaved_scanout(const vf3_pvr2 *p, unsigned width, unsigned modulus)
+{
+    /* An interleaved pair starts the odd field one RGB565 row later. */
+    return (reg32(p, REG_SPG_CONTROL) & 0x10u) && modulus == width / 2u + 1u &&
+           reg32(p, REG_FB_R_SOF2) == reg32(p, REG_FB_R_SOF1) + width * 2u;
 }
 
 void vf3_pvr2_scanout_size(const vf3_pvr2 *p, unsigned *width, unsigned *height)
@@ -1157,14 +1450,9 @@ void vf3_pvr2_scanout_size(const vf3_pvr2 *p, unsigned *width, unsigned *height)
     const unsigned w = ((size & 0x3ffu) + 1u) * 2u;
     unsigned h = ((size >> 10) & 0x3ffu) + 1u;
     const unsigned modulus = (size >> 20) & 0x3ffu;
-    if (reg32(p, REG_SPG_CONTROL) & 0x10u) {
-        /* An interleaved pair starts the odd field one RGB565 row later.
-         * The renderer's combined surface contains both fields in order. */
-        if (modulus != w / 2u + 1u ||
-            reg32(p, REG_FB_R_SOF2) != reg32(p, REG_FB_R_SOF1) + w * 2u)
-            return;
+    if (interleaved_scanout(p, w, modulus)) {
         h *= 2u;
-    } else if (!(control & 0x800000u) && h > 240u) {
+    } else if (!(reg32(p, REG_SPG_CONTROL) & 0x10u) && !(control & 0x800000u) && h > 240u) {
         h = 240u;
     }
     if (w > VF3_PVR2_WIDTH || h > VF3_PVR2_HEIGHT) return;
@@ -1204,4 +1492,37 @@ void vf3_pvr2_frame_argb(const vf3_pvr2 *p, uint32_t out[VF3_PVR2_PIXELS])
     const uint32_t read_control = reg32(p, REG_FB_R_CTRL);
     for (unsigned i = 0; i < VF3_PVR2_PIXELS; ++i)
         out[i] = expand_pixel(p->fb[i], read_control);
+}
+
+void vf3_pvr2_scanout_argb(const vf3_pvr2 *p, unsigned field,
+                          uint32_t out[VF3_PVR2_PIXELS])
+{
+    const uint32_t control = reg32(p, REG_FB_R_CTRL);
+    if (!(control & 1u) || (reg32(p, REG_VO_CONTROL) & 8u)) {
+        const uint32_t border = reg32(p, REG_BORDER_COL) & 0xffffffu;
+        for (unsigned i = 0; i < VF3_PVR2_PIXELS; ++i)
+            out[i] = 0xff000000u | (border == 0xffu ? 0u : border);
+        return;
+    }
+    if (!p->vram || ((control >> 2) & 3u) != 1u) {
+        vf3_pvr2_frame_argb(p, out);
+        return;
+    }
+    unsigned w, h;
+    vf3_pvr2_scanout_size(p, &w, &h);
+    const uint32_t size = reg32(p, REG_FB_R_SIZE);
+    const unsigned modulus = (size >> 20) & 0x3ffu;
+    const int interlace = (reg32(p, REG_SPG_CONTROL) & 0x10u) != 0;
+    const int interleaved = interleaved_scanout(p, w, modulus);
+    const unsigned stride = interleaved ? w * 2u : ((size & 0x3ffu) + modulus) * 4u;
+    uint32_t address = reg32(p, interlace && !interleaved && (field & 1u) ?
+                            REG_FB_R_SOF2 : REG_FB_R_SOF1) & ~1u;
+    for (unsigned y = 0; y < h; ++y) {
+        for (unsigned x = 0; x < w; ++x) {
+            const uint32_t off = vram_map(address + x * 2u);
+            const uint16_t rgb = (uint16_t)(p->vram[off] | (p->vram[off + 1] << 8));
+            out[y * VF3_PVR2_WIDTH + x] = expand_pixel(rgb, control);
+        }
+        address += stride;
+    }
 }

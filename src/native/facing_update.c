@@ -80,9 +80,32 @@ static int32_t atan_lookup(vf3_native_aim *a, float x, float y)
     return a2;
 }
 
+static void place_facing_base(vf3_native_aim *a, uint32_t obj, uint32_t target)
+{
+    a->fr[6] = 0.0f;
+    a->fr[4] = rd(a, target);
+    a->fr[5] = 0.0f;
+    vf3_aim_translate_by(a);
+    vf3_aim_rotate_euler(a, obj + 0x1F5Cu);
+}
+
 void vf3_native_facing_update(vf3_native_aim *a, uint32_t sp, uint32_t obj,
                               uint32_t target)
 {
+    if (a->recorded_facing) {
+        /* The title track already has the clamped turns. The gameplay path
+         * computes them from the opponent and its persistent aim history. */
+        float *head = vf3_aim_p(a, obj + 0x1C0u);
+        const float neck_length = rd(a, obj + 0xC0u);
+        for (unsigned axis = 0; axis < 3; ++axis)
+            head[12 + axis] = fmaf(neck_length, a->xm[axis], a->xm[12 + axis]);
+        place_facing_base(a, obj, target);
+        vf3_aim_rotate_z_angle(a, (uint16_t)a->recorded_facing[0]);
+        vf3_aim_rotate_y_angle(a, (uint16_t)a->recorded_facing[1]);
+        vf3_aim_store_keep_translation(a, obj + 0x1C0u);
+        return;
+    }
+
     const uint32_t saved_r[6] = { a->r[14], a->r[13], a->r[12], a->r[11], a->r[10], a->fr[15] };
     const float saved_f15 = a->fr[15];
     const uint32_t f = sp - SAVED;
@@ -161,11 +184,7 @@ void vf3_native_facing_update(vf3_native_aim *a, uint32_t sp, uint32_t obj,
             wf(a, f + 116u + (uint32_t)k, fmaf(w, axis, old));
         }
     }
-    a->fr[6] = 0.0f;
-    a->fr[4] = rd(a, target);
-    a->fr[5] = 0.0f;
-    vf3_aim_translate_by(a);
-    vf3_aim_rotate_euler(a, obj + 0x1F5Cu);
+    place_facing_base(a, obj, target);
 
     wf(a, f + 0xB4u, rd(a, obj + 0x1FC8u));
     wf(a, f + 0xB8u, rd(a, obj + 0x1FCCu));

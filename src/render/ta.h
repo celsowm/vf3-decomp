@@ -160,6 +160,9 @@ static inline int vf3_ta_uv16(uint32_t pcw) { return pcw & 1u; }
 static inline int vf3_ta_offset(uint32_t pcw) { return (pcw >> 2) & 1u; }
 static inline int vf3_ta_texture(uint32_t pcw) { return (pcw >> 3) & 1u; }
 static inline unsigned vf3_ta_coltype(uint32_t pcw) { return (pcw >> 4) & 3u; }
+
+/* Saturated TA vertex and face colour component. */
+uint8_t vf3_ta_colour_u8(float value);
 static inline int vf3_ta_volume(uint32_t pcw) { return (pcw >> 6) & 1u; }
 static inline unsigned vf3_ta_userclip(uint32_t pcw) { return (pcw >> 16) & 3u; }
 static inline int vf3_ta_endofstrip(uint32_t pcw) { return (pcw >> 28) & 1u; }

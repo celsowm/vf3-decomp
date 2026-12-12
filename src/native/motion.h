@@ -25,7 +25,7 @@ typedef struct {
 /* Resolve a one-based MT motion ID from an extracted asset and bind its
  * borrowed streams for the native evaluator. `storage` owns the expanded
  * opcode bytes and must remain alive while `stream` is used. `cycle` comes
- * from the native fighter state; it is not inferred from the MT descriptor. */
+ * from the native fighter state, initially seeded from the MT descriptor. */
 int vf3_native_motion_load(const MtFile *file, uint32_t motion_id,
                            uint16_t cycle, MtMotionView *storage,
                            vf3_native_motion_stream *stream);

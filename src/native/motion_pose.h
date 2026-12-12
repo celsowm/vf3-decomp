@@ -5,6 +5,8 @@
 
 #include "motion.h"
 #include "fighter_view.h"
+#include "collision.h"
+#include "title_records.h"
 
 /* Which bind skeleton to pose.  The two characters' POL meshes have different
  * proportions, so their joint heights differ; the attachment selector rows
@@ -52,6 +54,70 @@ typedef struct vf3_native_pose_workspace vf3_native_pose_workspace;
 vf3_native_pose_workspace *vf3_native_pose_workspace_create(void);
 void vf3_native_pose_workspace_destroy(vf3_native_pose_workspace *workspace);
 
+typedef struct {
+    uint32_t stage_flags;
+    uint16_t frame, cycle, band_high, band_middle;
+    uint8_t fighter_kind;
+    uint16_t quantized[6];
+} vf3_native_motion_post_state;
+
+/* Apply the first pose postprocessor to an evaluated frame. The actor's two
+ * cached turn triples are updated only on the frame boundaries that write them. */
+int vf3_native_motion_postprocess(vf3_native_pose_workspace *workspace,
+    vf3_native_motion_post_state *state, float channels[VF3_NATIVE_MOTION_CHANNELS]);
+
+/* Reflect the evaluated pose's left and right channels in place. */
+int vf3_native_motion_reflect(float channels[VF3_NATIVE_MOTION_CHANNELS]);
+
+/* The transition uses the actor's whole and fractional frame words.
+ * The loop blend takes the clamped Q8 phase and a prepared end pose.
+ * Both return 1 for a blend, 0 outside its frame range, or a negative error. */
+int vf3_native_motion_blend_transition(vf3_native_pose_workspace *workspace,
+    uint16_t frame, uint16_t fraction, uint16_t start_frame, int16_t end_frame,
+    const float previous[VF3_NATIVE_MOTION_CHANNELS], float channels[VF3_NATIVE_MOTION_CHANNELS]);
+int vf3_native_motion_blend_loop(vf3_native_pose_workspace *workspace,
+    uint32_t phase_q8, uint16_t start_frame, uint16_t cycle,
+    const float end_pose[VF3_NATIVE_MOTION_CHANNELS], float channels[VF3_NATIVE_MOTION_CHANNELS]);
+
+/* Sample the terminal MT frame and prepare the loop blend's base pose.
+ * The cached pose has already been reflected and rotated into actor space
+ * when the motion flags require those adjustments. */
+int vf3_native_motion_prepare_loop(const vf3_native_motion_stream *stream, bool reflect_terminal,
+    const float current[VF3_NATIVE_MOTION_CHANNELS], const float cached[VF3_NATIVE_MOTION_CHANNELS],
+    float end_pose[VF3_NATIVE_MOTION_CHANNELS]);
+int vf3_native_motion_align_reference(const float anchor[VF3_NATIVE_MOTION_CHANNELS],
+    const float current[VF3_NATIVE_MOTION_CHANNELS], float reference[VF3_NATIVE_MOTION_CHANNELS]);
+
+enum { VF3_NATIVE_MOTION_SEED_COUNT = 5, VF3_NATIVE_MOTION_SEED_DESCRIPTOR_SIZE = 84 };
+
+typedef struct {
+    float channels[VF3_NATIVE_MOTION_SEED_COUNT][VF3_NATIVE_MOTION_CHANNELS];
+} vf3_native_motion_seed_cache;
+
+/* Initialize the five cached frame-one poses from the actor motion descriptor
+ * and the local MT and MOTHEAD assets. */
+int vf3_native_motion_seed_cache_init(const MtFile *file, const void *mothead, size_t mothead_size,
+    const void *descriptor, size_t descriptor_size, uint16_t cycle, vf3_native_motion_seed_cache *out);
+const float *vf3_native_motion_seed_for_kind(const vf3_native_motion_seed_cache *cache, uint16_t kind);
+
+typedef struct {
+    uint32_t phase_q8;
+    uint8_t flags;
+    uint16_t frame, fraction, transition_start, loop_start, cycle;
+    int16_t transition_end;
+    const float *previous;
+    const float *prepared_end;
+    const vf3_native_motion_stream *loop_stream;
+    const float *loop_seed;
+} vf3_native_motion_blend_state;
+
+/* Finish an already postprocessed frame. If the loop blend is active, use
+ * prepared_end when supplied. Otherwise, sample loop_stream and align the
+ * actor's loop_seed with that sample and the current frame. */
+int vf3_native_motion_finish_frame(vf3_native_pose_workspace *workspace,
+    const vf3_native_motion_blend_state *state, float channels[VF3_NATIVE_MOTION_CHANNELS],
+    uint16_t fields[VF3_NATIVE_POSE_FIELDS]);
+
 /* Clip streams borrow bytes from the MT file and their own views. Keep both
  * in place until the player and renderer finish using them. */
 typedef struct {
@@ -66,12 +132,15 @@ typedef struct {
     float transition_from[VF3_NATIVE_MOTION_CHANNELS];
     vf3_native_pose_state pose;
     uint32_t pose_frame;
+    uint16_t motion_id;
     unsigned blend_tick;
     int initialized;
 } vf3_native_motion_player;
 
 int vf3_native_motion_bank_load(vf3_native_motion_bank *bank, const MtFile *file,
                                 uint8_t kind);
+float vf3_native_motion_step_distance(const void *banks, uint8_t kind,
+    vf3_native_pose_state pose, uint32_t frame, unsigned *period);
 int vf3_native_motion_player_step(vf3_native_motion_player *player,
     const vf3_native_motion_bank *bank, const vf3_native_fighter *fighter);
 
@@ -79,6 +148,19 @@ int vf3_native_motion_player_step(vf3_native_motion_player *player,
 int vf3_native_fight_motion_pose(vf3_native_pose_workspace *workspace,
     const vf3_native_fighter *fighter, const vf3_native_motion_player *player, float fraction,
     float *height, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], vf3_camera_actor *camera_actor);
+
+/* Sample the next complete tick without advancing the render player's blend. */
+int vf3_native_fight_motion_capsules(vf3_native_pose_workspace *workspace,
+    const vf3_native_fighter *fighter, const vf3_native_motion_bank *bank,
+    const vf3_native_motion_player *player, const float origin[3], vf3_native_action strike,
+    vf3_native_capsule capsules[VF3_NATIVE_CAPSULE_LIMIT]);
+
+/* Build the matrices from the opening actor's evaluated channels. */
+int vf3_native_title_motion_pose(vf3_native_pose_workspace *workspace,
+    const float channels[VF3_NATIVE_MOTION_CHANNELS], uint8_t kind,
+    const float position[3], uint16_t yaw, uint32_t actor_flags,
+    const vf3_title_pose_adjustments *adjustments,
+    float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16]);
 
 /* The external actor state the recovered row-0 chain reads.  The pose fields
  * themselves come from the evaluated motion; these are the actor words the

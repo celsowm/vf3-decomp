@@ -21,11 +21,14 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import tempfile
 import subprocess
 import sys
 import wave
 
+from boot_reads import REIOS_RE
 from ta_split import BLOCK, MARKER
+from title_timing_compare import REFERENCE
 
 ROOT = Path(__file__).resolve().parents[1]
 ANALYSIS = ROOT / "extract" / "analysis"
@@ -87,12 +90,20 @@ def main(argv: list[str] | None = None) -> int:
                         help="optional source savestate; it is copied into the isolated data directory")
     parser.add_argument("--play", type=Path,
                         help="frame-clock input script containing exactly one EXITF")
+    parser.add_argument("--arcade-pad", type=Path,
+                        help="reference port-A input script with START END HEX_MASK per poll range")
+    parser.add_argument("--arcade-trace", action="store_true",
+                        help="record actor state before each port-A poll in the reference build")
     parser.add_argument("--out", type=Path, required=True,
                         help="new isolated output directory under extract/analysis")
     parser.add_argument("--timeout", type=int, default=900,
                         help="maximum run time in seconds (default: 900)")
     parser.add_argument("--reference-frame", type=int,
                         help="capture TA and PVR state at this list-init index; omit --state for cold boot")
+    parser.add_argument("--reference-metadata", action="store_true",
+                        help="keep only title and GD-ROM event logs through at least the --reference-frame index")
+    parser.add_argument("--reference-dynarec", action="store_true",
+                        help="use Flycast's dynamic recompiler to survey GD-ROM reads without TA markers")
     parser.add_argument("--pvr-checkpoint", type=int, action="append", default=[], metavar="INDEX",
                         help="also capture PVR state at this cold-boot list-init index; repeatable")
     parser.add_argument("--hle-bios", action="store_true",
@@ -119,6 +130,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="log channel 2 DMA signals and SH-4 interrupt entry while pending")
     parser.add_argument("--reference-title", action="store_true",
                         help="log the retail title state at each captured TA list initialization")
+    parser.add_argument("--reference-ta-yuv-only", action="store_true",
+                        help="keep only YUV sprite packets and TA markers in the reference stream")
     parser.add_argument("--reference-ta-sprites", action="store_true",
                         help="log the SH-4 PC and PR for sprite headers submitted to the TA")
     parser.add_argument("--reference-ta-word", type=lambda value: int(value, 0), metavar="WORD",
@@ -133,6 +146,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="dump Flycast's serialized AICA state when this SH-4 PC executes")
     parser.add_argument("--reference-state-ta", type=int, metavar="INDEX",
                         help="start matching state PCs after this TA list-init marker")
+    parser.add_argument("--reference-title-poses", action="store_true",
+                        help="record compact post-draw poses during a cold metadata capture")
     parser.add_argument("--reference-write-range", nargs=2, type=lambda value: int(value, 0),
                         metavar=("ADDRESS", "BYTES"), help="log SH-4 writes that touch this main RAM range")
     parser.add_argument("--trace-instructions", action="store_true",
@@ -151,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     emulator = repo_path(args.emulator)
     rom = repo_path(args.rom)
     play = repo_path(args.play) if args.play else None
+    arcade_pad = repo_path(args.arcade_pad) if args.arcade_pad else None
     state = repo_path(args.state) if args.state else None
     watch = repo_path(args.watch) if args.watch else None
     out = repo_path(args.out)
@@ -161,6 +177,12 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"disc image does not exist: {rom}")
         if play is not None and not play.is_file():
             raise ValueError(f"play script does not exist: {play}")
+        if arcade_pad is not None and not arcade_pad.is_file():
+            raise ValueError(f"Maple poll script does not exist: {arcade_pad}")
+        if args.arcade_trace and (play or args.reference_frame is not None or args.reference_metadata):
+            raise ValueError("--arcade-trace uses a separate reference capture")
+        if arcade_pad is not None and not args.arcade_trace:
+            raise ValueError("--arcade-pad requires --arcade-trace for verification")
         if state is not None and not state.is_file():
             raise ValueError(f"savestate does not exist: {state}")
         if watch is not None and not watch.is_file():
@@ -169,6 +191,18 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("--ram-pairs requires --watch and a positive count")
         if args.timeout <= 0:
             raise ValueError("--timeout must be positive")
+        if args.reference_dynarec and (not args.reference_metadata or args.reference_frame is not None):
+            raise ValueError("--reference-dynarec requires --reference-metadata without --reference-frame")
+        if args.reference_metadata and (state is not None or not args.hle_bios or play or watch or
+                args.trace_instructions or args.ram_pairs or
+                args.pvr_checkpoint or args.reference_rgb or args.reference_pcm or
+                args.reference_arm or args.reference_aica_command is not None or
+                args.reference_aica_state_pc is not None or
+                args.reference_state_pc_series or
+                args.reference_ta_sprites or args.reference_ta_word is not None or args.reference_dma2_irq):
+            raise ValueError("--reference-metadata requires --hle-bios without state or extra capture options")
+        if args.reference_metadata and not args.reference_dynarec and args.reference_frame is None:
+            raise ValueError("--reference-metadata requires --reference-frame or --reference-dynarec")
         if args.hle_bios and state is not None:
             raise ValueError("--hle-bios requires a cold boot without --state")
         if (args.reference_rgb or args.reference_pcm) and args.reference_frame is None:
@@ -195,6 +229,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("--reference-gd requires --hle-bios")
         if args.reference_title and args.reference_frame is None:
             raise ValueError("--reference-title requires --reference-frame")
+        if args.reference_ta_yuv_only and args.reference_frame is None:
+            raise ValueError("--reference-ta-yuv-only requires --reference-frame")
         if args.reference_ta_sprites and args.reference_frame is None:
             raise ValueError("--reference-ta-sprites requires --reference-frame")
         if args.reference_ta_word is not None and (args.reference_frame is None or
@@ -224,17 +260,20 @@ def main(argv: list[str] | None = None) -> int:
         if args.reference_aica_state_pc is not None and (args.reference_frame is None or
                 not 0 <= args.reference_aica_state_pc <= 0xFFFFFFFF or args.reference_aica_state_pc & 1):
             raise ValueError("--reference-aica-state-pc requires --reference-frame and an aligned 32-bit PC")
+        if args.reference_title_poses and (not args.reference_metadata or args.reference_frame is None):
+            raise ValueError("--reference-title-poses requires cold --reference-metadata with --reference-frame")
         if args.reference_write_range:
             address, length = args.reference_write_range
-            if (args.reference_frame is None or not 0 <= address <= 0xffffffff or length <= 0 or
+            if ((args.reference_frame is None and not args.arcade_trace) or
+                    not 0 <= address <= 0xffffffff or length <= 0 or
                     not 0x0c000000 <= (address & 0x1fffffff) <= 0x0d000000 - length):
-                raise ValueError("--reference-write-range requires --reference-frame and a main RAM range")
+                raise ValueError("--reference-write-range requires a reference capture and a main RAM range")
         if args.pvr_checkpoint and (state is not None or args.reference_frame is None):
             raise ValueError("--pvr-checkpoint requires --reference-frame without --state")
-        try:
-            out.relative_to(ANALYSIS.resolve())
-        except ValueError as exc:
-            raise ValueError("--out must be inside extract/analysis") from exc
+        if not out.is_relative_to(ANALYSIS.resolve()) and not (
+            args.reference_title_poses and out.is_relative_to(Path(tempfile.gettempdir()).resolve())
+        ):
+            raise ValueError("--out must be inside extract/analysis or, for title poses, the system temporary directory")
         if out.exists():
             raise ValueError(f"refusing to replace existing output directory: {out}")
         if args.reference_frame is not None:
@@ -246,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
             if len(pvr_indices) > 16 or pvr_indices[0] <= 0 or pvr_indices[-1] > 0xFFFFFFFF:
                 raise ValueError("the reference recorder supports up to 16 positive 32-bit PVR indices")
             trace_frames = 0
-        else:
+        elif not args.reference_metadata and not args.arcade_trace:
             if not play:
                 raise ValueError("the observer requires --play")
             trace_frames = validate_play(play)
@@ -270,7 +309,13 @@ def main(argv: list[str] | None = None) -> int:
 
     env = {key: value for key, value in os.environ.items()
            if not key.upper().startswith("VF3_")}
-    if args.reference_frame is not None:
+    if args.reference_metadata:
+        env["VF3_GDREAD_TRACE"] = "1"
+        if not args.reference_dynarec:
+            # The interpreter emits title markers only while TA capture is active.
+            env["VF3_TA_DUMP"] = os.devnull
+            env["VF3_TITLE_TRACE"] = "1"
+    elif args.reference_frame is not None:
         # The reference executable uses Flycast's standard state autoload.
         if state is not None:
             shutil.copy2(state, out / "data/vf3.state")
@@ -282,10 +327,16 @@ def main(argv: list[str] | None = None) -> int:
             # TA_LIST_INIT marker before the selected block stream.
             env["VF3_PVR_DUMP_AT"] = str(out / "reference_pvr.bin")
             env["VF3_PVR_DUMP_AT_FRAMES"] = ",".join(map(str, pvr_indices))
-    else:
+    elif not args.arcade_trace:
         env["VF3_PLAY"] = str(play)
         if state is not None:
             env["VF3_STATE"] = str(state)
+    if args.arcade_trace:
+        if state is not None:
+            shutil.copy2(state, out / "data/vf3.state")
+        env["VF3_ARCADE_TRACE"] = str(out / "arcade_polls.csv")
+        if arcade_pad is not None:
+            env["VF3_ARCADE_PAD"] = str(arcade_pad)
     trace_path = out / "instruction_trace.bin"
     summary_path = out / "instruction_trace_summary.txt"
     pcm_path = out / "reference_aica.pcm"
@@ -313,6 +364,8 @@ def main(argv: list[str] | None = None) -> int:
         env["VF3_DMA2_TRACE"] = "1"
     if args.reference_title:
         env["VF3_TITLE_TRACE"] = "1"
+    if args.reference_ta_yuv_only:
+        env["VF3_TA_YUV_SPRITES_ONLY"] = "1"
     if args.reference_ta_sprites:
         env["VF3_TA_SPRITE_TRACE"] = "1"
     if args.reference_ta_word is not None:
@@ -326,6 +379,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.reference_aica_state_pc is not None:
         env["VF3_DUMP_AICA_STATE"] = str(out / "reference_aica_state.bin")
         env["VF3_DUMP_AICA_PC"] = hex((args.reference_aica_state_pc + 2) & 0xFFFFFFFF)
+    if args.reference_title_poses:
+        env["VF3_TITLE_POSES"] = str(out / "reference_title_poses.bin")
+        env["VF3_TITLE_POSE_CONTEXT"] = str(out / "reference_title_pose_context.bin")
+        env["VF3_TITLE_POSES_END"] = str(args.reference_frame)
     if args.reference_write_range:
         address, length = args.reference_write_range
         env["VF3_DUMP_WRITE_RANGE"] = f"{address:x},{length:x}"
@@ -344,7 +401,13 @@ def main(argv: list[str] | None = None) -> int:
     command = [str(isolated_exe)]
     if args.hle_bios:
         command.extend(("-config", "config:UseReios=yes"))
-    if args.reference_state_pc or args.reference_write_range or args.reference_ta_word is not None:
+    if args.reference_dynarec:
+        command.extend(("-config", "config:Dynarec.Enabled=yes"))
+    if args.arcade_trace:
+        command.extend(("-config", "config:Dynarec.Enabled=yes",
+                        "-config", "config:Dreamcast.AutoLoadState=" + ("yes" if state else "no"),
+                        "-config", "log:LogToFile=no"))
+    if state_pc_specs or args.reference_write_range or args.reference_title_poses or args.reference_ta_word is not None:
         command.extend(("-config", "config:Dynarec.Enabled=no"))
     rgb_path = out / "reference_rgb.bin"
     if args.reference_rgb:
@@ -363,6 +426,36 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 2
 
+    if args.arcade_trace:
+        trace = out / "arcade_polls.csv"
+        if not trace.is_file() or trace.stat().st_size < 120:
+            print(f"flycast_capture: no port-A poll measurements; log={log_path}", file=sys.stderr)
+            return 2
+        print(f"reference Maple poll trace: {trace}")
+        return 0 if timed_out else result.returncode
+    if args.reference_metadata and (timed_out or result.returncode == 0):
+        last_marker = -1
+        has_gd = False
+        with log_path.open(encoding="utf-8", errors="replace") as log:
+            for line in log:
+                if match := REFERENCE.search(line):
+                    last_marker = max(last_marker, int(match[1]))
+                elif not has_gd and REIOS_RE.search(line):
+                    has_gd = True
+        if args.reference_dynarec:
+            print(f"reference GD-ROM survey: {log_path}")
+        else:
+            print(f"reference title and GD-ROM log through TA {last_marker}: {log_path}")
+        if not has_gd or (args.reference_frame is not None and last_marker < args.reference_frame):
+            print("flycast_capture: missing GD-ROM events or requested title marker", file=sys.stderr)
+            return 2
+        for pc in args.reference_state_pc:
+            suffix = f".{(pc + 2) & 0xffffffff:08x}" if len(state_pc_specs) > 1 else ""
+            checkpoint = out / f"reference_state.bin{suffix}"
+            if not checkpoint.is_file() or checkpoint.stat().st_size == 0:
+                print(f"flycast_capture: missing reference checkpoint at 0x{pc:08x}", file=sys.stderr)
+                return 2
+        return 0
     if args.reference_frame is not None and (timed_out or result.returncode == 0):
         ta = out / "reference_ta.bin"
         pvr_paths = ([out / "reference_pvr.bin"] if state is not None else

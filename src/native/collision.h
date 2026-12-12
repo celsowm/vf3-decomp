@@ -4,6 +4,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "fight.h"
 
 #define VF3_NATIVE_CAPSULE_LIMIT 28u
 #define VF3_NATIVE_CAPSULE_KIND_COUNT 13u
@@ -25,6 +26,8 @@ typedef struct {
     float minimum_surface_gap;
 } vf3_native_collision_result;
 
+float vf3_native_capsule_radius(uint8_t kind, size_t capsule);
+
 /* Apply the retail actor's radius profile to 28 already-built segments.
  * `radius_kind` is actor byte +97; `mask_kind` is actor byte +0x1a20.
  * `actor_flags` is actor word +0x1a04, `actor_word76` is actor word +76,
@@ -44,5 +47,10 @@ int vf3_native_capsule_collide(
     const vf3_native_capsule *a, size_t a_count,
     const vf3_native_capsule *b, size_t b_count,
     vf3_native_collision_result *out);
+
+/* Preview match geometry built from the same joint transforms as the render. */
+void vf3_native_pose_capsules(vf3_native_capsule capsules[VF3_NATIVE_CAPSULE_LIMIT],
+    const vf3_native_fighter *fighter, const float origin[3],
+    const float joints[][16], vf3_native_action strike);
 
 #endif

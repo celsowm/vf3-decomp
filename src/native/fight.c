@@ -12,6 +12,9 @@
 #define DEPTH_SPEED        0.0037f
 #define HIT_STUN_FRAMES    20
 #define RECOVERY_POSE_FRAMES 12u
+/* Preview reaction 0x87b has both foot anchors above 0.175 on MT frames 20–33. */
+#define LAUNCH_FIRST_AIR_FRAME 19
+#define LAUNCH_LAST_AIR_FRAME  32
 
 typedef struct {
     int active_first;
@@ -78,43 +81,135 @@ static void start_attack(vf3_native_fighter *fighter, vf3_native_action action)
     fighter->guarding = 0;
 }
 
+static void step_player_attack(vf3_native_fight *fight, uint32_t input)
+{
+    const uint32_t chord = VF3_NATIVE_PUNCH | VF3_NATIVE_GUARD;
+    const uint32_t buttons = input & (chord | VF3_NATIVE_KICK | VF3_NATIVE_THROW);
+    const uint32_t pressed = buttons & ~fight->previous_attack_buttons;
+    fight->previous_attack_buttons = buttons;
+
+    vf3_native_action request = VF3_NATIVE_IDLE;
+    if ((pressed & VF3_NATIVE_THROW) || ((buttons & chord) == chord && (pressed & chord)))
+        request = VF3_NATIVE_ACTION_THROW;
+    else if (pressed & VF3_NATIVE_KICK)
+        request = VF3_NATIVE_ACTION_KICK;
+    else if (pressed & VF3_NATIVE_PUNCH)
+        request = VF3_NATIVE_ACTION_PUNCH;
+
+    vf3_native_fighter *player = &fight->player;
+    const preview_move *current = attack_move(player->action);
+    if (current && player->action_frame > current->active_last && request != VF3_NATIVE_IDLE)
+        fight->queued_attack = request;
+    if (!can_act(player)) {
+        if (!current)
+            fight->queued_attack = VF3_NATIVE_IDLE;
+        return;
+    }
+    if (request == VF3_NATIVE_IDLE)
+        request = fight->queued_attack;
+    fight->queued_attack = VF3_NATIVE_IDLE;
+    if (request != VF3_NATIVE_IDLE)
+        start_attack(player, request);
+}
+
 static void update_facing(vf3_native_fight *fight)
 {
-    if (fight->cpu.x < fight->player.x) {
-        fight->player.facing = -1;
-        fight->cpu.facing = 1;
-    } else {
-        fight->player.facing = 1;
-        fight->cpu.facing = -1;
-    }
+    if (fight->cpu.x == fight->player.x) return;
+    const int facing = fight->cpu.x < fight->player.x ? -1 : 1;
+    if (can_act(&fight->player)) fight->player.facing = facing;
+    if (can_act(&fight->cpu)) fight->cpu.facing = -facing;
 }
 
-static void move_fighter(vf3_native_fighter *fighter, int direction,
-                         int depth_direction)
+static vf3_native_pose_state move_fighter(const vf3_native_fight *fight,
+    vf3_native_fighter *fighter, int direction, int depth_direction)
 {
-    if (!can_act(fighter)) return;
-    fighter->x = clampf(fighter->x + (float)direction * WALK_SPEED,
+    if (!can_act(fighter) || !(direction || depth_direction))
+        return VF3_NATIVE_POSE_IDLE;
+    const vf3_native_pose_state horizontal = direction * fighter->facing > 0
+        ? VF3_NATIVE_POSE_ADVANCE : VF3_NATIVE_POSE_RETREAT;
+    const vf3_native_pose_state lateral = depth_direction > 0
+        ? VF3_NATIVE_POSE_STEP_FORWARD : VF3_NATIVE_POSE_STEP_BACK;
+    const vf3_native_pose_state pose = direction ? horizontal : lateral;
+    float dx = WALK_SPEED, dz = DEPTH_SPEED;
+    unsigned period_x = 0, period_depth = 0;
+    uint32_t frame = 0;
+    if (fight->step_distance) {
+        frame = fighter->pose == pose && fighter->pose_frame < UINT32_MAX
+            ? fighter->pose_frame + 1u : 0u;
+        if (!frame) {
+            fighter->stride_x = 0.0f;
+            fighter->stride_depth = 0.0f;
+        }
+        if (direction)
+            dx = fight->step_distance(fight->step_distance_context, fighter->fighter_kind,
+                    horizontal, frame, &period_x) / VF3_NATIVE_RING_SCENE_WIDTH;
+        if (depth_direction)
+            dz = fight->step_distance(fight->step_distance_context, fighter->fighter_kind,
+                    lateral, frame, &period_depth) / VF3_NATIVE_RING_SCENE_DEPTH;
+    }
+    const float old_x = fighter->x, old_depth = fighter->depth;
+    fighter->x = clampf(fighter->x + (float)direction * dx,
                         VF3_NATIVE_RING_LEFT, VF3_NATIVE_RING_RIGHT);
-    fighter->depth = clampf(fighter->depth + (float)depth_direction * DEPTH_SPEED,
+    fighter->depth = clampf(fighter->depth + (float)depth_direction * dz,
                             VF3_NATIVE_RING_REAR, VF3_NATIVE_RING_FRONT);
+    fighter->stride_x = period_x && frame % period_x
+        ? fighter->stride_x + (fighter->x - old_x) : 0.0f;
+    fighter->stride_depth = period_depth && frame % period_depth
+        ? fighter->stride_depth + (fighter->depth - old_depth) : 0.0f;
+    return pose;
 }
 
-static void update_pose(vf3_native_fighter *fighter, float old_x,
-                        float old_depth, int tick)
+static void separate_grounded_fighters(vf3_native_fight *fight)
+{
+    vf3_native_fighter *player = &fight->player, *cpu = &fight->cpu;
+    if (player->action == VF3_NATIVE_LAUNCHED || cpu->action == VF3_NATIVE_LAUNCHED)
+        return;
+    const float dx = (cpu->x - player->x) * VF3_NATIVE_RING_SCENE_WIDTH;
+    const float dz = (cpu->depth - player->depth) * VF3_NATIVE_RING_SCENE_DEPTH;
+    const float diameter = vf3_native_capsule_radius(player->fighter_kind, 0) +
+                           vf3_native_capsule_radius(cpu->fighter_kind, 0);
+    const float dy = fight->ground_height
+        ? fight->ground_height(fight->ground_height_context, cpu) -
+          fight->ground_height(fight->ground_height_context, player)
+        : 0.0f;
+    /* The minimum spacing in the X/Z plane shrinks when the actors stand
+     * at different floor heights. Corrections still lie in the ground plane. */
+    const float minimum_squared = diameter * diameter - dy * dy;
+    if (minimum_squared <= dx * dx + dz * dz)
+        return;
+    const float distance = sqrtf(dx * dx + dz * dz);
+    const float correction = sqrtf(minimum_squared) - distance;
+    const float push_x = (distance > 0.0f ? dx / distance : (float)player->facing) *
+                         correction / VF3_NATIVE_RING_SCENE_WIDTH;
+    const float push_z = (distance > 0.0f ? dz / distance : 0.0f) *
+                         correction / VF3_NATIVE_RING_SCENE_DEPTH;
+    /* Clamp the pair's center to fit the separation inside the arena. */
+    const float half_x = 0.5f * fabsf((cpu->x - player->x) + push_x);
+    const float half_z = 0.5f * fabsf((cpu->depth - player->depth) + push_z);
+    const float center_x = clampf(0.5f * (cpu->x + player->x),
+                                 VF3_NATIVE_RING_LEFT + half_x, VF3_NATIVE_RING_RIGHT - half_x);
+    const float center_z = clampf(0.5f * (cpu->depth + player->depth),
+                                 VF3_NATIVE_RING_REAR + half_z, VF3_NATIVE_RING_FRONT - half_z);
+    const float offset_x = 0.5f * ((cpu->x - player->x) + push_x);
+    const float offset_z = 0.5f * ((cpu->depth - player->depth) + push_z);
+    player->x = center_x - offset_x;
+    cpu->x = center_x + offset_x;
+    player->depth = center_z - offset_z;
+    cpu->depth = center_z + offset_z;
+}
+
+static void update_pose(vf3_native_fighter *fighter, vf3_native_pose_state locomotion, int tick)
 {
     static const vf3_native_pose_state action_pose[] = {
         VF3_NATIVE_POSE_IDLE, VF3_NATIVE_POSE_PUNCH, VF3_NATIVE_POSE_KICK,
-        VF3_NATIVE_POSE_THROW, VF3_NATIVE_POSE_HIT, VF3_NATIVE_POSE_KNOCKOUT
+        VF3_NATIVE_POSE_THROW, VF3_NATIVE_POSE_HIT, VF3_NATIVE_POSE_KNOCKOUT,
+        VF3_NATIVE_POSE_LAUNCHED
     };
     vf3_native_pose_state pose = action_pose[fighter->action];
     if (pose == VF3_NATIVE_POSE_IDLE) {
-        const float advance = (fighter->x - old_x) * (float)fighter->facing;
         if (fighter->guarding) pose = VF3_NATIVE_POSE_GUARD;
-        else if (advance > 0.0f) pose = VF3_NATIVE_POSE_ADVANCE;
-        else if (advance < 0.0f) pose = VF3_NATIVE_POSE_RETREAT;
-        else if (fighter->depth > old_depth) pose = VF3_NATIVE_POSE_STEP_FORWARD;
-        else if (fighter->depth < old_depth) pose = VF3_NATIVE_POSE_STEP_BACK;
-        else if (fighter->pose == VF3_NATIVE_POSE_HIT ||
+        else if (locomotion != VF3_NATIVE_POSE_IDLE) pose = locomotion;
+        else if (fighter->pose == VF3_NATIVE_POSE_HIT || fighter->pose == VF3_NATIVE_POSE_LAUNCHED ||
                  (fighter->pose == VF3_NATIVE_POSE_RECOVERY &&
                   (!tick || fighter->pose_frame < RECOVERY_POSE_FRAMES - 1u)))
             pose = VF3_NATIVE_POSE_RECOVERY;
@@ -127,6 +222,10 @@ static void update_pose(vf3_native_fighter *fighter, float old_x,
     }
     if (tick && fighter->action != VF3_NATIVE_IDLE && fighter->action != VF3_NATIVE_KNOCKOUT)
         fighter->pose_frame = (uint32_t)fighter->action_frame;
+    if (pose < VF3_NATIVE_POSE_ADVANCE || pose > VF3_NATIVE_POSE_STEP_BACK) {
+        fighter->stride_x = 0.0f;
+        fighter->stride_depth = 0.0f;
+    }
 }
 
 static int preview_overlap(const preview_move *move, float distance, float lane)
@@ -171,24 +270,33 @@ static preview_contact find_contact(const vf3_native_fighter *attacker,
     if (!move || attacker->action_hit || attacker->action_frame < move->active_first ||
         attacker->action_frame > move->active_last)
         return (preview_contact){0};
+    const int launched = defender->action == VF3_NATIVE_LAUNCHED;
+    if (launched && attacker->action == VF3_NATIVE_ACTION_THROW)
+        return (preview_contact){0};
 
     const float dx = defender->x - attacker->x;
     const float distance = dx * (float)attacker->facing;
+    if (distance < 0.0f)
+        return (preview_contact){0};
     const float lane = defender->depth - attacker->depth;
     const int overlap = contact ? contact(context, attacker, defender) : -1;
-    if (!overlap || (overlap < 0 &&
-        !preview_overlap(move, distance * preview_units_per_ring_unit,
-                         lane * preview_units_per_ring_unit)))
+    if (overlap < 0 && launched && (defender->action_frame < LAUNCH_FIRST_AIR_FRAME ||
+                                   defender->action_frame > LAUNCH_LAST_AIR_FRAME))
+        return (preview_contact){0};
+    if (!overlap || (overlap < 0 && !preview_overlap(move, distance * preview_units_per_ring_unit,
+                                                    lane * preview_units_per_ring_unit)))
         return (preview_contact){0};
 
-    const float length = sqrtf(dx * dx + lane * lane);
+    const float world_dx = dx * VF3_NATIVE_RING_SCENE_WIDTH;
+    const float world_dz = lane * VF3_NATIVE_RING_SCENE_DEPTH;
+    const float length = sqrtf(world_dx * world_dx + world_dz * world_dz);
     return (preview_contact){
         .move = move,
         .attack = attacker->action,
         .blocked = !move->unblockable && defender->guarding && can_act(defender) &&
                    defender->facing == -attacker->facing,
-        .push_x = move->knockback * (length > 0.0f ? dx / length : (float)attacker->facing),
-        .push_depth = length > 0.0f ? move->knockback * lane / length : 0.0f
+        .push_x = move->knockback * (length > 0.0f ? world_dx / length : (float)attacker->facing),
+        .push_depth = length > 0.0f ? move->knockback * VF3_NATIVE_RING_SCENE_WIDTH * lane / length : 0.0f
     };
 }
 
@@ -201,8 +309,11 @@ static void apply_contact(vf3_native_contact_event *event, vf3_native_fighter *a
     defender->health -= hit.blocked ? (damage + 5) / 6 : damage;
     if (defender->health < 0) defender->health = 0;
     if (!hit.blocked || !defender->health) {
-        defender->action = defender->health ? VF3_NATIVE_HIT : VF3_NATIVE_KNOCKOUT;
-        defender->action_frame = 0;
+        if (!defender->health || defender->action != VF3_NATIVE_LAUNCHED) {
+            defender->action = !defender->health ? VF3_NATIVE_KNOCKOUT :
+                hit.attack == VF3_NATIVE_ACTION_KICK ? VF3_NATIVE_LAUNCHED : VF3_NATIVE_HIT;
+            defender->action_frame = 0;
+        }
         defender->guarding = 0;
     }
     if (!hit.blocked) {
@@ -227,6 +338,8 @@ static void end_round(vf3_native_fight *fight, vf3_native_round_result result,
     fight->round_result = result;
     fight->phase = VF3_NATIVE_ROUND_END;
     fight->phase_frames = 0;
+    fight->player.stride_x = fight->player.stride_depth = 0.0f;
+    fight->cpu.stride_x = fight->cpu.stride_depth = 0.0f;
     if (winner > 0) ++fight->player.rounds;
     if (winner < 0) ++fight->cpu.rounds;
 }
@@ -241,8 +354,10 @@ static void advance_action(vf3_native_fighter *fighter)
             fighter->action_frame = 0;
             fighter->action_hit = 0;
         }
-    } else if (fighter->action == VF3_NATIVE_HIT) {
-        if (++fighter->action_frame >= HIT_STUN_FRAMES) {
+    } else if (fighter->action == VF3_NATIVE_HIT || fighter->action == VF3_NATIVE_LAUNCHED) {
+        const int end = fighter->action == VF3_NATIVE_LAUNCHED
+            ? VF3_NATIVE_PREVIEW_LAUNCH_CYCLE : HIT_STUN_FRAMES;
+        if (++fighter->action_frame >= end) {
             fighter->action = VF3_NATIVE_IDLE;
             fighter->action_frame = 0;
         }
@@ -255,6 +370,7 @@ static void reset_round(vf3_native_fight *fight)
     /* ST01 actors open one world unit to either side of the centerline. */
     fight->player.x = 0.5f - 1.0f / VF3_NATIVE_RING_SCENE_WIDTH;
     fight->player.depth = 0.5f;
+    fight->player.stride_x = fight->player.stride_depth = 0.0f;
     fight->player.health = 100;
     fight->player.facing = 1;
     fight->player.fighter_kind = 0;
@@ -266,6 +382,7 @@ static void reset_round(vf3_native_fight *fight)
     fight->player.pose_frame = 0;
     fight->cpu.x = 0.5f + 1.0f / VF3_NATIVE_RING_SCENE_WIDTH;
     fight->cpu.depth = 0.5f;
+    fight->cpu.stride_x = fight->cpu.stride_depth = 0.0f;
     fight->cpu.health = 100;
     fight->cpu.facing = -1;
     fight->cpu.fighter_kind = 7;
@@ -280,7 +397,9 @@ static void reset_round(vf3_native_fight *fight)
     fight->cpu_think_frames = 0;
     fight->cpu_move = 0;
     fight->cpu_depth = 0;
-    fight->player_attack = 0;
+    fight->previous_attack_buttons = 0;
+    fight->queued_attack = VF3_NATIVE_IDLE;
+    fight->previous_direction = 0;
     fight->round_started = 1;
     update_facing(fight);
 }
@@ -301,7 +420,7 @@ void vf3_native_fight_init(vf3_native_fight *fight)
     begin_match(fight);
 }
 
-static void step_cpu(vf3_native_fight *fight)
+static vf3_native_pose_state step_cpu(vf3_native_fight *fight)
 {
     vf3_native_fighter *cpu = &fight->cpu;
     const vf3_native_fighter *player = &fight->player;
@@ -311,18 +430,17 @@ static void step_cpu(vf3_native_fight *fight)
     const float preview_lane = lane * fight->preview_units_per_ring_unit;
 
     cpu->guarding = 0;
-    if (!can_act(cpu)) return;
+    if (!can_act(cpu)) return VF3_NATIVE_POSE_IDLE;
     const preview_move *threat = attack_move(player->action);
     if (threat && !threat->unblockable && !player->action_hit &&
         player->action_frame >= 3 && player->action_frame <= threat->active_last &&
         preview_overlap(threat, distance, preview_lane) && ((fight->phase_frames / 7u) % 3u) != 0u)
         cpu->guarding = 1;
-    if (cpu->guarding) return;
+    if (cpu->guarding) return VF3_NATIVE_POSE_IDLE;
 
     if (fight->cpu_think_frames) {
         --fight->cpu_think_frames;
-        move_fighter(cpu, (int)fight->cpu_move - 1, (int)fight->cpu_depth - 1);
-        return;
+        return move_fighter(fight, cpu, (int)fight->cpu_move - 1, (int)fight->cpu_depth - 1);
     }
 
     ++fight->phase_frames;
@@ -333,17 +451,20 @@ static void step_cpu(vf3_native_fight *fight)
         if (distance > 0.155f) fight->cpu_move = horizontal < 0.0f ? 0u : 2u;
         if (lane < -DEPTH_SPEED) fight->cpu_depth = 0u;
         if (lane > DEPTH_SPEED) fight->cpu_depth = 2u;
-        move_fighter(cpu, (int)fight->cpu_move - 1, (int)fight->cpu_depth - 1);
+        return move_fighter(fight, cpu, (int)fight->cpu_move - 1, (int)fight->cpu_depth - 1);
     } else if (distance < 0.075f && (fight->phase_frames % 4u) == 0u) {
         fight->cpu_move = horizontal < 0.0f ? 2u : 0u;
-        move_fighter(cpu, (int)fight->cpu_move - 1, 0);
+        return move_fighter(fight, cpu, (int)fight->cpu_move - 1, 0);
     } else if ((fight->phase_frames % 3u) != 0u) {
         const vf3_native_action action = (fight->phase_frames % 11u) == 0u
             ? VF3_NATIVE_ACTION_THROW
             : (fight->phase_frames % 5u) == 0u
                 ? VF3_NATIVE_ACTION_KICK : VF3_NATIVE_ACTION_PUNCH;
-        if (preview_overlap(&moves[action], distance, preview_lane)) start_attack(cpu, action);
+        if ((action != VF3_NATIVE_ACTION_THROW || player->action != VF3_NATIVE_LAUNCHED) &&
+            preview_overlap(&moves[action], distance, preview_lane))
+            start_attack(cpu, action);
     }
+    return VF3_NATIVE_POSE_IDLE;
 }
 
 static void step_round_end(vf3_native_fight *fight, uint32_t input)
@@ -383,60 +504,54 @@ void vf3_native_fight_step_with_contact(vf3_native_fight *fight, uint32_t input,
     if (fight->phase == VF3_NATIVE_MATCH_END) {
         if (start_pressed) begin_match(fight);
         else {
-            update_pose(&fight->player, fight->player.x, fight->player.depth, 1);
-            update_pose(&fight->cpu, fight->cpu.x, fight->cpu.depth, 1);
+            update_pose(&fight->player, VF3_NATIVE_POSE_IDLE, 1);
+            update_pose(&fight->cpu, VF3_NATIVE_POSE_IDLE, 1);
         }
         return;
     }
     if (fight->phase == VF3_NATIVE_ROUND_END) {
-        update_pose(&fight->player, fight->player.x, fight->player.depth, 1);
-        update_pose(&fight->cpu, fight->cpu.x, fight->cpu.depth, 1);
+        update_pose(&fight->player, VF3_NATIVE_POSE_IDLE, 1);
+        update_pose(&fight->cpu, VF3_NATIVE_POSE_IDLE, 1);
         step_round_end(fight, start_pressed ? VF3_NATIVE_START : 0u);
         return;
     }
 
-    const float player_x = fight->player.x, player_depth = fight->player.depth;
-    const float cpu_x = fight->cpu.x, cpu_depth = fight->cpu.depth;
     if (fight->timer_frames) --fight->timer_frames;
-    const int horizontal = !!(input & VF3_NATIVE_MOVE_RIGHT) - !!(input & VF3_NATIVE_MOVE_LEFT);
-    const int depth = !!(input & VF3_NATIVE_MOVE_FWD) - !!(input & VF3_NATIVE_MOVE_BACK);
+    const uint32_t directions = VF3_NATIVE_MOVE_RIGHT | VF3_NATIVE_MOVE_LEFT |
+                                VF3_NATIVE_MOVE_FWD | VF3_NATIVE_MOVE_BACK;
+    /* The sampled pad direction becomes active on the following fight update.
+     * The preview without an asset bank retains its immediate movement. */
+    const uint32_t movement = fight->step_distance ? fight->previous_direction : input;
+    fight->previous_direction = input & directions;
+    const int horizontal = !!(movement & VF3_NATIVE_MOVE_RIGHT) - !!(movement & VF3_NATIVE_MOVE_LEFT);
+    const int depth = !!(movement & VF3_NATIVE_MOVE_FWD) - !!(movement & VF3_NATIVE_MOVE_BACK);
     /* The horizontal controls are relative to the opponent: pressing toward
      * the opponent keeps advancing after the fighters cross and exchange
      * facing. `horizontal` is the screen-space input; convert it to stage X
      * before applying the shared world-space movement helper. */
-    move_fighter(&fight->player, horizontal * fight->player.facing, depth);
     fight->player.guarding = !!(input & VF3_NATIVE_GUARD) && can_act(&fight->player);
 
-    if (!fight->player_attack) {
-        const uint32_t throw_buttons = VF3_NATIVE_PUNCH | VF3_NATIVE_GUARD;
-        /* VF3's standard throw is Punch + Guard. The low throw adds Kick.
-         * Both combinations feed the current blockout throw action; V/RB is
-         * retained as a convenient one-button shortcut for the native slice. */
-        if ((input & throw_buttons) == throw_buttons ||
-            (input & VF3_NATIVE_THROW))
-            start_attack(&fight->player, VF3_NATIVE_ACTION_THROW);
-        else if (input & VF3_NATIVE_KICK)
-            start_attack(&fight->player, VF3_NATIVE_ACTION_KICK);
-        else if (input & VF3_NATIVE_PUNCH)
-            start_attack(&fight->player, VF3_NATIVE_ACTION_PUNCH);
-    }
-    fight->player_attack = input &
-        (VF3_NATIVE_PUNCH | VF3_NATIVE_KICK | VF3_NATIVE_THROW);
+    step_player_attack(fight, input);
 
-    step_cpu(fight);
+    const vf3_native_pose_state player_step = fight->player.guarding ? VF3_NATIVE_POSE_IDLE
+        : move_fighter(fight, &fight->player, horizontal * fight->player.facing, depth);
+    const vf3_native_pose_state cpu_step = step_cpu(fight);
+    separate_grounded_fighters(fight);
     update_facing(fight);
-    update_pose(&fight->player, player_x, player_depth, 1);
-    update_pose(&fight->cpu, cpu_x, cpu_depth, 1);
+    update_pose(&fight->player, player_step, 1);
+    update_pose(&fight->cpu, cpu_step, 1);
     const preview_contact player_hit = find_contact(&fight->player, &fight->cpu,
         fight->preview_units_per_ring_unit, contact, context);
     const preview_contact cpu_hit = find_contact(&fight->cpu, &fight->player,
         fight->preview_units_per_ring_unit, contact, context);
     apply_contact(&fight->player_contact, &fight->player, &fight->cpu, player_hit);
     apply_contact(&fight->cpu_contact, &fight->cpu, &fight->player, cpu_hit);
+    if (cpu_hit.move && (!cpu_hit.blocked || !fight->player.health))
+        fight->queued_attack = VF3_NATIVE_IDLE;
     advance_action(&fight->player);
     advance_action(&fight->cpu);
-    update_pose(&fight->player, player_x, player_depth, 0);
-    update_pose(&fight->cpu, cpu_x, cpu_depth, 0);
+    update_pose(&fight->player, player_step, 0);
+    update_pose(&fight->cpu, cpu_step, 0);
 
     const vf3_native_round_result player_defeat = defeat(&fight->player);
     const vf3_native_round_result cpu_defeat = defeat(&fight->cpu);

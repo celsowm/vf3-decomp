@@ -112,6 +112,87 @@ static void rotation_x(uint16_t angle, float out[16])
     out[9] = -sine;   out[10] = cosine;
 }
 
+static float hand_phase_round(double value)
+{
+    const float rounded = (float)value;
+    return (double)rounded > value ? nextafterf(rounded, 0.0f) : rounded;
+}
+
+static void hand_mix(const int16_t start[VF3_NATIVE_HAND_TURN_COUNT],
+    const int16_t target[VF3_NATIVE_HAND_TURN_COUNT], float phase, int16_t out[VF3_NATIVE_HAND_TURN_COUNT])
+{
+    const int32_t weight = (int32_t)(phase * 16384.0f);
+    for (unsigned i = 0; i < VF3_NATIVE_HAND_TURN_COUNT; ++i) {
+        const int32_t value = start[i] * (16384 - weight) + target[i] * weight;
+        /* A signed right shift rounds toward negative infinity. */
+        out[i] = (int16_t)((value < 0 ? value - 16383 : value) / 16384);
+    }
+}
+
+bool vf3_native_hand_pose_start(vf3_native_hand_blend *hand, uint8_t pose,
+    uint16_t duration, const int16_t endpoints[2][VF3_NATIVE_HAND_TURN_COUNT],
+    const int16_t presets[4][VF3_NATIVE_HAND_TURN_COUNT])
+{
+    if (!hand || !duration || pose > 35u || (pose < 32u ? !endpoints : !presets))
+        return false;
+    memcpy(hand->start, hand->current, sizeof hand->start);
+    hand->phase = 0.0f;
+    hand->step = hand_phase_round(1.0 / duration);
+    if (pose < 32u)
+        hand_mix(endpoints[0], endpoints[1], hand_phase_round(pose / 31.0), hand->target);
+    else
+        memcpy(hand->target, presets[pose - 32u], sizeof hand->target);
+    return true;
+}
+
+bool vf3_native_hand_turns_step(float *phase, float step,
+    const int16_t start[VF3_NATIVE_HAND_TURN_COUNT],
+    const int16_t target[VF3_NATIVE_HAND_TURN_COUNT], int16_t out[VF3_NATIVE_HAND_TURN_COUNT])
+{
+    if (!phase || !start || !target || !out || !(*phase >= 0.0f && *phase <= 1.0f) ||
+        !isfinite(step) || step < 0.0f)
+        return false;
+
+    const float next = hand_phase_round(fmin(1.0, (double)*phase + step));
+    hand_mix(start, target, next, out);
+    *phase = next;
+    return true;
+}
+
+void vf3_native_hand_matrices(const float wrist[16], const vf3_native_hand_geometry *geometry,
+    const vf3_native_finger_turns turns[VF3_NATIVE_HAND_FINGERS], bool mirrored,
+    float out[VF3_NATIVE_HAND_PARTS][16])
+{
+    memmove(out[0], wrist, sizeof out[0]);
+    const int sign = mirrored ? -1 : 1;
+    for (unsigned finger = 0; finger < VF3_NATIVE_HAND_FINGERS; ++finger) {
+        const vf3_native_finger_turns *angles = &turns[finger];
+        float (*links)[16] = &out[1u + finger * VF3_NATIVE_HAND_LINKS];
+        float rotation[16];
+        if (finger == 0) {
+            memcpy(links[0], out[0], sizeof links[0]);
+        } else {
+            const float *origin = geometry->origin[finger];
+            const float offset[3] = {origin[0], origin[1], -sign * origin[2]};
+            vf3_native_matrix_translate_local(out[0], offset, links[0]);
+        }
+        rotation_z((uint16_t)angles->z, rotation);
+        vf3_native_matrix_multiply(links[0], rotation, links[0]);
+        rotation_x((uint16_t)(sign * angles->x), rotation);
+        vf3_native_matrix_multiply(links[0], rotation, links[0]);
+        rotation_y((uint16_t)(sign * angles->y), rotation);
+        vf3_native_matrix_multiply(links[0], rotation, links[0]);
+
+        const int16_t bends[] = {angles->middle_y, angles->tip_y};
+        for (unsigned link = 1; link < VF3_NATIVE_HAND_LINKS; ++link) {
+            const float offset[3] = {geometry->length[finger][link - 1u], 0.0f, 0.0f};
+            vf3_native_matrix_translate_local(links[link - 1u], offset, links[link]);
+            rotation_y((uint16_t)(sign * bends[link - 1u]), rotation);
+            vf3_native_matrix_multiply(links[link], rotation, links[link]);
+        }
+    }
+}
+
 int vf3_native_matrix_euler_z_y_x(uint16_t z, uint16_t y, uint16_t x,
                                  float out[16])
 {

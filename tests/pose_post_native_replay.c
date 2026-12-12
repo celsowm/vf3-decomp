@@ -1,9 +1,12 @@
 #include "fight/matrix_family.h"
 #include "fight/readable.h"
 #include "motion_aim.h"
+#include "motion_pose.h"
 #include "pose_callees.h"
+#include "asset_pack.h"
 
 #include <math.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -198,8 +201,320 @@ static int run_case(const char *label, uint16_t hi_field, uint16_t lo_field,
     return bad ? 1 : 0;
 }
 
-int main(void)
+static int compare_frame(void)
 {
+    uint32_t stage, frame, cycle, high, middle, kind;
+    if (scanf("%" SCNx32 " %" SCNx32 " %" SCNx32 " %" SCNx32 " %" SCNx32 " %" SCNx32,
+              &stage, &frame, &cycle, &high, &middle, &kind) != 6 ||
+        frame > UINT16_MAX || cycle > UINT16_MAX || high > UINT16_MAX ||
+        middle > UINT16_MAX || kind > UINT8_MAX)
+        return 2;
+    vf3_native_motion_post_state state = {
+        .stage_flags = stage, .frame = (uint16_t)frame, .cycle = (uint16_t)cycle,
+        .band_high = (uint16_t)high, .band_middle = (uint16_t)middle,
+        .fighter_kind = (uint8_t)kind
+    };
+    float channels[VF3_NATIVE_MOTION_CHANNELS];
+    for (size_t i = 0; i < VF3_NATIVE_MOTION_CHANNELS; ++i) {
+        uint32_t word;
+        if (scanf("%" SCNx32, &word) != 1)
+            return 2;
+        memcpy(&channels[i], &word, sizeof word);
+    }
+    for (size_t i = 0; i < sizeof state.quantized / sizeof state.quantized[0]; ++i) {
+        if (scanf("%" SCNx16, &state.quantized[i]) != 1)
+            return 2;
+    }
+
+    vf3_native_pose_workspace *workspace = vf3_native_pose_workspace_create();
+    const int status = vf3_native_motion_postprocess(workspace, &state, channels);
+    vf3_native_pose_workspace_destroy(workspace);
+    if (status != 0)
+        return 2;
+
+    int differs = 0;
+    for (size_t i = 0; i < VF3_NATIVE_MOTION_CHANNELS; ++i) {
+        uint32_t expected, actual;
+        if (scanf("%" SCNx32, &expected) != 1)
+            return 2;
+        memcpy(&actual, &channels[i], sizeof actual);
+        if (actual != expected) {
+            fprintf(stderr, "channel %zu: native=%08" PRIx32 " expected=%08" PRIx32 "\n",
+                    i, actual, expected);
+            differs = 1;
+        }
+    }
+    for (size_t i = 0; i < sizeof state.quantized / sizeof state.quantized[0]; ++i) {
+        uint16_t expected;
+        if (scanf("%" SCNx16, &expected) != 1)
+            return 2;
+        if (state.quantized[i] != expected) {
+            fprintf(stderr, "cached turn %zu: native=%04x expected=%04x\n",
+                    i, (unsigned)state.quantized[i], (unsigned)expected);
+            differs = 1;
+        }
+    }
+    return differs;
+}
+
+static int read_channels(float channels[VF3_NATIVE_MOTION_CHANNELS])
+{
+    for (unsigned i = 0; i < VF3_NATIVE_MOTION_CHANNELS; ++i) {
+        uint32_t word;
+        if (scanf("%" SCNx32, &word) != 1)
+            return 0;
+        memcpy(&channels[i], &word, sizeof word);
+    }
+    return 1;
+}
+
+static unsigned count_channel_differences(const float *channels, const float *expected)
+{
+    unsigned differences = 0;
+    for (unsigned i = 0; i < VF3_NATIVE_MOTION_CHANNELS; ++i)
+        differences += memcmp(&channels[i], &expected[i], sizeof(float)) != 0;
+    return differences;
+}
+
+static int compare_reflection(void)
+{
+    float channels[VF3_NATIVE_MOTION_CHANNELS], expected[VF3_NATIVE_MOTION_CHANNELS];
+    if (!read_channels(channels) || !read_channels(expected) || vf3_native_motion_reflect(channels) != 0)
+        return 2;
+    const unsigned differences = count_channel_differences(channels, expected);
+    printf("reflection: %u/63 channel words match\n", VF3_NATIVE_MOTION_CHANNELS - differences);
+    return differences ? 1 : 0;
+}
+
+static int compare_blend(int loop)
+{
+    unsigned first, second, third, fourth;
+    float channels[VF3_NATIVE_MOTION_CHANNELS], history[VF3_NATIVE_MOTION_CHANNELS];
+    float expected[VF3_NATIVE_MOTION_CHANNELS];
+    if (scanf("%x %x %x %x", &first, &second, &third, &fourth) != 4 ||
+        second > UINT16_MAX || third > UINT16_MAX || fourth > UINT16_MAX ||
+        (!loop && first > UINT16_MAX) ||
+        !read_channels(channels) || !read_channels(history) || !read_channels(expected))
+        return 2;
+
+    vf3_native_pose_workspace *workspace = vf3_native_pose_workspace_create();
+    if (!workspace)
+        return 2;
+    const int status = loop
+        ? vf3_native_motion_blend_loop(workspace, first, (uint16_t)second, (uint16_t)third,
+                                       history, channels)
+        : vf3_native_motion_blend_transition(workspace, (uint16_t)first, (uint16_t)second,
+                                             (uint16_t)third, (int16_t)fourth, history, channels);
+    vf3_native_pose_workspace_destroy(workspace);
+    if (status < 0)
+        return 2;
+    const unsigned differences = count_channel_differences(channels, expected);
+    printf("%s: %u/63 channel words match (%s)\n", loop ? "loop" : "transition",
+           VF3_NATIVE_MOTION_CHANNELS - differences, status ? "applied" : "inactive");
+    return differences ? 1 : 0;
+}
+
+static int check_joint_words(const uint16_t fields[VF3_NATIVE_POSE_FIELDS])
+{
+    unsigned differences = 0;
+    for (unsigned i = 0; i < VF3_NATIVE_POSE_FIELDS; ++i) {
+        uint16_t expected;
+        if (scanf("%" SCNx16, &expected) != 1)
+            return 2;
+        differences += fields[i] != expected;
+    }
+    printf("packed: %u/42 joint words match\n", VF3_NATIVE_POSE_FIELDS - differences);
+    return differences ? 1 : 0;
+}
+
+static int compare_packed_fields(void)
+{
+    float channels[VF3_NATIVE_MOTION_CHANNELS];
+    uint16_t fields[VF3_NATIVE_POSE_FIELDS];
+    if (!read_channels(channels) || vf3_native_motion_pack_pose_fields(channels + 21, fields) != 0)
+        return 2;
+    return check_joint_words(fields);
+}
+
+static unsigned char *read_asset(const vf3_asset_pack *pack, const char *asset, size_t *size)
+{
+    if (vf3_asset_pack_read(pack, asset, NULL, 0, size) != -2 || !*size || *size > UINT32_MAX)
+        return NULL;
+    unsigned char *bytes = malloc(*size);
+    if (!bytes || vf3_asset_pack_read(pack, asset, bytes, *size, NULL) != 0) {
+        free(bytes);
+        return NULL;
+    }
+    return bytes;
+}
+
+static int read_seed_cache(const vf3_asset_pack *pack, const MtFile *file,
+                           vf3_native_motion_seed_cache *cache)
+{
+    unsigned cycle;
+    uint8_t descriptor[VF3_NATIVE_MOTION_SEED_DESCRIPTOR_SIZE];
+    if (scanf("%x", &cycle) != 1 || cycle > UINT16_MAX)
+        return 0;
+    for (size_t i = 0; i < sizeof descriptor; ++i) {
+        unsigned byte;
+        if (scanf("%x", &byte) != 1 || byte > UINT8_MAX)
+            return 0;
+        descriptor[i] = (uint8_t)byte;
+    }
+    size_t size;
+    unsigned char *head = read_asset(pack, "MOTHEAD.BIN", &size);
+    const int ok = head && vf3_native_motion_seed_cache_init(file, head, size, descriptor,
+                                                            sizeof descriptor, (uint16_t)cycle, cache) == 0;
+    free(head);
+    return ok;
+}
+
+static int compare_seed_cache(const char *archive, const char *asset)
+{
+    vf3_asset_pack pack;
+    if (vf3_asset_pack_open(&pack, archive) != 0)
+        return 2;
+    size_t size;
+    unsigned char *bytes = read_asset(&pack, asset, &size);
+    MtFile file;
+    vf3_native_motion_seed_cache cache;
+    const int prepared = bytes && mt_parse(bytes, (uint32_t)size, &file) == 0 &&
+                         read_seed_cache(&pack, &file, &cache);
+    free(bytes);
+    vf3_asset_pack_close(&pack);
+    if (!prepared)
+        return 2;
+    unsigned differences = 0;
+    for (unsigned i = 0; i < VF3_NATIVE_MOTION_SEED_COUNT; ++i) {
+        float expected[VF3_NATIVE_MOTION_CHANNELS];
+        if (!read_channels(expected))
+            return 2;
+        const unsigned diff = count_channel_differences(cache.channels[i], expected);
+        printf("seed %u: %u/63 channel words match\n", i, VF3_NATIVE_MOTION_CHANNELS - diff);
+        differences += diff;
+    }
+    return differences ? 1 : 0;
+}
+
+static int compare_endpoint(const char *archive, const char *asset, bool from_cache)
+{
+    unsigned motion_id, cycle, phase, loop_start;
+    float channels[VF3_NATIVE_MOTION_CHANNELS], cached[VF3_NATIVE_MOTION_CHANNELS];
+    float expected[VF3_NATIVE_MOTION_CHANNELS], actual[VF3_NATIVE_MOTION_CHANNELS];
+    float blended[VF3_NATIVE_MOTION_CHANNELS];
+    if (scanf("%x %x %x %x", &motion_id, &cycle, &phase, &loop_start) != 4 ||
+        cycle > UINT16_MAX || loop_start > UINT16_MAX ||
+        !read_channels(channels) || !read_channels(cached) ||
+        !read_channels(expected) || !read_channels(blended))
+        return 2;
+    vf3_asset_pack pack;
+    if (vf3_asset_pack_open(&pack, archive) != 0)
+        return 2;
+    size_t size;
+    unsigned char *bytes = read_asset(&pack, asset, &size);
+    MtFile file;
+    MtMotionView view;
+    vf3_native_motion_stream stream;
+    const int loaded = bytes && mt_parse(bytes, (uint32_t)size, &file) == 0;
+    vf3_native_motion_seed_cache cache;
+    const float *seed = cached;
+    if (loaded && from_cache) {
+        unsigned kind;
+        seed = scanf("%x", &kind) == 1 && kind <= UINT16_MAX && read_seed_cache(&pack, &file, &cache)
+               ? vf3_native_motion_seed_for_kind(&cache, (uint16_t)kind) : NULL;
+    }
+    vf3_asset_pack_close(&pack);
+    if (seed && from_cache && count_channel_differences(seed, cached) != 0) {
+        fprintf(stderr, "generated seed differs from recorded loop seed\n");
+        free(bytes);
+        return 1;
+    }
+    const int prepared = loaded && seed &&
+        vf3_native_motion_load(&file, motion_id, (uint16_t)cycle, &view, &stream) == 0 &&
+        vf3_native_motion_prepare_loop(&stream, false, channels, seed, actual) == 0;
+    if (!prepared) {
+        free(bytes);
+        return 2;
+    }
+    const unsigned differences = count_channel_differences(actual, expected);
+    printf("prepared endpoint: %u/63 channel words match\n", VF3_NATIVE_MOTION_CHANNELS - differences);
+    for (unsigned i = 0; differences && i < VF3_NATIVE_MOTION_CHANNELS; ++i) {
+        if (memcmp(&actual[i], &expected[i], sizeof(float)) != 0)
+            fprintf(stderr, "endpoint channel %u: native %.9g expected %.9g\n", i, actual[i], expected[i]);
+    }
+    const vf3_native_motion_blend_state state = {
+        .phase_q8 = phase, .flags = 2, .loop_start = (uint16_t)loop_start, .cycle = (uint16_t)cycle,
+        .loop_stream = &stream, .loop_seed = seed
+    };
+    vf3_native_pose_workspace *workspace = vf3_native_pose_workspace_create();
+    uint16_t fields[VF3_NATIVE_POSE_FIELDS];
+    const int result = vf3_native_motion_finish_frame(workspace, &state, channels, fields);
+    vf3_native_pose_workspace_destroy(workspace);
+    free(bytes);
+    if (result != 0)
+        return 2;
+    const unsigned blend_differences = count_channel_differences(channels, blended);
+    printf("loop using native endpoint: %u/63 channel words match\n",
+           VF3_NATIVE_MOTION_CHANNELS - blend_differences);
+    const int joints = check_joint_words(fields);
+    return joints == 2 ? 2 : (joints || differences || blend_differences);
+}
+
+static int compare_finished_frame(void)
+{
+    unsigned phase, flags, frame, fraction, begin, end, loop, cycle;
+    float channels[VF3_NATIVE_MOTION_CHANNELS], previous[VF3_NATIVE_MOTION_CHANNELS];
+    float endpoint[VF3_NATIVE_MOTION_CHANNELS], expected[VF3_NATIVE_MOTION_CHANNELS];
+    uint16_t fields[VF3_NATIVE_POSE_FIELDS];
+    if (scanf("%x %x %x %x %x %x %x %x", &phase, &flags, &frame, &fraction,
+              &begin, &end, &loop, &cycle) != 8 ||
+        flags > UINT8_MAX || frame > UINT16_MAX || fraction > UINT16_MAX ||
+        begin > UINT16_MAX || end > UINT16_MAX || loop > UINT16_MAX || cycle > UINT16_MAX ||
+        !read_channels(channels) || !read_channels(previous) ||
+        !read_channels(endpoint) || !read_channels(expected))
+        return 2;
+    const vf3_native_motion_blend_state state = {
+        .phase_q8 = phase, .flags = (uint8_t)flags, .frame = (uint16_t)frame,
+        .fraction = (uint16_t)fraction, .transition_start = (uint16_t)begin,
+        .transition_end = (int16_t)end, .loop_start = (uint16_t)loop, .cycle = (uint16_t)cycle,
+        .previous = previous, .prepared_end = endpoint
+    };
+    vf3_native_pose_workspace *workspace = vf3_native_pose_workspace_create();
+    const int status = vf3_native_motion_finish_frame(workspace, &state, channels, fields);
+    vf3_native_pose_workspace_destroy(workspace);
+    if (status != 0)
+        return 2;
+    const unsigned differences = count_channel_differences(channels, expected);
+    printf("finished: %u/63 channel words match\n", VF3_NATIVE_MOTION_CHANNELS - differences);
+    const int joints = check_joint_words(fields);
+    return joints == 2 ? 2 : (joints || differences);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 4) {
+        if (strcmp(argv[1], "--seed-cache") == 0)
+            return compare_seed_cache(argv[2], argv[3]);
+        if (strcmp(argv[1], "--endpoint") == 0 || strcmp(argv[1], "--endpoint-from-cache") == 0)
+            return compare_endpoint(argv[2], argv[3], strcmp(argv[1], "--endpoint-from-cache") == 0);
+    }
+    if (argc > 1) {
+        if (argc != 2)
+            return 2;
+        if (strcmp(argv[1], "--frame") == 0)
+            return compare_frame();
+        if (strcmp(argv[1], "--reflect") == 0)
+            return compare_reflection();
+        if (strcmp(argv[1], "--transition") == 0)
+            return compare_blend(0);
+        if (strcmp(argv[1], "--loop") == 0)
+            return compare_blend(1);
+        if (strcmp(argv[1], "--pack-fields") == 0)
+            return compare_packed_fields();
+        if (strcmp(argv[1], "--finish") == 0)
+            return compare_finished_frame();
+        return 2;
+    }
     ram = (float *)calloc(RAM_SIZE / 4u, sizeof(float));
     if (!ram) return 2;
     {

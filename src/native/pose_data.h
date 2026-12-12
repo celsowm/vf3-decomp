@@ -16,12 +16,21 @@
 #define VF3_NATIVE_POSE_DATA_H
 
 #include <stdint.h>
+#include "matrix.h"
+#include "mt.h"
 
 #define VF3_NATIVE_POSE_KIND_WORDS 27u
 
 /* The first native matchup uses fighter kinds 0 (Akira) and 7 (Jacky).
  * The returned words preserve the 0x6c-byte record's float layout. */
 const float *vf3_native_pose_kind_words(uint8_t fighter_kind);
+enum { VF3_NATIVE_TITLE_BONE_WORDS = 48 };
+const float *vf3_native_title_bone_words(uint8_t kind);
+const float *vf3_native_title_pose_kind_words(uint8_t kind);
+const vf3_native_hand_geometry *vf3_native_title_hand_geometry(uint8_t kind);
+void vf3_native_title_hands_init(uint8_t kind, vf3_native_hand_blend hands[2]);
+void vf3_native_title_hands_step(uint8_t kind, vf3_native_hand_blend hands[2],
+    MtHeadCursor *cursor, unsigned frame, bool hands_swapped);
 
 /* Read one of the three float3 bases passed directly from the kind record to
  * the pose orchestration's aim-frame builders. Offsets are byte offsets in

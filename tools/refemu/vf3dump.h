@@ -17,6 +17,7 @@ void vf3DumpPcm(s16 left, s16 right);
 void vf3DumpKeyOn(u32 channel, u32 address, u32 format, u32 loopEnd);
 void vf3DumpAicaQueueWrite(u32 offset, u32 value, unsigned bytes);
 void vf3DumpGdRead(u32 fad, u32 count, u32 destination);
+u32 vf3ArcadePad(u32 buttons);
 
 /* The Tile Accelerator's input: the 32-byte blocks the hardware receives, in
  * the order it receives them.  The hook sits in the emulator's TA parse path

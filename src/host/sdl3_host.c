@@ -56,7 +56,8 @@
 
 /* A PPM (P6) of the last frame: the diff tool and any image viewer read it.
  * The framebuffer holds RGB565, the way the hardware's framebuffer does. */
-static int write_ppm(const char *path, const vf3_pvr2 *pvr, unsigned w, unsigned h)
+static int write_ppm(const char *path, const uint32_t *scanout, size_t stride,
+                     unsigned w, unsigned h)
 {
     FILE *f = fopen(path, "wb");
     if (!f) { fprintf(stderr, "vf3sdl: cannot write %s\n", path); return 1; }
@@ -65,7 +66,7 @@ static int write_ppm(const char *path, const vf3_pvr2 *pvr, unsigned w, unsigned
     if (!row) { fclose(f); return 1; }
     for (unsigned y = 0; y < h; ++y) {
         for (unsigned x = 0; x < w; ++x) {
-            const uint32_t px = vf3_pvr2_pixel(pvr, x, y);
+            const uint32_t px = scanout[y * stride + x];
             row[x * 3 + 0] = (unsigned char)(px >> 16);
             row[x * 3 + 1] = (unsigned char)(px >> 8);
             row[x * 3 + 2] = (unsigned char)(px);
@@ -175,6 +176,8 @@ static void usage(void)
             "              [--dump-frame FILE.ppm] [--wav-out FILE.wav] [--dump-aram FILE] [--headless] [--fps N]\n"
             "              [--dump-pvr FILE]\n"
             "              [--slice STEPS] [--ta-out FILE]\n"
+            "              [--show-on-logo]\n"
+            "       vf3sdl --preview-pvr FILE [--frames N] [--dump-frame FILE.ppm]\n"
             "\n"
             "With no --state, the native bundle in --assets, $VF3_ASSETS, next to\n"
             "the executable or in build/vf3_assets is loaded (boot.state + disc.vf3).\n"
@@ -188,6 +191,7 @@ static uint32_t g_gbr;                  /* the global-state block */
 static vf3_pvr2 *g_pvr2;                /* the PVR2 model */
 static SDL_Renderer *g_renderer;
 static SDL_Texture *g_frame_texture;
+static SDL_Window *g_window_waiting_for_logo;
 static Uint64 g_field_ns, g_next_present;
 static bool g_quit, g_present_failed;
 static vf3_frame_events g_events;       /* the clock and the frame events */
@@ -197,7 +201,12 @@ static vf3_irq_host_state g_irq_host;   /* the executor-backed IRQ delivery rout
 static uint64_t g_spg_epoch;
 static int g_spg_bus_accessed;
 static bool g_ta_log;
+static bool g_no_render;
 static unsigned g_render_starts;
+static uint32_t g_scanout[VF3_PVR2_PIXELS];
+static uint64_t guest_cycle(uint32_t budget_left);
+static void drain_ta(void);
+static void render_ta(void);
 
 /* The guest's own writes into the PVR2: the textures and the registers. */
 
@@ -249,9 +258,20 @@ static void host_reg_write(uint32_t off, uint32_t value)
             g_spg_epoch = g_events.now;
     }
     if (g_pvr2) vf3_pvr2_reg_store(g_pvr2, off, value);
-    if (off == STARTRENDER)
+    if (off == STARTRENDER) {
         ++g_render_starts;
-    if (g_ta_log && off == TA_LIST_INIT && (value & 0x80000000u)) {
+        drain_ta();
+        const uint64_t start = guest_cycle(vf3_native_current_budget());
+        vf3_frame_events_start_render(&g_events, start, g_pvr2->ta_words);
+        if (g_ta_log)
+            fprintf(stderr, "vf3sdl: render begins at cycle %llu, completes at cycle %llu\n",
+                    (unsigned long long)start, (unsigned long long)g_events.render_due);
+        render_ta();
+    }
+    if (off == TA_LIST_INIT && (value & 0x80000000u)) {
+        drain_ta();
+        g_pvr2->ta_words = 0;
+        if (!g_ta_log) return;
         static unsigned index;
         uint32_t title[2];
         /* The retail dispatcher at 0x0c0968d0 uses scene 0x0c29b864. */
@@ -337,29 +357,7 @@ static int vf3_flag_on(const char *name)
  * both copies, and the destination address only says which path the burst
  * takes (the polygon stream, the YUV converter or the VRAM).  So the port
  * keeps the blocks in the order they arrive and decodes them in that order. */
-static uint32_t *g_ta_fifo;            /* the blocks (8 words each) */
-static unsigned g_ta_fifo_words;       /* the words in the FIFO */
-static unsigned g_ta_fifo_cap;         /* the capacity, in words */
 static int g_in_guest_run;
-
-static void ta_fifo_push(const uint32_t *words, unsigned n)
-{
-    if (!g_ta_fifo_words && !g_ta_fifo) {
-        g_ta_fifo_cap = 4096;
-        g_ta_fifo = malloc((size_t)g_ta_fifo_cap * 4u);
-        if (!g_ta_fifo) { g_ta_fifo_cap = 0; return; }
-    }
-    if (g_ta_fifo_words + n > g_ta_fifo_cap) {
-        unsigned cap = g_ta_fifo_cap ? g_ta_fifo_cap : 4096;
-        while (g_ta_fifo_words + n > cap) cap *= 2;
-        uint32_t *p = realloc(g_ta_fifo, (size_t)cap * 4u);
-        if (!p) return;
-        g_ta_fifo = p;
-        g_ta_fifo_cap = cap;
-    }
-    memcpy(g_ta_fifo + g_ta_fifo_words, words, 4u * n);
-    g_ta_fifo_words += n;
-}
 
 static void push_ta(const uint32_t *words, unsigned n)
 {
@@ -368,7 +366,31 @@ static void push_ta(const uint32_t *words, unsigned n)
         vf3_pvr2_ta_push(g_pvr2, words[i]);
         if (g_ta_file) fwrite(&words[i], 4, 1, g_ta_file);
     }
-    ta_fifo_push(words, n);
+}
+
+static void drain_ta(void)
+{
+    const uint32_t *words;
+    const unsigned count = vf3_native_take_ta(&words);
+    push_ta(words, count);
+}
+
+static void render_ta(void)
+{
+    const unsigned count = g_pvr2->ta_words;
+    g_pvr2->ta_words = 0;
+    if (g_no_render || !count) return;
+    vf3_ta_list list;
+    if (vf3_ta_decode(g_pvr2->ta, count, &list) == 0) {
+        vf3_pvr2_render_to_vram(g_pvr2, &list);
+        if (g_ta_log)
+            fprintf(stderr, "vf3sdl: STARTRENDER field %u: %u blocks, %u lists, %u primitives, %u skipped\n",
+                    g_vblanks, list.blocks, list.lists, list.count, list.invalid);
+    } else {
+        fprintf(stderr, "vf3sdl: incomplete TA list at STARTRENDER in field %u (%u/%u words decoded)\n",
+                g_vblanks, list.words, count);
+    }
+    vf3_ta_free(&list);
 }
 
 /* An interrupt handler: the game's own code, run with the register file the
@@ -399,16 +421,6 @@ static int run_handler(uint32_t entry, const uint32_t regs[37], void *ctx)
     return 1;
 }
 
-/* The guest's step budget ran out: time passes and the events that came due
- * are dispatched.
- *
- * The slice that just ended consumed exactly the budget this hook handed out
- * (the generated code counts one step per guest instruction and the budget
- * runs out at zero), so the clock is charged with that many instructions -
- * not with the budget, which would charge the time the slice did *not* use. */
-/* The vblank ends the frame the PVR2 model is filling: the blocks the TA received are decoded with our own
- * TA decoder and drawn with our own rasteriser.  Called from the slice hook, so a long-running guest (the
- * boot) is cut into frames too. */
 /* The host's pad: the gamepad or the keyboard, read into the wire's format
  * the Maple model answers with.  The script (VF3_PRESS) wins when it is set,
  * so a run can be reproduced without a human at the pad.
@@ -449,22 +461,60 @@ static void poll_window(void)
     vf3_sdl3_input_poll();
 }
 
+static SDL_Texture *create_scanout_texture(SDL_Renderer *renderer)
+{
+    SDL_Texture *texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
+        SDL_TEXTUREACCESS_STREAMING, VF3_PVR2_WIDTH, VF3_PVR2_HEIGHT);
+    if (texture && (!SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE) ||
+                    !SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST))) {
+        SDL_DestroyTexture(texture);
+        return NULL;
+    }
+    return texture;
+}
+
+static bool render_scanout(void)
+{
+    unsigned w, h;
+    int output_w, output_h;
+    if (!SDL_GetRenderOutputSize(g_renderer, &output_w, &output_h))
+        return false;
+    vf3_pvr2_scanout_size(g_pvr2, &w, &h);
+    const SDL_FRect source = {0.0f, 0.0f, (float)w, (float)h};
+    /* The scanout may, for example, expose 476 lines in a 480-line window.
+     * Center it on whole output pixels and clear the border on every field. */
+    const SDL_FRect dest = {(float)((output_w - (int)w) / 2),
+                            (float)((output_h - (int)h) / 2),
+                            (float)w, (float)h};
+    vf3_pvr2_scanout_argb(g_pvr2, g_vblanks, g_scanout);
+    return SDL_UpdateTexture(g_frame_texture, NULL, g_scanout,
+                             VF3_PVR2_WIDTH * (int)sizeof *g_scanout) &&
+           SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, SDL_ALPHA_OPAQUE) &&
+           SDL_RenderClear(g_renderer) &&
+           SDL_RenderTexture(g_renderer, g_frame_texture, &source, &dest);
+}
+
 static void present_field(void)
 {
     if (!g_frame_texture || g_quit)
         return;
-    static uint32_t scanout[VF3_PVR2_PIXELS];
-    unsigned w, h;
-    vf3_pvr2_scanout_size(g_pvr2, &w, &h);
-    const SDL_FRect source = {0.0f, 0.0f, (float)w, (float)h};
-    vf3_pvr2_frame_argb(g_pvr2, scanout);
-    if (!SDL_UpdateTexture(g_frame_texture, NULL, scanout,
-                           VF3_PVR2_WIDTH * (int)sizeof *scanout) ||
-        !SDL_RenderTexture(g_renderer, g_frame_texture, &source, NULL) ||
-        !SDL_RenderPresent(g_renderer)) {
+    if (g_window_waiting_for_logo &&
+        (g_ram[0x29b86cu] != 3 || g_ram[0x29b86du] != 3))
+        return;
+    if (!render_scanout() || !SDL_RenderPresent(g_renderer)) {
         fprintf(stderr, "vf3sdl: cannot present frame %u: %s\n", g_vblanks, SDL_GetError());
         g_present_failed = true;
         return;
+    }
+    if (g_window_waiting_for_logo) {
+        if (!SDL_ShowWindow(g_window_waiting_for_logo)) {
+            fprintf(stderr, "vf3sdl: cannot show logo window: %s\n", SDL_GetError());
+            g_present_failed = true;
+            return;
+        }
+        SDL_RaiseWindow(g_window_waiting_for_logo);
+        g_window_waiting_for_logo = NULL;
+        fprintf(stderr, "vf3sdl: window shown at logo field %u\n", g_vblanks);
     }
     if (g_field_ns) {
         g_next_present += g_field_ns;
@@ -474,6 +524,48 @@ static void present_field(void)
         else
             g_next_present = now;
     }
+}
+
+static int preview_pvr(const char *path, unsigned frames, const char *dump)
+{
+    vf3_pvr2 pvr;
+    vf3_pvr2_init(&pvr);
+    if (vf3_pvr2_load_state(&pvr, path) != 0) {
+        fprintf(stderr, "vf3sdl: cannot load PVR2 preview %s\n", path);
+        vf3_pvr2_free(&pvr);
+        return 2;
+    }
+    SDL_Window *window = NULL;
+    if (SDL_Init(SDL_INIT_VIDEO) &&
+        SDL_CreateWindowAndRenderer("VF3tb - Preview do PVR2", VF3_PVR2_WIDTH,
+                                    VF3_PVR2_HEIGHT, 0, &window, &g_renderer)) {
+        g_frame_texture = create_scanout_texture(g_renderer);
+    }
+    if (!g_frame_texture) {
+        fprintf(stderr, "vf3sdl: cannot create preview window: %s\n", SDL_GetError());
+        g_present_failed = true;
+    }
+    g_pvr2 = &pvr;
+    if (dump && !g_present_failed) {
+        SDL_Surface *pixels = render_scanout() ? SDL_RenderReadPixels(g_renderer, NULL) : NULL;
+        SDL_Surface *argb = pixels ? SDL_ConvertSurface(pixels, SDL_PIXELFORMAT_ARGB8888) : NULL;
+        g_present_failed = !argb || write_ppm(dump, argb->pixels,
+            (size_t)argb->pitch / sizeof(uint32_t), (unsigned)argb->w, (unsigned)argb->h) != 0;
+        SDL_DestroySurface(argb);
+        SDL_DestroySurface(pixels);
+        if (g_present_failed)
+            fprintf(stderr, "vf3sdl: cannot capture SDL preview %s: %s\n", dump, SDL_GetError());
+    }
+    for (unsigned frame = 0; !g_quit && !g_present_failed && (!frames || frame < frames); ++frame) {
+        present_field();
+        poll_window();
+        SDL_Delay(16);
+    }
+    if (g_renderer) SDL_DestroyRenderer(g_renderer);
+    if (window) SDL_DestroyWindow(window);
+    SDL_Quit();
+    vf3_pvr2_free(&pvr);
+    return g_present_failed ? 2 : 0;
 }
 
 /* VF3_FRAME_FP=<file>: at every frame boundary, append the CRC32 of each
@@ -519,61 +611,16 @@ static void frame_boundary(void)
     /* the sound chip's own frame: one field of 44.1 kHz stereo */
     audio_field();
     fp_frame(vblanks);
-            /* The blocks the TA received this frame, decoded with our own
-             * TA decoder and drawn with our own rasteriser.
-             *
-             * VF3_NORENDER=1 skips both.  The decode and the rasterisation are
-             * the host's most expensive work (a frame carries 200,000 TA
-             * words and 650,000 pixels), and a run that is looking for the
-             * guest's dispatch holes does not need the picture: the holes are
-             * the guest's code, not the model's. */
-            const unsigned nw = g_ta_fifo_words;
-            vf3_ta_list list;
-            int have_list = 0;
-            const int norender = vf3_flag_on("VF3_NORENDER");
-            if (nw && !norender) have_list = vf3_ta_decode(g_ta_fifo, nw, &list) == 0;
-            if (have_list) vf3_pvr2_rasterise(g_pvr2, &list);
-            else vf3_pvr2_frame_end(g_pvr2);
-            fprintf(stderr, "vf3sdl: frame %u: %u TA words", vblanks, g_pvr2->stats.words);
-            for (unsigned c = 0; c < 8; ++c) fprintf(stderr, " %c%u", (char)('0' + c), g_pvr2->stats.classes[c]);
-            fprintf(stderr, ", %u pixels, %u render starts, %llu guest instructions",
-                    g_pvr2->stats.pixels, g_render_starts,
-                    (unsigned long long)(g_insns - g_frame_insns));
-            g_render_starts = 0;
-            g_frame_insns = g_insns;
-            fprintf(stderr, "\n");
-            vf3_pvr2_frame_begin(g_pvr2);
-            if (have_list) {
-                unsigned polys = 0, sprites = 0, textured = 0, modvols = 0;
-                float minx = 1e30f, maxx = -1e30f, miny = 1e30f, maxy = -1e30f;
-                for (unsigned i = 0; i < list.count; ++i) {
-                    const vf3_ta_prim *p = &list.prims[i];
-                    if (p->is_sprite) sprites++;
-                    else if (p->is_modvol) modvols++;
-                    else polys++;
-                    if (vf3_ta_texture(p->param.pcw)) textured++;
-                    for (unsigned v = 0; v < p->count; ++v) {
-                        const vf3_ta_vertex *q = &list.verts[p->vstart + v];
-                        if (q->x < minx) minx = q->x;
-                        if (q->x > maxx) maxx = q->x;
-                        if (q->y < miny) miny = q->y;
-                        if (q->y > maxy) maxy = q->y;
-                    }
-                }
-                fprintf(stderr, "vf3sdl:   stream %u words (%u blocks): %s, %u lists, %u primitives"
-                                " (%u polygons, %u sprites, %u modvols, %u textured), %u skipped\n",
-                        nw, list.blocks, have_list ? "parsed" : "PARSE ERROR", list.lists, list.count,
-                        polys, sprites, modvols, textured, list.invalid);
-                if (g_ta_log) {
-                    fprintf(stderr, "vf3sdl:   stream head:");
-                    for (unsigned i = 0; i < 8 && i < nw; ++i) fprintf(stderr, " %08x", g_ta_fifo[i]);
-                    fprintf(stderr, "\n");
-                }
-                if (list.count)
-                    fprintf(stderr, "vf3sdl:   vertex range x %g..%g y %g..%g\n", minx, maxx, miny, maxy);
-                vf3_ta_free(&list);
-            }
-            g_ta_fifo_words = 0;
+    const vf3_pvr2_stats *stats = &g_pvr2->stats;
+    fprintf(stderr, "vf3sdl: frame %u: %u TA words", vblanks, stats->words);
+    for (unsigned c = 0; c < 8; ++c)
+        fprintf(stderr, " %c%u", (char)('0' + c), stats->classes[c]);
+    fprintf(stderr, ", %u pixels, %u render starts, %llu guest instructions\n",
+            stats->pixels, g_render_starts, (unsigned long long)(g_insns - g_frame_insns));
+    g_render_starts = 0;
+    g_frame_insns = g_insns;
+    /* An in-flight TA list can span multiple video fields. */
+    memset(&g_pvr2->stats, 0, sizeof g_pvr2->stats);
     present_field();
     poll_window();
     publish_pad(vblanks);
@@ -659,16 +706,16 @@ static uint32_t slice_hook(vf3_matrix_state *s)
     const vf3_gdrom *gd = g_events.clock_ctx;
     if (idle && !aica_accessed && !spg_accessed && next && g_events.next > g_events.now && !g_events.failed &&
         (!gd || gd->st.status != VF3_GDC_BUSY)) {
-        const uint64_t cycles = g_events.next - g_events.now;
+        const uint64_t render_due = g_events.render_due;
+        const uint64_t wake = render_due && render_due < g_events.next ? render_due : g_events.next;
+        const uint64_t cycles = wake - g_events.now;
         const uint64_t steps = (cycles << 16) / (g_events.cyc_per_insn ? g_events.cyc_per_insn : 1) + 1;
         if (!vf3_frame_events_slice(&g_events, (unsigned)(steps > 0x7FFFFFFFu ? 0x7FFFFFFFu : steps), regs))
             next = 0;
         g_skipped += steps;
     }
     {   /* the display commands so far, and the frame the vblank just ended */
-        const uint32_t *ta;
-        const unsigned n = vf3_native_take_ta(&ta);
-        if (n) push_ta(ta, n);
+        drain_ta();
         if (vf3_frame_events_frames(&g_events) != g_vblanks) {
             g_vblanks = vf3_frame_events_frames(&g_events);
             frame_boundary();
@@ -709,6 +756,7 @@ int main(int argc, char **argv)
     const char *state = NULL, *vram_out = NULL, *bios_path = NULL, *gdi_path = NULL, *gd_state = NULL, *dump = NULL, *ta_out = NULL, *ram_out = NULL;
     const char *aram_out = NULL;
     const char *pvr_state = NULL;
+    const char *preview = NULL;
     const char *pvr_out = NULL;
     const char *wav_out = NULL;
     const char *assets_dir = NULL;
@@ -720,6 +768,7 @@ int main(int argc, char **argv)
     uint32_t entry = VF3_NATIVE_SCHED_ENTRY;
     int entry_given = 0;
     int headless = 0;
+    bool show_on_logo = false;
 
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--state") && i + 1 < argc) state = argv[++i];
@@ -745,6 +794,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--gd-state") && i + 1 < argc) gd_state = argv[++i];
         else if (!strcmp(argv[i], "--dump-frame") && i + 1 < argc) dump = argv[++i];
         else if (!strcmp(argv[i], "--pvr-state") && i + 1 < argc) pvr_state = argv[++i];
+        else if (!strcmp(argv[i], "--preview-pvr") && i + 1 < argc) preview = argv[++i];
         else if (!strcmp(argv[i], "--dump-pvr") && i + 1 < argc) pvr_out = argv[++i];
         else if (!strcmp(argv[i], "--ta-out") && i + 1 < argc) ta_out = argv[++i];
         else if (!strcmp(argv[i], "--dump-ram") && i + 1 < argc) ram_out = argv[++i];
@@ -753,8 +803,11 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--slice") && i + 1 < argc) g_slice = (unsigned)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--wav-out") && i + 1 < argc) wav_out = argv[++i];
         else if (!strcmp(argv[i], "--headless")) headless = 1;
+        else if (!strcmp(argv[i], "--show-on-logo")) show_on_logo = true;
         else { usage(); return 2; }
     }
+    if (preview)
+        return preview_pvr(preview, frames, dump);
     if (headless && !frames_given)
         frames = 1;
     /* The native bundle: with no --state the host boots from its own assets.
@@ -786,7 +839,6 @@ int main(int argc, char **argv)
             cands[ncand++] = cwd_cand;
             snprintf(build_cand, sizeof build_cand, "build/vf3_assets");
             cands[ncand++] = build_cand;
-            if (base) SDL_free((void *)base);
             for (int i = 0; i < ncand; ++i) {
                 if (vf3_native_assets_open(&assets, cands[i]) == 0) {
                     have_assets = 1;
@@ -853,7 +905,8 @@ int main(int argc, char **argv)
             free(ram);
             return 2;
         }
-        window = SDL_CreateWindow("VF3tb (native port)", VF3_PVR2_WIDTH, VF3_PVR2_HEIGHT, 0);
+        window = SDL_CreateWindow("VF3tb", VF3_PVR2_WIDTH, VF3_PVR2_HEIGHT,
+                                  show_on_logo ? SDL_WINDOW_HIDDEN : 0);
         if (!window) {
             fprintf(stderr, "vf3sdl: cannot create a window: %s\n", SDL_GetError());
             SDL_Quit();
@@ -868,8 +921,7 @@ int main(int argc, char **argv)
             free(ram);
             return 2;
         }
-        texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
-                                    VF3_PVR2_WIDTH, VF3_PVR2_HEIGHT);
+        texture = create_scanout_texture(renderer);
         if (!texture) {
             fprintf(stderr, "vf3sdl: cannot create the frame texture: %s\n", SDL_GetError());
             SDL_DestroyRenderer(renderer);
@@ -880,6 +932,7 @@ int main(int argc, char **argv)
         }
         g_renderer = renderer;
         g_frame_texture = texture;
+        if (show_on_logo) g_window_waiting_for_logo = window;
     }
 
     if (ta_out) {
@@ -907,6 +960,7 @@ int main(int argc, char **argv)
     g_pvr2 = &pvr2;
     g_vramlog = getenv("VF3_VRAMLOG") != NULL;
     g_ta_log = getenv("VF3_TALOG") != NULL;
+    g_no_render = vf3_flag_on("VF3_NORENDER");
     vf3_vram_hook = host_vram_write;
     vf3_vram_store_hook = host_vram_store;
     vf3_pvr_lmmode_hook = host_lmmode;
@@ -1135,7 +1189,8 @@ int main(int argc, char **argv)
     if (dump) {
         unsigned w, h;
         vf3_pvr2_scanout_size(&pvr2, &w, &h);
-        if (write_ppm(dump, &pvr2, w, h)) status = 1;
+        vf3_pvr2_scanout_argb(&pvr2, g_vblanks, g_scanout);
+        if (write_ppm(dump, g_scanout, VF3_PVR2_WIDTH, w, h)) status = 1;
         else fprintf(stderr, "vf3sdl: wrote %s\n", dump);
     }
     if (g_wav) {

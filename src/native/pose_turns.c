@@ -101,7 +101,7 @@ void vf3_native_pose_turns(vf3_native_aim *a, uint32_t sp, uint32_t actor,
     if (!canonicalise)
         canonicalise = !((int32_t)R(7) >= POOL_BAND_LO);
     if (canonicalise) {
-        R(13) = (uint32_t)((int32_t)R(14) - (int32_t)R(13));  /* y = 0x8000 - y */
+        R(13) = R(14) - R(13);           /* y = 0x8000 - y, modulo 32 bits */
         R(11) = R(11) + R(14);            /* z += 0x8000 */
         R(7)  = R(7)  + R(14);            /* x += 0x8000 */
     }

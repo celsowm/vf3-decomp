@@ -7,6 +7,7 @@
  * caller, so the standalone path has no guest memory dependency.
  */
 #include "collision.h"
+#include "matrix.h"
 
 #include <math.h>
 #include <string.h>
@@ -16,6 +17,13 @@
 #define ACTOR_PROFILE_FLAG UINT32_C(0x00800000)
 #define RADIUS_GROWTH_FILTER UINT32_C(0xFEF7E7CF)
 #define RADIUS_GROWTH_FACTOR 1.2f
+
+float vf3_native_capsule_radius(uint8_t kind, size_t capsule)
+{
+    if (kind >= VF3_NATIVE_CAPSULE_KIND_COUNT || capsule >= VF3_NATIVE_CAPSULE_LIMIT)
+        return 0.0f;
+    return vf3_native_collision_radii[kind][capsule];
+}
 
 static float dot3(const float a[3], const float b[3])
 {
@@ -171,4 +179,58 @@ int vf3_native_capsule_collide(
         result.minimum_surface_gap = 0.0f;
     *out = result;
     return 0;
+}
+
+void vf3_native_pose_capsules(vf3_native_capsule capsules[VF3_NATIVE_CAPSULE_LIMIT],
+    const vf3_native_fighter *fighter, const float origin[3],
+    const float joints[][16], vf3_native_action strike)
+{
+    /* Image radius indices are paired here with the visible rig's joints.
+     * This is the preview match's subset of segments. */
+    static const struct {
+        uint8_t first, second, radius;
+        vf3_native_action strike;
+    } segments[] = {
+        {0, 1, 0, VF3_NATIVE_IDLE}, {1, 1, 2, VF3_NATIVE_IDLE},
+        {3, 4, 4, VF3_NATIVE_IDLE}, {4, 5, 5, VF3_NATIVE_ACTION_PUNCH},
+        {7, 8, 9, VF3_NATIVE_IDLE}, {8, 9, 10, VF3_NATIVE_ACTION_PUNCH},
+        {12, 13, 15, VF3_NATIVE_IDLE}, {13, 14, 17, VF3_NATIVE_ACTION_KICK},
+        {15, 16, 22, VF3_NATIVE_IDLE}, {16, 17, 24, VF3_NATIVE_ACTION_KICK},
+        {5, 5, 6, VF3_NATIVE_ACTION_THROW}, {9, 9, 11, VF3_NATIVE_ACTION_THROW},
+        {14, 14, 19, VF3_NATIVE_ACTION_KICK}, {17, 17, 26, VF3_NATIVE_ACTION_KICK},
+    };
+    memset(capsules, 0, VF3_NATIVE_CAPSULE_LIMIT * sizeof *capsules);
+    if (fighter->fighter_kind >= VF3_NATIVE_CAPSULE_KIND_COUNT)
+        return;
+
+    for (size_t i = 0; i < sizeof segments / sizeof segments[0]; ++i) {
+        const vf3_native_action limb = segments[i].strike;
+        const int point = segments[i].first == segments[i].second;
+        const int hand = point && limb == VF3_NATIVE_ACTION_THROW;
+        const int foot = point && limb == VF3_NATIVE_ACTION_KICK;
+        if (strike != VF3_NATIVE_IDLE && strike != limb &&
+            !(strike == VF3_NATIVE_ACTION_PUNCH && hand))
+            continue;
+        vf3_native_capsule *capsule = &capsules[segments[i].radius];
+        capsule->enabled = 1;
+        capsule->radius = vf3_native_collision_radii[fighter->fighter_kind][segments[i].radius];
+        const float *first = &joints[segments[i].first][12];
+        const float *second = &joints[segments[i].second][12];
+        float tip[3];
+        if (hand || foot) {
+            /* Distal centers stay inside the visible hand and boot meshes.
+             * Coordinates use ROB_AKI/WO2 slots 34, 35 and 36 bounds. */
+            const int wolf = fighter->fighter_kind == 7;
+            const float distal[3] = {hand ? (wolf ? 0.149528f : 0.147352f) - capsule->radius : 0.0f,
+                                    foot ? -0.0988f : 0.0f,
+                                    foot ? (wolf ? -0.266752f : -0.228801f) + capsule->radius : 0.0f};
+            vf3_native_matrix_transform_point(joints[segments[i].second], distal, tip);
+            second = tip;
+        }
+        for (size_t axis = 0; axis < 3; ++axis) {
+            const float sign = axis == 0 ? (float)fighter->facing : 1.0f;
+            capsule->first[axis] = origin[axis] + sign * first[axis];
+            capsule->second[axis] = origin[axis] + sign * second[axis];
+        }
+    }
 }

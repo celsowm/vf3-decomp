@@ -39,7 +39,8 @@ typedef struct {
 
 typedef struct {
     uint16_t *fb;          /* RGB565, VF3_PVR2_PIXELS entries (malloc'd) */
-    float *depth;          /* the depth buffer, one float a pixel (1/w) */
+    uint32_t *color;       /* ARGB8888 render target before RGB565 writeback */
+    uint32_t *depth;       /* 24-bit logarithmic depth, one value per pixel */
     uint8_t *vram;           /* the PVR2's VRAM (malloc'd) */
     uint32_t *regs;          /* the PVR2's register file (malloc'd) */
     uint32_t reg_bytes;      /* how many of them the state dump carried */
@@ -84,6 +85,8 @@ void vf3_pvr2_frame_begin(vf3_pvr2 *p);
 unsigned vf3_pvr2_frame_end(vf3_pvr2 *p);
 /* Rasterise a decoded list into the framebuffer.  Returns the pixels written. */
 unsigned vf3_pvr2_rasterise(vf3_pvr2 *p, const vf3_ta_list *list);
+/* Render to the programmed RGB565 write bank in VRAM. */
+unsigned vf3_pvr2_render_to_vram(vf3_pvr2 *p, const vf3_ta_list *list);
 /* The framebuffer, RGB565, VF3_PVR2_PIXELS entries. */
 const uint16_t *vf3_pvr2_framebuffer(const vf3_pvr2 *p);
 /* Active area for the modeled RGB565 scanout. */
@@ -92,6 +95,9 @@ void vf3_pvr2_scanout_size(const vf3_pvr2 *p, unsigned *width, unsigned *height)
 uint32_t vf3_pvr2_pixel(const vf3_pvr2 *p, unsigned x, unsigned y);
 /* Convert the RGB565 frame with the same scanout color as vf3_pvr2_pixel. */
 void vf3_pvr2_frame_argb(const vf3_pvr2 *p, uint32_t out[VF3_PVR2_PIXELS]);
+/* Read the selected RGB565 scanout bank from VRAM. */
+void vf3_pvr2_scanout_argb(const vf3_pvr2 *p, unsigned field,
+                          uint32_t out[VF3_PVR2_PIXELS]);
 /* Write a word into the VRAM the way the hardware's bus does (the 64-bit
  * bus interleaves the two banks every 32 bits). */
 void vf3_pvr2_vram_write(vf3_pvr2 *p, uint32_t addr, uint32_t value);

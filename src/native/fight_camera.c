@@ -411,6 +411,17 @@ static void camera_aim(vf3_camera_filter *camera, bool cinematic)
     camera->yaw = polar_turn(-dx, dz);
 }
 
+vf3_camera_filter vf3_native_camera_look_at(const float eye[3], const float target[3], uint16_t lens)
+{
+    vf3_camera_filter camera = { .lens = lens };
+    memcpy(camera.eye, eye, sizeof camera.eye);
+    memcpy(camera.target, target, sizeof camera.target);
+    camera_aim(&camera, true);
+    if (camera.yaw == 0)
+        camera.yaw = 1;
+    return camera;
+}
+
 void vf3_native_camera_cinematic_follow(vf3_camera_filter *camera, uint32_t *flags,
     unsigned phase, const float eye[3], const float target[3], uint16_t lens)
 {

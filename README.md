@@ -11,6 +11,14 @@ runtime. The standalone executable does not need `rom/`,
 
 ## Current state
 
+Interactive launches play the SEGA Presents fade in native C from
+`CP_LOGO.BIN` and then show the preview title with the opening track from
+`BGM_VAN.BIN`. The native sequencer renders the disc's instruments and
+samples at 44.1 kHz and sends stereo PCM to SDL.
+Press Enter or Start to begin the fight preview. The logo fade uses the
+128-field retail sequence. The retail title presentation, attract choreography,
+and the remaining soundtrack cues are still pending.
+
 The standalone runtime plays a fixed Akira-versus-Wolf preview on ST01, ST02,
 ST04 through ST09, or ST0C through ST0F. The combat camera follows both fighters
 over the stage mesh. Motion clips from
@@ -47,6 +55,15 @@ Use `--stage ST02`, for example, to select a different arena. The selectable
 arenas use extracted models and CLI height maps. Scene-specific backgrounds,
 cinematic transitions, and round rules are still being ported.
 
+With a retail archive, the opening preview draws all six fighter pairings in
+the original ST0C arena under the authored camera tracks. Press Enter or Start
+to use the selected fight arena. `--title --frames N` plays a bounded run.
+`--title-field N --capture build/title.png` captures one field directly.
+Builds with the [local intro capture](docs/re/boot_sdl_intro.md#portrait-submissions-between-the-first-two-pairings)
+include the original portrait and strip commands, with images read from the VFA.
+The animation transitions and the separate idle demonstration fight remain in
+development.
+
 Keyboard controls: arrows move, Z punches, X kicks, V throws, C guards, Enter
 advances between rounds or starts a rematch, and R restarts a match. Gamepad
 controls use the D-pad/stick, South punch, East kick, West guard, Right
@@ -61,14 +78,32 @@ python tools\pack_assets.py --source extract\gamedata --output build\vf3_assets.
 Use `--audio-dir <directory>` with the packer to add optional WAV tracks and
 cues. The host uses the following archive names.
 
-- Music loop `FIGHT_MUSIC.WAV`
+- Music loops `TITLE_MUSIC.WAV` (overrides the disc track) and `FIGHT_MUSIC.WAV`
 - Contacts `FIGHT_PUNCH.WAV`, `FIGHT_KICK.WAV`, `FIGHT_THROW.WAV`, `FIGHT_BLOCK.WAV`
 - Round cues `FIGHT_START.WAV`, `FIGHT_END.WAV`, `FIGHT_RINGOUT.WAV`
 - Fighter voices `FIGHT_AKIRA.WAV`, `FIGHT_WOLF.WAV`
 
-`vf3port --frames 120 --capture build/fight.png` exits after 120 simulation
-ticks and saves the final frame. Set `SDL_VIDEODRIVER=dummy` and
+`vf3port --frames 120 --capture build/fight.png` starts at the fight preview,
+exits after 120 simulation ticks, and saves the final frame. Set `SDL_VIDEODRIVER=dummy` and
 `SDL_AUDIODRIVER=dummy` to run the capture without a window or speakers.
+
+## Clean local build files
+
+Use PowerShell to preview the cleanup, show individual file paths, or remove
+the selected files. Run cleanup with builds stopped.
+
+```powershell
+.\tools\clean_repo.ps1
+.\tools\clean_repo.ps1 -BuildCache -List
+.\tools\clean_repo.ps1 -Apply
+```
+
+The default finds Python bytecode and packaging or archiver temporaries older
+than three days. Add `-BuildCache` to `-Apply` to also reclaim compiled objects
+and static libraries. The next build regenerates them. The cleaner preserves
+tracked files, runnable builds, VFA bundles and sidecars, ROMs, extracted data,
+and capture evidence. Capture storage has its own reference-aware tools.
+[Capture cleanup](docs/re/capture_cleanup.md)
 
 ## Decompilation and research tools
 

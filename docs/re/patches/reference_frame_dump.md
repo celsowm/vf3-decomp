@@ -59,6 +59,19 @@ reports the request's SH-4 cycle, FAD, sector count and guest destination.
 next state, sub-state and signed countdown come from RAM at `0x0c29b864`,
 the context used by the retail dispatcher at `0x0c0968d0`.
 
+## Arcade pad and physics capture
+
+In `core/hw/maple/maple_devs.cpp`, include `hw/sh4/vf3dump.h`. In
+`maple_sega_controller::dma`, compute `const u16 buttons = getButtonState(pjs)`
+and pass `bus_id == 0 ? vf3ArcadePad(buttons) : buttons` to `w16` in
+`MDCF_GetCondition`. This records the actor origins before the guest receives
+the port-A condition packet. An optional poll script supplies the active-low
+wire value from a list of pressed masks. The hook has no effect without its
+environment options. The capture command and the verified Arcade sequence are
+in [the physics audit](../native_physics_audit.md).
+
+## Drawing and state snapshots
+
 `--reference-ta-sprites` logs the SH-4 PC and PR when a sprite header
 reaches `vf3DumpTaBlock`. The first opening logo uses the DMA path seen
 at PC `0x0c06315a`, with PR `0x0c059ab2`.

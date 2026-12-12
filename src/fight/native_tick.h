@@ -168,6 +168,7 @@ int vf3_native_call_target(uint32_t entry);
  * watchdog in the host reads it to say where a boot that stopped making
  * progress is stuck. */
 uint32_t vf3_native_current_pc(void);
+uint32_t vf3_native_current_budget(void);
 
 /* A guest store into the PVR2's texture memory (the 64 bit view at 0x04000000
  * and the 32 bit view at 0x05000000, plus the Tile Accelerator's own window

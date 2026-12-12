@@ -4,12 +4,13 @@
 #include <SDL3/SDL.h>
 
 #include "asset_pack.h"
+#include "dtpk_player.h"
 #include "fight.h"
 
 enum {
     VF3_PORT_AUDIO_RATE = 44100,
     VF3_PORT_AUDIO_VOICES = 12,
-    VF3_PORT_AUDIO_CLIPS = 10
+    VF3_PORT_AUDIO_CLIPS = 11
 };
 
 typedef struct {
@@ -27,8 +28,10 @@ typedef struct {
     SDL_AudioStream *stream;
     vf3_port_audio_clip clips[VF3_PORT_AUDIO_CLIPS];
     vf3_port_audio_voice voices[VF3_PORT_AUDIO_VOICES];
+    DtpkPlayer *opening;
     size_t music_frame;
     float music_gain, music_target;
+    bool title_music;
 } vf3_port_audio;
 
 void vf3_port_audio_init(vf3_port_audio *audio, vf3_asset_pack *pack);

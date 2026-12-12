@@ -98,20 +98,55 @@ def scanout(path: Path) -> tuple[int, int, bytearray]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
-    parser.add_argument("out", type=Path, help="destination PPM")
+    parser.add_argument("out", type=Path, nargs="?", help="destination PPM")
     parser.add_argument("--png", action="store_true", help="also write a PNG with Pillow")
     parser.add_argument("--background", action="store_true", help="report PVR2 background-plane parameters")
+    parser.add_argument("--locate-texture", type=Path, action="append",
+                        help="find an entire texture file verbatim in VRAM64")
+    parser.add_argument("--verify-texture", action="append", nargs=4,
+                        metavar=("FILE", "FILE_OFFSET", "VRAM64_OFFSET", "SIZE"),
+                        help="verify a texture's exact bytes without creating a scanout image")
     args = parser.parse_args()
+    if not (args.out or args.verify_texture or args.background or args.locate_texture):
+        parser.error("supply a destination or a verification option")
+    if args.png and not args.out:
+        parser.error("--png requires a destination")
     try:
-        width, height, rgb = scanout(args.capture)
-        args.out.write_bytes(f"P6\n{width} {height}\n255\n".encode("ascii") + rgb)
+        if args.locate_texture:
+            _, vram = load_state(args.capture)
+            contents = bytes(vram)
+            for path in args.locate_texture:
+                texture = path.read_bytes()
+                if not texture:
+                    raise ValueError(f"empty texture file: {path}")
+                offset = contents.find(texture)
+                if offset < 0:
+                    print(f"{path.name}: no exact VRAM64 match")
+                while offset >= 0:
+                    print(f"{path.name}: {len(texture)} bytes at VRAM64 {offset:#08x}")
+                    offset = contents.find(texture, offset + 1)
+        if args.verify_texture:
+            _, vram = load_state(args.capture)
+            for path, file_at, vram_at, size in args.verify_texture:
+                start, offset, length = map(lambda value: int(value, 0), (file_at, vram_at, size))
+                if start < 0 or offset < 0 or length <= 0 or offset + length > len(vram):
+                    raise ValueError("invalid texture range")
+                with Path(path).open("rb") as source:
+                    source.seek(start)
+                    expected = source.read(length)
+                if len(expected) != length or expected != vram[offset:offset + length]:
+                    raise ValueError(f"{path} at {start:#x} differs from VRAM64 at {offset:#x}")
+                print(f"{Path(path).name} at {start:#x} matches {length} bytes of VRAM64 at {offset:#x}")
+        if args.out:
+            width, height, rgb = scanout(args.capture)
+            args.out.write_bytes(f"P6\n{width} {height}\n255\n".encode("ascii") + rgb)
+            if args.png and to_png(args.out) is None:
+                raise ValueError("PNG export requires Pillow")
+            print(f"{width}x{height} scanout written to {args.out}")
         if args.background:
             show_background(args.capture)
-        if args.png and to_png(args.out) is None:
-            raise ValueError("PNG export requires Pillow")
     except (OSError, ValueError) as error:
         parser.exit(2, f"pvr2_scanout: {error}\n")
-    print(f"{width}x{height} scanout written to {args.out}")
 
 
 if __name__ == "__main__":

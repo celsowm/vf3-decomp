@@ -279,6 +279,27 @@ static int check_texture_decoder(void)
         fprintf(stderr, "  synthetic 2x2 PVR texture decode failed\n");
         return 1;
     }
+    const uint8_t rectangle[16] = {
+        0, 0xf8, 0xe0, 7, 0x1f, 0, 0xff, 0xff,
+        0xff, 0xff, 0x1f, 0, 0xe0, 7, 0, 0xf8,
+    };
+    const uint32_t linear_pixels[8] = {
+        0xffff0000u, 0xff00ff00u, 0xff0000ffu, 0xffffffffu,
+        0xffffffffu, 0xff0000ffu, 0xff00ff00u, 0xffff0000u,
+    };
+    const uint32_t rectangular_twiddled[8] = {
+        0xffff0000u, 0xff0000ffu, 0xffffffffu, 0xff00ff00u,
+        0xff00ff00u, 0xffffffffu, 0xff0000ffu, 0xffff0000u,
+    };
+    PolTextureDesc rect = {4, 2, 0x0901u, 0, 0};
+    uint32_t rect_pixels[8];
+    if (vf3_pvr_texture_decode(rectangle, sizeof rectangle, &rect, rect_pixels, 8) != 0 ||
+        memcmp(rect_pixels, linear_pixels, sizeof rect_pixels) != 0)
+        return 1;
+    rect.raw_flags = 0x0d01u;
+    if (vf3_pvr_texture_decode(rectangle, sizeof rectangle, &rect, rect_pixels, 8) != 0 ||
+        memcmp(rect_pixels, rectangular_twiddled, sizeof rect_pixels) != 0)
+        return 1;
     return 0;
 }
 

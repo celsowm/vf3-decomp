@@ -1176,6 +1176,10 @@ uint32_t vf3_native_current_pc(void)
     if (machine.readable_entry) return machine.readable_entry;
     return machine.cur ? machine.cur->pc : 0u;
 }
+uint32_t vf3_native_current_budget(void)
+{
+    return machine.cur ? machine.cur->budget : UINT32_MAX;
+}
 unsigned vf3_native_take_maple(uint32_t *list) { const unsigned n = machine.maple_started; machine.maple_started = 0; if (list) *list = machine.maple_list; return n; }
 void vf3_native_set_maple_buttons(uint16_t buttons) { machine.maple_buttons = buttons; }
 void vf3_native_set_maple_pad(const vf3_maple_pad *pad)

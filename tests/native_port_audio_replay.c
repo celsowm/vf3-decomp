@@ -32,7 +32,40 @@ int main(int argc, char **argv)
     CHECK(audio.stream != NULL);
 
     vf3_native_fight_init(&fight);
+    fight.phase = VF3_NATIVE_TITLE;
+    fight.round_started = 0;
     vf3_port_audio_tick(&audio, &fight);
+    CHECK(audio.title_music && playing(&audio) == 0);
+    const size_t block_frames = SDL_arraysize(stereo) / 2;
+    const unsigned title_blocks = audio.opening ? 64 : 1;
+    size_t title_onset = SIZE_MAX;
+    float title_peak = 0.0f, title_stereo = 0.0f;
+    for (unsigned block = 0; block < title_blocks; ++block) {
+        vf3_port_audio_mix(&audio, stereo, block_frames);
+        for (size_t i = 0; i < block_frames; ++i) {
+            const float left = fabsf(stereo[2 * i]);
+            const float right = fabsf(stereo[2 * i + 1]);
+            if (title_onset == SIZE_MAX && (left || right))
+                title_onset = block * block_frames + i;
+            title_peak = fmaxf(title_peak, fmaxf(left, right));
+            title_stereo = fmaxf(title_stereo, fabsf(stereo[2 * i] - stereo[2 * i + 1]));
+        }
+    }
+    if (audio.opening) {
+        printf("native_port_audio_replay: disc track frame %zu, peak %.4f, stereo %.4f\n",
+               title_onset, title_peak, title_stereo);
+        CHECK(title_onset >= 6130 && title_onset < 6134);
+        CHECK(title_stereo > 0.005f);
+    }
+    CHECK(title_peak > 0.001f);
+    vf3_port_audio_tick(&audio, &fight);
+    CHECK(audio.music_frame == title_blocks * block_frames);
+    vf3_port_audio_pump(&audio);
+    CHECK(SDL_GetAudioStreamQueued(audio.stream) > 0);
+
+    vf3_native_fight_step(&fight, VF3_NATIVE_START);
+    vf3_port_audio_tick(&audio, &fight);
+    CHECK(fight.phase == VF3_NATIVE_FIGHT && !audio.title_music && audio.music_frame == 0);
     CHECK(playing(&audio) == 1);
     vf3_port_audio_mix(&audio, stereo, SDL_arraysize(stereo) / 2);
     CHECK(audio.music_frame == SDL_arraysize(stereo) / 2 && audio.music_gain > 0.1f);

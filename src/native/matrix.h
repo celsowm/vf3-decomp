@@ -2,6 +2,7 @@
 #ifndef VF3_NATIVE_MATRIX_H
 #define VF3_NATIVE_MATRIX_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 void vf3_native_matrix_identity(float out[16]);
@@ -48,5 +49,42 @@ int vf3_native_matrix_pose_angles(const float translation_source[16],
 int vf3_native_matrix_unit_triple(const float base[16], const float triple[3],
                                   float out[16], float *xz_length,
                                   float *inverse_length);
+
+enum { VF3_NATIVE_HAND_FINGERS = 5, VF3_NATIVE_HAND_LINKS = 3,
+       VF3_NATIVE_HAND_PARTS = 1 + VF3_NATIVE_HAND_FINGERS * VF3_NATIVE_HAND_LINKS,
+       VF3_NATIVE_HAND_TURN_COUNT = 26 };
+
+typedef struct {
+    float origin[VF3_NATIVE_HAND_FINGERS][3];
+    float length[VF3_NATIVE_HAND_FINGERS][VF3_NATIVE_HAND_LINKS - 1];
+} vf3_native_hand_geometry;
+
+typedef struct {
+    int16_t x, z, y, middle_y, tip_y;
+} vf3_native_finger_turns;
+
+typedef struct {
+    float phase, step;
+    int16_t start[VF3_NATIVE_HAND_TURN_COUNT];
+    int16_t target[VF3_NATIVE_HAND_TURN_COUNT];
+    int16_t current[VF3_NATIVE_HAND_TURN_COUNT];
+} vf3_native_hand_blend;
+
+/* Start from the current angles. Pose 0–31 interpolates the two actor
+ * endpoints and pose 32–35 selects one of four authored presets. */
+bool vf3_native_hand_pose_start(vf3_native_hand_blend *hand, uint8_t pose,
+    uint16_t duration, const int16_t endpoints[2][VF3_NATIVE_HAND_TURN_COUNT],
+    const int16_t presets[4][VF3_NATIVE_HAND_TURN_COUNT]);
+
+/* Advance a normalized hand blend and evaluate its signed angle fields. */
+bool vf3_native_hand_turns_step(float *phase, float step,
+    const int16_t start[VF3_NATIVE_HAND_TURN_COUNT],
+    const int16_t target[VF3_NATIVE_HAND_TURN_COUNT], int16_t out[VF3_NATIVE_HAND_TURN_COUNT]);
+
+/* Output the palm, then three consecutive transforms for each finger.
+ * Each finger starts from the supplied wrist basis. */
+void vf3_native_hand_matrices(const float wrist[16], const vf3_native_hand_geometry *geometry,
+    const vf3_native_finger_turns turns[VF3_NATIVE_HAND_FINGERS], bool mirrored,
+    float out[VF3_NATIVE_HAND_PARTS][16]);
 
 #endif

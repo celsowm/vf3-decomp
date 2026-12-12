@@ -4,6 +4,7 @@
 #include "motion.h"
 #include "matrix.h"
 
+#include <fenv.h>
 #include <math.h>
 #include <limits.h>
 #include <string.h>
@@ -61,16 +62,34 @@ static void flip_sign(float *value)
     memcpy(value, &bits, sizeof bits);
 }
 
-int vf3_native_motion_eval(const vf3_native_motion_stream *stream,
-                           int32_t phase, float out[VF3_NATIVE_MOTION_CHANNELS])
+/* The sampler at 0x8C09D762..0x8C09D7CA uses rounded float operations
+ * followed by three fused multiply-adds. Keep the rounding boundaries
+ * even when the host compiler contracts arithmetic in release builds. */
+static float cubic_value(float relative_time, float t, float value, float start_tangent,
+                         float end_tangent, float end_value)
+{
+    volatile float s = t - 1.0f;
+    volatile float start = start_tangent * 0x1p-8f;
+    volatile float end = end_tangent * 0x1p-8f;
+    volatile float end_term = end * t;
+    const float tangent = fmaf(start, s, end_term);
+    volatile float slope = tangent * s;
+    const float base = fmaf(relative_time, slope, value);
+    volatile float twice_s = s + s;
+    volatile float factor = twice_s - 1.0f;
+    volatile float delta = value - end_value;
+    volatile float weight = factor * delta;
+    volatile float weighted = weight * t;
+    return fmaf(t, weighted, base);
+}
+
+static int eval_channels(const vf3_native_motion_stream *stream,
+                         int32_t phase, float out[VF3_NATIVE_MOTION_CHANNELS])
 {
     float values[VF3_NATIVE_MOTION_CHANNELS];
     size_t count_cursor = 0, time_cursor = 0, tuple_cursor = 0;
     int32_t cycle_time;
 
-    if (!stream || !out || !stream->ops ||
-        stream->ops_size < VF3_NATIVE_MOTION_CHANNELS || sizeof(float) != 4u)
-        return -1;
     cycle_time = (int32_t)stream->cycle << 8;
 
     for (size_t channel = 0; channel < VF3_NATIVE_MOTION_CHANNELS; ++channel) {
@@ -133,7 +152,7 @@ int vf3_native_motion_eval(const vf3_native_motion_stream *stream,
                  * infinity or NaN that would contaminate the whole pose. */
                 if (span == 0)
                     return -3;
-                const float t = (float)relative_time / (float)span;
+                volatile float t = (float)relative_time / (float)span;
                 if (op == 2) {
                     float v0, v1;
                     if (!read_float(stream->tuples, stream->tuples_size,
@@ -141,7 +160,8 @@ int vf3_native_motion_eval(const vf3_native_motion_stream *stream,
                         !read_float(stream->tuples, stream->tuples_size,
                                     tuple_cursor, (size_t)index + 1u, &v1))
                         return -2;
-                    value = v0 + t * (v1 - v0);
+                    volatile float delta = v1 - v0;
+                    value = fmaf(delta, t, v0);
                     tuple_cursor += ((size_t)count + 2u) * 4u;
                 } else {
                     const size_t base = (size_t)index * 3u;
@@ -155,10 +175,7 @@ int vf3_native_motion_eval(const vf3_native_motion_stream *stream,
                         !read_float(stream->tuples, stream->tuples_size,
                                     tuple_cursor, base + 3u, &v1x))
                         return -2;
-                    value = v0x
-                        + (float)relative_time * (t - 1.0f) * (1.0f / 256.0f)
-                          * (t * z0 + (t - 1.0f) * y0)
-                        + t * (t * (2.0f * t - 3.0f)) * (v0x - v1x);
+                    value = cubic_value((float)relative_time, t, v0x, y0, z0, v1x);
                     /* Both cubic paths skip the terminal value and its
                      * padding, including the two words after the last key. */
                     tuple_cursor += ((size_t)count * 3u + 4u) * 4u;
@@ -174,6 +191,22 @@ int vf3_native_motion_eval(const vf3_native_motion_stream *stream,
         flip_sign(&values[i]);
     memcpy(out, values, sizeof values);
     return 0;
+}
+
+int vf3_native_motion_eval(const vf3_native_motion_stream *stream,
+                           int32_t phase, float out[VF3_NATIVE_MOTION_CHANNELS])
+{
+    if (!stream || !out || !stream->ops ||
+        stream->ops_size < VF3_NATIVE_MOTION_CHANNELS || sizeof(float) != 4u)
+        return -1;
+
+    /* The retail motion evaluator runs with FPSCR.RM = 1. */
+    const int previous_rounding = fegetround();
+    if (previous_rounding < 0 || fesetround(FE_TOWARDZERO) != 0)
+        return -1;
+    const int status = eval_channels(stream, phase, out);
+    fesetround(previous_rounding);
+    return status;
 }
 
 int vf3_native_motion_eval_pose_fields(
