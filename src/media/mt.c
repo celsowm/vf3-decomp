@@ -9,6 +9,146 @@ static uint32_t rd32(const uint8_t *p)
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+bool mt_hand_event_read(const void *data, size_t size, bool hands_swapped,
+                        MtHandEvent *out)
+{
+    const uint8_t *bytes = data;
+    if (!bytes || !out || size < 7u || bytes[0] != 0x13u || bytes[4] > 35u)
+        return false;
+    const MtHandEvent event = {
+        (bytes[3] != 0) == hands_swapped,
+        bytes[4],
+        (uint16_t)(bytes[5] | (uint16_t)(bytes[6] << 8))
+    };
+    *out = event;
+    return true;
+}
+
+static int head_record(const uint8_t *file, size_t size, unsigned motion_id,
+                       size_t *first, size_t *last)
+{
+    const unsigned entries = 2959;
+    const size_t table_size = entries * 4u;
+    if (!file || size <= table_size || !motion_id || motion_id > entries)
+        return MT_HEAD_INVALID;
+
+    const size_t start = rd32(file + (motion_id - 1u) * 4u);
+    if (start < table_size || start >= size)
+        return MT_HEAD_INVALID;
+    size_t end = size;
+    for (unsigned i = 0; i < entries; ++i) {
+        const size_t offset = rd32(file + i * 4u);
+        if (offset && (offset < table_size || offset >= size))
+            return MT_HEAD_INVALID;
+        if (offset > start && offset < end)
+            end = offset;
+    }
+    if (end - start <= 12u)
+        return MT_HEAD_INVALID;
+    *first = start + 12u;
+    *last = end;
+    return 0;
+}
+
+int mt_head_initial_link(const void *data, size_t size, unsigned motion_id, uint16_t *linked)
+{
+    /* Initialization command lengths read by 0x8c0ae0a4. */
+    static const uint8_t sizes[] = {
+        12, 3, 7, 22, 15, 8, 9, 3, 0, 12, 6, 11, 4, 3, 15, 3, 2, 7, 5, 3, 11, 13, 0
+    };
+    const uint8_t *file = data;
+    size_t pos, end;
+    if (!linked || head_record(file, size, motion_id & 0x1fffu, &pos, &end) != 0)
+        return MT_HEAD_INVALID;
+    while (pos < end) {
+        const uint8_t opcode = file[pos];
+        if (opcode == 0 || opcode == 8)
+            return MT_HEAD_DONE;
+        if (opcode >= sizeof sizes || sizes[opcode] == 0)
+            return MT_HEAD_UNSUPPORTED;
+        if (sizes[opcode] > end - pos)
+            return MT_HEAD_INVALID;
+        if (opcode == 1) {
+            *linked = (uint16_t)(file[pos + 1] | ((uint16_t)file[pos + 2] << 8));
+            return MT_HEAD_COMMAND;
+        }
+        pos += sizes[opcode];
+    }
+    return MT_HEAD_INVALID;
+}
+
+bool mt_head_motion_info(const void *data, size_t size, unsigned motion_id,
+                         MtHeadMotionInfo *out)
+{
+    size_t start, end;
+    if (!out || head_record(data, size, motion_id, &start, &end) != 0)
+        return false;
+    const uint8_t *record = (const uint8_t *)data + start - 12u;
+    *out = (MtHeadMotionInfo){
+        .flags = rd32(record),
+        .loop_seed = (uint16_t)(record[6] | ((uint16_t)record[7] << 8)),
+    };
+    return true;
+}
+
+int mt_head_open(const void *data, size_t size, unsigned motion_id, MtHeadCursor *out)
+{
+    const uint8_t *file = data;
+    size_t start, end;
+    if (!out || head_record(file, size, motion_id, &start, &end) != 0)
+        return MT_HEAD_INVALID;
+    static const uint8_t init_sizes[] = {
+        /* 0x0c0ad7d4 records the successor and continues at the next opcode. */
+        [0x01] = 3, [0x02] = 7, [0x04] = 15, [0x05] = 8, [0x06] = 9,
+        [0x0a] = 6, [0x0b] = 11, [0x14] = 11, [0x16] = 2,
+    };
+    for (size_t pos = start; pos < end;) {
+        const uint8_t opcode = file[pos];
+        if (opcode == 0 || opcode == 8) {
+            if (opcode == 8 && end - pos < 2u)
+                return MT_HEAD_INVALID;
+            *out = (MtHeadCursor){file, pos + (opcode == 8), end};
+            return 0;
+        }
+        if (opcode >= sizeof init_sizes || !init_sizes[opcode])
+            return MT_HEAD_UNSUPPORTED;
+        if (init_sizes[opcode] > end - pos)
+            return MT_HEAD_INVALID;
+        pos += init_sizes[opcode];
+    }
+    return MT_HEAD_INVALID;
+}
+
+int mt_head_next(MtHeadCursor *cursor, uint32_t frame, MtHeadCommand *out)
+{
+    static const uint8_t sizes[] = {
+        [0x04] = 7, [0x09] = 4, [0x0f] = 7, [0x11] = 4,
+        [0x12] = 4, [0x13] = 7, [0x1c] = 4,
+    };
+    if (!cursor || !cursor->file || !out || cursor->next >= cursor->end)
+        return MT_HEAD_INVALID;
+    const size_t offset = cursor->next;
+    const uint8_t *bytes = cursor->file + offset;
+    const uint8_t opcode = bytes[0];
+    if (!opcode)
+        return MT_HEAD_DONE;
+    if (cursor->end - offset < 3u)
+        return MT_HEAD_INVALID;
+    const uint16_t due = (uint16_t)(bytes[1] | ((uint16_t)bytes[2] << 8));
+    if (frame < due) {
+        *out = (MtHeadCommand){bytes, offset, 0, due};
+        return MT_HEAD_WAIT;
+    }
+    if (opcode >= sizeof sizes || !sizes[opcode])
+        return MT_HEAD_UNSUPPORTED;
+    const size_t size = sizes[opcode];
+    if (size > cursor->end - offset)
+        return MT_HEAD_INVALID;
+    *out = (MtHeadCommand){bytes, offset, size, due};
+    cursor->next += size;
+    return MT_HEAD_COMMAND;
+}
+
 int mt_parse(const void *vdata, uint32_t size, MtFile *out)
 {
     const uint8_t *d = (const uint8_t *)vdata;
@@ -107,6 +247,8 @@ int mt_motion_view(const MtFile *f, uint32_t motion_id, MtMotionView *out)
         return -3;
     view.descriptor_word = (uint16_t)((uint16_t)f->data[record_off[0]] |
         ((uint16_t)f->data[record_off[0] + 1u] << 8));
+    /* The installer at 0x8c0ad43a masks the descriptor before writing actor+0x1A00. */
+    view.initial_cycle = view.descriptor_word & 0x0fffu;
     for (uint32_t byte_index = 0; byte_index < 16u; ++byte_index) {
         const uint8_t packed = f->data[record_off[0] + 2u + byte_index];
         for (uint32_t field = 0; field < 4u; ++field) {

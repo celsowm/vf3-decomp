@@ -57,6 +57,7 @@ int main(int argc, char **argv)
     uint32_t motion_id, cycle_value, start_frame, frame_count, frame_step = 1;
     uint32_t phase_override = 0;
     int print_pose_fields = 0;
+    int verify_cycle = 0;
     int has_phase_override = 0;
     int has_frame_step = 0;
     int result = 1, pack_open = 0;
@@ -69,12 +70,14 @@ int main(int argc, char **argv)
         cycle_value > UINT16_MAX || frame_count == 0) {
         fprintf(stderr, "usage: %s <vfa> <MT*.BIN> <motion-id> <cycle> "
                         "<start-frame> <frame-count> [frame-step] "
-                        "[--phase-q8 phase] [--pose-fields]\n",
+                        "[--phase-q8 phase] [--pose-fields] [--verify-source-cycle]\n",
                 argv[0]);
         return 2;
     }
     for (int arg = 7; arg < argc; ++arg) {
-        if (strcmp(argv[arg], "--pose-fields") == 0) {
+        if (strcmp(argv[arg], "--verify-source-cycle") == 0) {
+            verify_cycle = 1;
+        } else if (strcmp(argv[arg], "--pose-fields") == 0) {
             if (print_pose_fields) {
                 fprintf(stderr, "mt_motion_dump: duplicate --pose-fields\n");
                 return 2;
@@ -113,6 +116,11 @@ int main(int argc, char **argv)
                 motion_id, argv[2]);
         goto done;
     }
+    if (verify_cycle && storage.initial_cycle != cycle_value) {
+        fprintf(stderr, "mt_motion_dump: descriptor cycle %u differs from requested cycle %u\n",
+                storage.initial_cycle, cycle_value);
+        goto done;
+    }
 
     printf("asset=%s motion=0x%x cycle=%u descriptor=0x%04x "
            "source=%06x,%06x,%06x counts=%zu times=%zu tuples=%zu\n",
@@ -146,7 +154,7 @@ int main(int argc, char **argv)
         printf("frame=%llu phase_q8=%llu", (unsigned long long)frame,
                (unsigned long long)phase);
         for (size_t channel = 0; channel < VF3_NATIVE_MOTION_CHANNELS; ++channel)
-            printf(" % .8g", (double)values[channel]);
+            printf(" % .9g", (double)values[channel]);
         if (print_pose_fields) {
             printf(" pose_fields=");
             for (size_t field = 0; field < VF3_NATIVE_POSE_FIELDS; ++field)

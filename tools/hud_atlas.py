@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render a Dreamcast twiddled ARGB1555 HUD atlas for offline inspection."""
+"""Render a Dreamcast twiddled HUD atlas or canvas for offline inspection."""
 
 import argparse
 from pathlib import Path
@@ -22,10 +22,14 @@ def expand5(value):
     return (value << 3) | (value >> 2)
 
 
-def untwiddle(data, side):
+def morton_axis(side):
     bits = side.bit_length() - 1
-    interleave = [sum((value >> bit & 1) << (2 * bit) for bit in range(bits))
-                  for value in range(side)]
+    return [sum((value >> bit & 1) << (2 * bit) for bit in range(bits))
+            for value in range(side)]
+
+
+def untwiddle(data, side):
+    interleave = morton_axis(side)
     packed = struct.unpack(f"<{side * side}H", data)
     pixels = bytearray()
     for y in range(side):
@@ -36,12 +40,29 @@ def untwiddle(data, side):
     return Image.frombytes("RGBA", (side, side), bytes(pixels))
 
 
+def untwiddle_yuv422(data, side):
+    interleave = morton_axis(side)
+    pixels = bytearray()
+    for y in interleave:
+        for x in range(0, side, 2):
+            left = (y | (interleave[x] << 1)) * 2
+            right = (y | (interleave[x + 1] << 1)) * 2
+            u, v = data[left] - 128, data[right] - 128
+            # Dreamcast YUV422 stores U and V on adjacent horizontal texels.
+            # Match the reference converter's division toward zero.
+            rgb_offsets = (int(v * 11 / 8), -int((u * 11 + v * 22) / 32), int(u * 110 / 64))
+            for luma in (data[left + 1], data[right + 1]):
+                pixels.extend(max(0, min(255, luma + offset)) for offset in rgb_offsets)
+    return Image.frombytes("RGB", (side, side), bytes(pixels))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("atlas", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--offset", type=lambda value: int(value, 0), default=0)
     parser.add_argument("--side", type=int, default=512)
+    parser.add_argument("--format", choices=("argb1555", "yuv422"), default="argb1555")
     parser.add_argument("--flip-y", action="store_true", help="orient increasing V upwards")
     parser.add_argument("--grid", type=int, help="overlay coordinate marks every N texels")
     parser.add_argument("--cells", type=lambda value: -1 if value == "all" else int(value, 0),
@@ -57,7 +78,12 @@ def main():
     data = blob[args.offset:args.offset + 2 * args.side ** 2]
     if len(data) != 2 * args.side ** 2:
         parser.error("atlas range exceeds the file")
-    image = untwiddle(data, args.side)
+    if args.format == "yuv422":
+        if args.side < 2:
+            parser.error("YUV422 requires at least two texels per row")
+        image = untwiddle_yuv422(data, args.side)
+    else:
+        image = untwiddle(data, args.side)
     if args.flip_y:
         image = image.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
     if args.grid:

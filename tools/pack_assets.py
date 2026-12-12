@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+from io import BytesIO
 import json
 import os
 import struct
@@ -28,6 +29,16 @@ NON_ASSET_FILES = {
     "1ST_READ.BIN", "VF3TBE3.BIN", "SNDDRV.BIN", "RELOAD.BIN",
 }
 HASH_CHUNK = 1024 * 1024
+TITLE_ASSET = "TITLE_RECORDS.BIN"
+TITLE_MAGIC = b"VF3TITLE"
+TITLE_HEADER = struct.Struct("<8sIIII")
+RETAIL_IMAGE_HASH = bytes.fromhex("37f38dd9a47b785f526157c4a1674ca75322f0de1342f64bbf33c88d128e4b32")
+RETAIL_IMAGE_SIZE = 0x120000
+RETAIL_LOAD_ADDRESS = 0x0C010000
+TITLE_PLACEMENT_START = 0x0C1152F8
+TITLE_PLACEMENT_END = 0x0C115688
+TITLE_PAIRS_START = 0x0C115B7C
+TITLE_PAIR_COUNT = 6
 
 
 @dataclass(frozen=True)
@@ -36,6 +47,7 @@ class Asset:
     name: str
     size: int
     sha256: bytes
+    data: bytes | None = None
 
 
 def align(value: int, boundary: int = ALIGNMENT) -> int:
@@ -50,6 +62,27 @@ def hash_file(path: Path) -> bytes:
     return h.digest()
 
 
+def title_asset(path: Path) -> Asset | None:
+    """Copy the identified record sections from retail MK-51001 V1.002."""
+    if path.stat().st_size != RETAIL_IMAGE_SIZE:
+        return None
+    image = path.read_bytes()
+    if hashlib.sha256(image).digest() != RETAIL_IMAGE_HASH:
+        return None
+
+    camera_start = 0x0C113AC8
+    actor_start = 0x0C1146EC
+    pair_end = TITLE_PAIRS_START + TITLE_PAIR_COUNT * 28
+    # The two consecutive sections contain 28-byte camera rows and 12-byte
+    # actor rows. The descriptor table is separate from the payload sections.
+    header = TITLE_HEADER.pack(TITLE_MAGIC, camera_start, (actor_start - camera_start) // 28,
+                               (TITLE_PLACEMENT_START - actor_start) // 12, TITLE_PAIR_COUNT)
+    data = header + image[camera_start - RETAIL_LOAD_ADDRESS:TITLE_PLACEMENT_START - RETAIL_LOAD_ADDRESS]
+    data += image[TITLE_PAIRS_START - RETAIL_LOAD_ADDRESS:pair_end - RETAIL_LOAD_ADDRESS]
+    data += image[TITLE_PLACEMENT_START - RETAIL_LOAD_ADDRESS:TITLE_PLACEMENT_END - RETAIL_LOAD_ADDRESS]
+    return Asset(path, TITLE_ASSET, len(data), hashlib.sha256(data).digest(), data)
+
+
 def collect_assets(source: Path, audio_dir: Path | None = None) -> tuple[list[Asset], list[str]]:
     if not source.is_dir():
         raise ValueError(f"asset source directory does not exist: {source}")
@@ -62,12 +95,15 @@ def collect_assets(source: Path, audio_dir: Path | None = None) -> tuple[list[As
     assets: list[Asset] = []
     excluded: list[str] = []
     names: set[str] = set()
+    title = None
     for path in sorted(paths, key=lambda p: p.name.upper()):
         if not path.is_file():
             continue
         name = path.name.upper()
         if name in NON_ASSET_FILES:
             excluded.append(name)
+            if name == "1ST_READ.BIN":
+                title = title_asset(path)
             continue
         if path.suffix.upper() not in ASSET_EXTENSIONS:
             continue
@@ -82,6 +118,12 @@ def collect_assets(source: Path, audio_dir: Path | None = None) -> tuple[list[As
         names.add(name)
         size = path.stat().st_size
         assets.append(Asset(path, name, size, hash_file(path)))
+
+    if title is not None:
+        if title.name in names:
+            raise ValueError(f"duplicate generated asset name: {title.name}")
+        assets.append(title)
+        assets.sort(key=lambda asset: asset.name)
 
     if not assets:
         raise ValueError(f"no supported asset files found in {source}")
@@ -132,7 +174,7 @@ def pack_assets(source: Path, output: Path, manifest: Path | None = None,
                 out.write(b"\0" * (offset - out.tell()))
                 digest = hashlib.sha256()
                 written = 0
-                with asset.path.open("rb") as src:
+                with (asset.path.open("rb") if asset.data is None else BytesIO(asset.data)) as src:
                     while chunk := src.read(HASH_CHUNK):
                         out.write(chunk)
                         digest.update(chunk)

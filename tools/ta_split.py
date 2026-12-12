@@ -14,6 +14,7 @@ words 2 and 3, and the captured PCM sample cursor in words 4 and 5.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import mmap
 import re
 import struct
@@ -32,6 +33,31 @@ def find_markers(m) -> dict[int, int]:
         if m[i * BLOCK:i * BLOCK + 4] == MARKER:
             marks[struct.unpack_from('<I', m, i * BLOCK + 4)[0]] = i
     return marks
+
+
+def sprite_texture_counts(m, tcw: int) -> Counter[int]:
+    """Count textured sprite headers followed by a vertex packet, per starting marker."""
+    word = struct.Struct('<I')
+    markers = iter((hit.start(), word.unpack_from(m, hit.start() + 4)[0])
+                   for hit in re.finditer(re.escape(MARKER), m)
+                   if hit.start() % BLOCK == 0 and hit.start() + BLOCK <= len(m))
+    next_marker = next(markers, None)
+    frame = None
+    counts = Counter()
+    for hit in re.finditer(re.escape(word.pack(tcw)), m):
+        header = hit.start() - 12
+        if header < 0 or header % BLOCK or header + 3 * BLOCK > len(m):
+            continue
+        pcw = word.unpack_from(m, header)[0]
+        vertex = word.unpack_from(m, header + BLOCK)[0]
+        if pcw >> 29 != 5 or not (pcw & 8) or vertex >> 29 != 7:
+            continue
+        while next_marker is not None and next_marker[0] < header:
+            _, frame = next_marker
+            next_marker = next(markers, None)
+        if frame is not None:
+            counts[frame] += 1
+    return counts
 
 
 def frame_blocks(m, marks: dict[int, int], frame: int) -> bytes:
@@ -102,7 +128,17 @@ def main() -> int:
     ap.add_argument('--out-dir', type=Path, default=Path('.'))
     ap.add_argument('--list', action='store_true', help='print the markers and exit')
     ap.add_argument('--sdl-field-log', type=Path, help='pair a raw SDL TA stream with its field log')
+    ap.add_argument('--sprite-texture', type=lambda value: int(value, 0), metavar='TCW',
+                    help='count submitted sprites with this texture control word by starting marker')
     a = ap.parse_args()
+    if a.sprite_texture is not None:
+        if a.sdl_field_log or a.list or not 0 <= a.sprite_texture <= 0xFFFFFFFF:
+            ap.error('--sprite-texture requires a 32-bit TCW and a reference TA capture')
+        with a.capture.open('rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+            counts = sprite_texture_counts(m, a.sprite_texture)
+        for frame in a.frames or sorted(counts):
+            print(f'TA {frame}: {counts[frame]} sprites with TCW {a.sprite_texture:#010x}')
+        return 0
     if a.sdl_field_log:
         if not a.list and not a.frames:
             ap.error('give SDL field numbers or --list')

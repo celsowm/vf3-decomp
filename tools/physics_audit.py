@@ -1,0 +1,619 @@
+#!/usr/bin/env python3
+"""Compare the SDL fight tick trace with consecutive original-game checkpoints."""
+
+import argparse
+from bisect import bisect_right
+import csv
+import json
+import math
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+
+from flycast_ram import DEFAULT_IMAGE_ADDRESS, load_state, locate_ram, read_ram
+from native_motion_timeline_probe import parse_schedule
+from state_ram import RAM_BASE, entry_ram, entry_registers
+from title_travel import CAMERA_TIME, NEXT_PAIR, PAIR_SIZE, TITLE_PAIR_COUNT, TITLE_PAIRS_START
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCENE = 0x0C29B864
+ACTOR_SLOTS = (0x0C29BB94, 0x0C29BB98)
+WORLD_AXES = ('x', 'y', 'z')
+UNMAPPED = ('contact type', 'block outcome', 'hitstop', 'airborne/support state',
+            'collision normals and penetration', 'juggle and landing events')
+EVENTS = ('health_loss', 'ring_out')
+RAM_WRITE = re.compile(r'^\[vf3write\] TA \d+ PC ([0-9a-f]+) PR ([0-9a-f]+) '
+                       r'([0-9a-f]+)/4 = ([0-9a-f]+)', re.IGNORECASE)
+
+
+def integer(text):
+    return int(text, 0)
+
+
+def float32(value):
+    if not math.isfinite(value):
+        raise ValueError('non-finite physics coordinate')
+    return struct.unpack('<f', struct.pack('<f', value))[0]
+
+
+def parse_key_map(pairs):
+    key_map = {}
+    for pair in pairs:
+        retail, native = (integer(value) for value in pair.split(':'))
+        if (not 0 < retail <= 0xffff or retail & (retail - 1) or
+                not 0 < native <= 0x3ff or retail in key_map):
+            raise ValueError('--key expects a unique Dreamcast bit and a native mask')
+        key_map[retail] = native
+    return key_map
+
+
+def translate_input(remaining, key_map, location):
+    result = 0
+    for retail, native in key_map.items():
+        if remaining & retail:
+            result |= native
+            remaining &= ~retail
+    if remaining:
+        raise ValueError(f'{location}: unmapped Dreamcast input bits {remaining:#x}')
+    return result
+
+
+def retail_rows(args):
+    timeline = json.loads(args.timeline.read_text(encoding='utf-8'))
+    image = args.image.read_bytes()
+    schedule = (ROOT / timeline['schedule']).read_text(encoding='utf-8')
+    lines = []
+    for line in schedule.splitlines():
+        parts = line.split('#', 1)[0].split()
+        if len(parts) >= 2 and parts[1].upper() == 'SAVEF':
+            continue
+        lines.append(line)
+    events, end = parse_schedule('\n'.join(lines))
+    inputs = dict((tick, mask) for tick, cmd, mask in events if cmd == 'KEYF')
+    starts = sorted(inputs)
+    key_map = parse_key_map(args.key)
+    if any(inputs.values()) and args.input_lag is None:
+        raise ValueError('non-neutral schedules require an explicit --input-lag')
+
+    def input_for(tick):
+        index = bisect_right(starts, tick - (args.input_lag or 0)) - 1
+        remaining = inputs[starts[index]] if tick and index >= 0 else 0
+        return translate_input(remaining, key_map, f'tick {tick}')
+
+    samples = {0: timeline['state']}
+    for item in timeline['rows']:
+        tick, state = item['frame'], item['state']
+        if not 0 < tick < end or (tick in samples and samples[tick] != state):
+            raise ValueError(f'conflicting checkpoint for tick {tick}')
+        samples[tick] = state
+    for tick, state in sorted(samples.items()):
+        _, ram, _ = locate_ram(load_state(str(ROOT / state)), image, DEFAULT_IMAGE_ADDRESS, None)
+
+        def read(address, fmt):
+            return struct.unpack('<' + fmt, read_ram(ram, address, struct.calcsize('<' + fmt)))
+
+        scene, _, _, substate = read(SCENE + 8, '4B')
+        stage = read(SCENE + 0x1c, 'B')[0] & 15
+        match = 'attract' if scene == 3 else 'unverified'
+        if scene != 3 and args.control_evidence:
+            match = 'versus_cpu'
+        ring_out = int(bool(read(0x0C29BCCC, 'I')[0] & 0x400))
+        for slot, pointer in enumerate(ACTOR_SLOTS):
+            actor = read(pointer, 'I')[0] & 0x1fffffff
+            if not 0x0c000000 <= actor < 0x0cfff000 or not read(actor, 'I')[0] & 0x01000000:
+                raise ValueError(f'tick {tick}: original actor {slot} is inactive')
+            x, y, z = (float32(value) for value in read(actor + 0x10, '3f'))
+            identity, pose_kind = read(actor + 0x60, '2B')
+            yield dict(tick=tick, actor=slot, stage=stage, input=input_for(tick), identity=identity,
+                       pose_kind=pose_kind, x=x, y=y, z=z, health=read(actor + 0x46, 'H')[0],
+                       motion=read(actor + 0x3c, 'H')[0], ring_out=ring_out, scene=scene, substate=substate,
+                       match=match, control_evidence=args.control_evidence or '', checkpoint=state)
+
+
+def load_arcade(path):
+    rows = {}
+    with path.open(newline='', encoding='utf-8-sig') as stream:
+        for row in csv.DictReader(stream):
+            for name in ('poll', 'cycles', 'scene', 'substate', 'stage', 'dc_pressed',
+                         'actor', 'identity', 'motion', 'health', 'ring_out'):
+                row[name] = int(row[name])
+            if 'game_frame' in row:
+                row['game_frame'] = int(row['game_frame'])
+            for axis in WORLD_AXES:
+                bits = int(row.pop(axis + '_bits'), 16)
+                row[axis] = float32(struct.unpack('<f', struct.pack('<I', bits))[0])
+            key = row['poll'], row['actor']
+            if key in rows:
+                raise ValueError(f'{path}: duplicate poll and actor {key}')
+            rows[key] = row
+    return rows
+
+
+def arcade_rows(args):
+    active = load_arcade(args.trace)
+    neutral = load_arcade(args.neutral)
+    key_map = parse_key_map(args.key)
+    if args.start is None:
+        args.start = min((poll for (poll, actor), row in active.items()
+                          if actor == 0 and (row['scene'], row['substate']) == (7, 9)
+                          and row['identity'] >= 0), default=0)
+    if getattr(args, 'ticks', None) is not None:
+        args.end = args.start + args.ticks
+    if args.start < 2 or args.end <= args.start:
+        raise ValueError('use an increasing range of positive Maple poll indices')
+    for rows in (active, neutral):
+        if rows[args.start - 1, 0]['dc_pressed']:
+            raise ValueError('the round window must start after a neutral Maple packet')
+    state_fields = ('scene', 'substate', 'stage', 'identity', 'motion', 'health',
+                    'ring_out', *WORLD_AXES)
+    samples = []
+    controls = []
+    starting_frame = active[args.start, 0].get('game_frame')
+    clock_verified = starting_frame is not None
+    first_input = first_response = None
+    for poll in range(args.start, args.end + 1):
+        for actor in range(2):
+            actual, control = active[poll, actor], neutral[poll, actor]
+            tick = poll - args.start
+            if clock_verified:
+                expected = (starting_frame + tick) & 0xffffffff
+                clock_verified = actual.get('game_frame') == control.get('game_frame') == expected
+            for row in (actual, control):
+                if row['scene'] != 7 or row['substate'] != 9 or row['identity'] < 0:
+                    raise ValueError(f'poll {poll}: expected a live scene 7/9 Arcade round')
+            if control['dc_pressed']:
+                raise ValueError(f'poll {poll}: the control replay contains a pressed button')
+            if (actual['stage'], actual['identity']) != (control['stage'], control['identity']):
+                raise ValueError(f'poll {poll}, actor {actor}: reference scenarios differ')
+            differs = any(actual[field] != control[field] for field in state_fields)
+            if differs and (first_input is None or poll <= first_input):
+                raise ValueError(f'poll {poll}, actor {actor}: replays differ before the input')
+            if first_response is None and differs and actor == 0:
+                first_response = poll
+            if first_input is None and actual['dc_pressed']:
+                first_input = poll
+            # This observation precedes delivery of the current packet.
+            pressed = active[poll - 1, actor]['dc_pressed'] if poll > args.start else 0
+            mask = translate_input(pressed, key_map, f'poll {poll - 1}')
+            samples.append(dict(tick=tick, input=mask, **actual))
+            controls.append(dict(tick=tick, input=0, **control))
+    if first_response is None:
+        raise ValueError('the player never diverged from the neutral replay after input')
+    evidence = f'first pressed poll {first_input}; first player response at poll {first_response}'
+    clock = 'retail_frame' if clock_verified else 'maple_poll'
+    for row in samples + controls:
+        row.update(match='versus_cpu', control_evidence=evidence, clock=clock)
+    print(evidence)
+    print(f'clock: {clock}')
+    return samples, controls
+
+
+def write_trace(path, rows):
+    with path.open('w', newline='', encoding='utf-8') as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def load_trace(path):
+    rows = {}
+    with path.open(newline='', encoding='utf-8-sig') as stream:
+        reader = csv.DictReader(stream)
+        required = {'tick', 'actor', 'stage', 'input', 'identity', 'health', 'ring_out', *WORLD_AXES}
+        if not reader.fieldnames or not required.issubset(reader.fieldnames):
+            raise ValueError(f'{path}: missing required physics columns')
+        for row in reader:
+            tick, actor = int(row['tick']), int(row['actor'])
+            if tick < 0 or actor not in (0, 1) or (tick, actor) in rows:
+                raise ValueError(f'{path}: invalid or repeated tick {tick}, actor {actor}')
+            for name in WORLD_AXES:
+                row[name] = float32(float(row[name]))
+            for name in ('stage', 'input', 'identity', 'health', 'ring_out'):
+                row[name] = int(row[name])
+            rows[tick, actor] = row
+    if not rows:
+        raise ValueError(f'{path}: empty trace')
+    return rows
+
+
+def compare_response(native, reference, native_neutral, reference_neutral, epsilon):
+    if not native.keys() == reference.keys() == native_neutral.keys() == reference_neutral.keys():
+        raise ValueError('response comparison requires the same ticks and actors in all four traces')
+    effects = {axis: {'first_native': None, 'first_reference': None, 'first_difference': None,
+                      'max_abs_difference': 0}
+               for axis in WORLD_AXES}
+    compared_ticks = 0
+    started = False
+    first_input = None
+    motion_response = {}
+    for tick, actor in sorted(native):
+        key = tick, actor
+        actual, original = native[key], reference[key]
+        if actual['input'] != original['input'] or actual['stage'] != original['stage']:
+            raise ValueError(f'tick {tick}: pulse cases have unequal stage or input')
+        for pulse, neutral in ((actual, native_neutral[key]), (original, reference_neutral[key])):
+            if neutral['input'] or any(pulse[f] != neutral[f] for f in ('stage', 'identity')):
+                raise ValueError(f'tick {tick}, actor {actor}: mismatched neutral replay')
+            if not (started or actual['input']) and any(
+                    pulse[f] != neutral[f] for f in (*WORLD_AXES, 'health', 'ring_out')):
+                raise ValueError(f'tick {tick}, actor {actor}: neutral and pulse differ before input')
+        if original.get('clock') != 'retail_frame' or reference_neutral[key].get('clock') != 'retail_frame':
+            raise ValueError('response comparison requires verification of both retail frame counters')
+        started = started or bool(actual['input'])
+        if actor:
+            continue
+        if actual['identity'] != original['identity']:
+            raise ValueError('response comparison requires the same player fighter')
+        if first_input is None and actual['input']:
+            first_input = tick
+        for name, pulse, neutral in (('native', actual, native_neutral[key]),
+                                     ('reference', original, reference_neutral[key])):
+            motion, idle = pulse.get('motion'), neutral.get('motion')
+            if started and name not in motion_response and motion and idle and motion != idle:
+                motion_response[name] = dict(tick=tick, motion=int(motion), neutral_motion=int(idle))
+        compared_ticks += 1
+        for axis, report in effects.items():
+            actual_delta = actual[axis] - native_neutral[key][axis]
+            original_delta = original[axis] - reference_neutral[key][axis]
+            for name, delta in (('first_native', actual_delta), ('first_reference', original_delta)):
+                if report[name] is None and abs(delta) > epsilon:
+                    report[name] = dict(tick=tick, delta=delta)
+            difference = abs(actual_delta - original_delta)
+            if report['first_difference'] is None and difference > epsilon:
+                report['first_difference'] = dict(tick=tick, native=actual_delta, reference=original_delta)
+            report['max_abs_difference'] = max(report['max_abs_difference'], difference)
+    if not started:
+        raise ValueError('response comparison requires a non-neutral input')
+    return dict(actor=0, compared_ticks=compared_ticks, first_input_tick=first_input,
+                first_motion_response=motion_response, metrics=effects)
+
+
+def root_writes(args):
+    rows = load_arcade(args.trace)
+    first = rows[args.press, args.actor]
+    if (first['scene'], first['substate']) != (7, 9) or not first['dc_pressed']:
+        raise ValueError('--press must name a pressed Maple packet in the active Arcade round')
+    axis = args.axis
+    address = (args.actor_address & 0x1fffffff) + 0x10 + 4 * WORLD_AXES.index(axis)
+    before = first
+    for poll in range(args.press + 1, args.end + 1):
+        after = rows[poll, args.actor]
+        if (after['scene'], after['substate'], after['identity'], after['stage']) != (
+                7, 9, first['identity'], first['stage']):
+            raise ValueError('the search crossed out of the original Arcade matchup')
+        if after[axis] != before[axis]:
+            break
+        before = after
+    else:
+        raise ValueError(f'no observed {axis} change after the command')
+
+    prior_bits = struct.unpack('<I', struct.pack('<f', before[axis]))[0]
+    wanted_bits = struct.unpack('<I', struct.pack('<f', after[axis]))[0]
+    candidates = []
+    pending = None
+    last_bits = None
+    with args.log.open(encoding='utf-8', errors='replace') as stream:
+        for line_number, line in enumerate(stream, 1):
+            match = RAM_WRITE.match(line)
+            if not match:
+                continue
+            pc, pr, dest, bits = (int(field, 16) for field in match.groups())
+            if dest != address:
+                continue
+            if bits == prior_bits:
+                pending = []
+            elif pending is not None and bits != last_bits:
+                pending.append(dict(line=line_number, pc=f'{(pc - 2) & 0x1fffffff:#010x}',
+                                    pr=f'{pr:#010x}', bits=f'{bits:#010x}',
+                                    value=struct.unpack('<f', struct.pack('<I', bits))[0]))
+                if bits == wanted_bits:
+                    candidates.append(pending)
+                    pending = None
+            last_bits = bits
+    if len(candidates) != 1:
+        raise ValueError(f'expected one write sequence joining the two snapshots, found {len(candidates)}')
+    return dict(trace=str(args.trace), log=str(args.log), actor=args.actor, axis=axis,
+                address=f'{address:#010x}', first_pressed_poll=args.press,
+                before={field: before[field] for field in ('poll', 'game_frame', 'motion', axis)},
+                after={field: after[field] for field in ('poll', 'game_frame', 'motion', axis)},
+                writes=candidates[0])
+
+
+def physics_report(native, reference, epsilon, required_events=()):
+    common = sorted(native.keys() & reference.keys())
+    if not common:
+        raise ValueError('the traces have no common ticks and actors')
+    blockers = {}
+    last = max(tick for tick, _ in common)
+    if last == 0 or len(common) != 2 * (last + 1) or native.keys() != reference.keys():
+        blockers['coverage'] = 'unequal, sparse or tick-zero-only traces'
+    metrics = {}
+    for tick, actor in common:
+        key = tick, actor
+        actual, original = native[key], reference[key]
+        if original.get('match') != 'versus_cpu' or not original.get('control_evidence'):
+            blockers.setdefault('control', f"original control is {original.get('match', 'unverified')}")
+        if original.get('clock') != 'retail_frame':
+            blockers.setdefault('clock', 'the original physics frame counter was not verified')
+        for field in ('stage', 'identity', 'input'):
+            if actual[field] != original[field]:
+                blockers.setdefault(field, f'tick {tick}, actor {actor}: {actual[field]} vs {original[field]}')
+        values = {axis: (actual[axis], original[axis]) for axis in WORLD_AXES}
+        if not tick and any(abs(a - b) > epsilon for a, b in values.values()):
+            blockers.setdefault('initial_position', f'actor {actor} starts at a different origin')
+        values['ring_out'] = actual['ring_out'], original['ring_out']
+        previous = tick - 1, actor
+        if previous in native and previous in reference:
+            past_native, past_reference = native[previous], reference[previous]
+            for axis in WORLD_AXES:
+                values['delta_' + axis] = actual[axis] - past_native[axis], original[axis] - past_reference[axis]
+            values['health_loss'] = actual['health'] < past_native['health'], original['health'] < past_reference['health']
+        for field, (a, b) in values.items():
+            difference = abs(a - b)
+            tolerance = epsilon if field in WORLD_AXES or field.startswith('delta_') else 0
+            report = metrics.setdefault(field, dict(samples=0, mismatches=0, max_abs=0, first=None))
+            report['samples'] += 1
+            report['max_abs'] = max(report['max_abs'], difference)
+            if difference > tolerance:
+                report['mismatches'] += 1
+                if report['first'] is None:
+                    report['first'] = dict(tick=tick, actor=actor, native=a, reference=b)
+            if field in EVENTS:
+                for source, occurred in (('native', a), ('reference', b)):
+                    count = source + '_active_samples'
+                    report[count] = report.get(count, 0) + int(occurred)
+                    if occurred:
+                        report.setdefault(source + '_first_active', dict(tick=tick, actor=actor))
+    for field in required_events:
+        if not metrics.get(field, {}).get('reference_active_samples'):
+            blockers.setdefault('event_coverage', []).append(field)
+    mismatch = any(report['mismatches'] for report in metrics.values())
+    status = 'INCOMPARABLE' if blockers else 'DIVERGENT' if mismatch else 'MATCHED_MEASUREMENTS'
+    return dict(status=status, compared_rows=len(common), epsilon=epsilon, blockers=blockers,
+                metrics=metrics, unmapped=UNMAPPED)
+
+
+def comparison(args):
+    native = load_trace(args.native)
+    reference = load_trace(args.reference)
+    result = physics_report(native, reference, args.epsilon, args.require_event)
+    if args.native_neutral and args.reference_neutral:
+        result['response_to_input'] = compare_response(
+            native, reference, load_trace(args.native_neutral), load_trace(args.reference_neutral), args.epsilon)
+    return result
+
+
+def report_exit(result):
+    return {'MATCHED_MEASUREMENTS': 0, 'DIVERGENT': 1, 'INCOMPARABLE': 2}[result['status']]
+
+
+def write_native_input(path, rows):
+    masks = {row['tick']: row['input'] for row in rows if row['actor'] == 0}
+    if len(masks) != max(masks) + 1:
+        raise ValueError('--native-input requires consecutive checkpoints')
+    path.write_text(''.join(f'{masks[tick]:x}\n' for tick in range(1, len(masks))), encoding='ascii')
+
+
+def arcade_check(args):
+    rows, neutral = arcade_rows(args)
+    if any(row['clock'] != 'retail_frame' for row in rows):
+        raise ValueError('the selected Maple polls do not cover consecutive original physics frames')
+    stage = rows[0]['stage']
+    if any(row['stage'] != stage for row in rows):
+        raise ValueError('the selected Arcade window spans multiple stages')
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    args.reference = args.out / 'dreamcast.csv'
+    args.reference_neutral = args.out / 'dreamcast-neutral.csv'
+    args.native = args.out / 'sdl.csv'
+    args.native_neutral = args.out / 'sdl-neutral.csv'
+    write_trace(args.reference, rows)
+    write_trace(args.reference_neutral, neutral)
+
+    env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy')
+    for trace, samples in ((args.native, rows), (args.native_neutral, neutral)):
+        input_path = trace.with_suffix('.txt')
+        write_native_input(input_path, samples)
+        subprocess.run([str(args.exe.resolve()), str(args.assets.resolve()),
+                        '--stage', f'ST{stage:02X}', '--frames', str(args.ticks),
+                        '--physics-input', str(input_path.resolve()), '--physics-trace', str(trace.resolve())],
+                       cwd=ROOT, env=env, check=True, capture_output=True, text=True,
+                       timeout=max(30, args.ticks / 5 + 15))
+    result = comparison(args)
+    result['arcade_case'] = dict(
+        stage=f'ST{stage:02X}', first_poll=args.start, last_poll=args.end,
+        first_frame=rows[0]['game_frame'], last_frame=rows[-1]['game_frame'],
+        pulse_capture=str(args.trace), neutral_capture=str(args.neutral),
+        dreamcast_to_sdl=args.key, executable=str(args.exe), assets=str(args.assets))
+    report_path = args.out / 'report.json'
+    report_path.write_text(json.dumps(result, indent=2, allow_nan=False) + '\n', encoding='utf-8')
+    print(f'{result["status"]}: {report_path}')
+    return report_exit(result)
+
+
+TITLE_POSE = re.compile(
+    r'title pose pair=(\d+) time=(\d+) actor=([01]) motion=([0-9a-f]+) frame=(\d+) yaw=([0-9a-f]+) '
+    r'origin=\(([^)]+)\) pelvis=\(([^)]+)\) wrist_left=\(([^)]+)\) wrist_right=\(([^)]+)\)'
+)
+TITLE_ACTORS = (0x0C1FEFE4, 0x0C20138C)
+TITLE_POINTS = {'origin': 0x10, 'pelvis': 0x1b0,
+                'wrist_left': 0x1b0 + 5 * 64, 'wrist_right': 0x1b0 + 9 * 64}
+TITLE_JOINTS = 18
+TITLE_MATRIX = struct.Struct('<16f')
+
+
+def intro_check(args):
+    reports = []
+    image = args.image.read_bytes()
+    pair_table = TITLE_PAIRS_START - DEFAULT_IMAGE_ADDRESS
+    starts = [149]
+    for pair in range(TITLE_PAIR_COUNT):
+        ticks = struct.unpack_from('<H', image, pair_table + PAIR_SIZE * pair + 2)[0] + 1
+        starts.append(starts[-1] + ticks)
+    inputs = [(False, *row) for row in args.checkpoint] + [(True, *row) for row in args.savestate]
+    if not inputs:
+        raise ValueError('intro-check requires --checkpoint or --savestate')
+    for saved, ta_text, state, log in inputs:
+        ta = int(ta_text)
+        state = Path(state)
+        pair = bisect_right(starts, ta)
+        if not 1 <= pair <= TITLE_PAIR_COUNT:
+            raise ValueError(f'TA {ta} is outside the opening')
+        time = ta - starts[pair - 1] + 1
+        if saved:
+            _, ram, _ = locate_ram(load_state(str(state)), image, DEFAULT_IMAGE_ADDRESS, None)
+        else:
+            pc, _ = entry_registers(state)
+            if pc & 0x1fffffff != 0x0c06d13a:
+                raise ValueError(f'{state}: expected opening draw entry, got PC {pc:#x}')
+            ram = entry_ram(state)
+        next_pair, = struct.unpack('<I', read_ram(ram, NEXT_PAIR, 4))
+        next_time, = struct.unpack('<H', read_ram(ram, CAMERA_TIME, 2))
+        if (next_pair, next_time) != (TITLE_PAIRS_START + pair * PAIR_SIZE, time + 1):
+            raise ValueError(f'{state}: clock does not match TA {ta}, pair {pair}, time {time}')
+        samples = {}
+        matrices = {}
+        source = Path(log).read_text(encoding='utf-8-sig')
+        for match in TITLE_POSE.finditer(source):
+            if (int(match[1]), int(match[2])) == (pair, time):
+                actor = int(match[3])
+                samples[actor] = match.groups()[3:]
+                joints = re.match(r'\r?\ntitle matrices actor=' + str(actor) + r' (.+)', source[match.end():])
+                if joints:
+                    matrices[actor] = tuple(map(float, joints[1].split()))
+        if samples.keys() != {0, 1}:
+            raise ValueError(f'{log}: missing actors for TA {ta}')
+        for actor, address in enumerate(TITLE_ACTORS):
+            base = address - RAM_BASE
+            motion, frame = struct.unpack_from('<2H', ram, base + 0x3c)
+            yaw, = struct.unpack_from('<H', ram, base + 0x1e)
+            sample = samples[actor]
+            observed = int(sample[0], 16), int(sample[1]), int(sample[2], 16)
+            errors = {}
+            for (point, offset), values in zip(TITLE_POINTS.items(), sample[3:]):
+                actual = tuple(map(float, values.split(',')))
+                original = struct.unpack_from('<3f', ram, base + offset)
+                errors[point] = max(abs(a - b) for a, b in zip(actual, original))
+            result = {'ta': ta, 'pair': pair, 'actor': actor, 'motion': f'{motion:04x}', 'frame': frame,
+                      'yaw': f'{yaw:04x}', 'same_motion_frame_yaw': observed == (motion, frame, yaw),
+                      'max_axis_error': errors}
+            if args.joints:
+                joints = matrices.get(actor, ())
+                if len(joints) != TITLE_JOINTS * 16 or not all(map(math.isfinite, joints)):
+                    raise ValueError(f'{log}: missing or invalid joint matrices for actor {actor}')
+                rotations, translations = [], []
+                for joint in range(TITLE_JOINTS):
+                    original = TITLE_MATRIX.unpack_from(ram, base + 0x180 + joint * TITLE_MATRIX.size)
+                    errors_by_word = [abs(value - joints[joint * 16 + word]) for word, value in enumerate(original)]
+                    rotations.append(max(errors_by_word[word] for word in (0, 1, 2, 4, 5, 6, 8, 9, 10)))
+                    translations.append(max(errors_by_word[12:15]))
+                result['joint_rotation_errors'] = rotations
+                result['joint_translation_errors'] = translations
+            reports.append(result)
+    max_error = max(max(row['max_axis_error'].values()) for row in reports)
+    summary = {'max_axis_error': max_error}
+    if args.joints:
+        for field in ('joint_rotation_errors', 'joint_translation_errors'):
+            summary['max_' + field.removesuffix('_errors') + '_error'] = max(max(row[field]) for row in reports)
+    passed = max(summary.values()) <= args.epsilon and all(row['same_motion_frame_yaw'] for row in reports)
+    print(json.dumps({'passed': passed, **summary, 'tolerance': args.epsilon, 'actors': reports},
+                     indent=2, allow_nan=False))
+    return 0 if passed else 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    retail = commands.add_parser('retail', help='export original physics values from a motion-timeline capture')
+    retail.add_argument('timeline', type=Path, help='motion_timeline.json from native_motion_timeline_probe.py')
+    retail.add_argument('out', type=Path)
+    retail.add_argument('--image', type=Path, default=ROOT / 'extract/exe/1ST_READ.unsc.bin')
+    retail.add_argument('--native-input', type=Path, help='write the translated masks for vf3port --physics-input')
+    retail.add_argument('--control-evidence', help='reference for a verified live human-vs-CPU round')
+    retail.add_argument('--key', action='append', default=[], metavar='DREAMCAST_BIT:NATIVE_MASK')
+    retail.add_argument('--input-lag', type=int, help='verified tick offset from KEYF event to sampled tick')
+    arcade = commands.add_parser('arcade', help='validate control against a neutral Maple poll replay')
+    arcade.add_argument('trace', type=Path)
+    arcade.add_argument('neutral', type=Path)
+    arcade.add_argument('out', type=Path)
+    arcade.add_argument('--start', type=int, required=True, help='first port-A poll')
+    arcade.add_argument('--end', type=int, required=True, help='last port-A poll, inclusive')
+    arcade.add_argument('--key', action='append', default=[], metavar='DREAMCAST_BIT:NATIVE_MASK')
+    arcade.add_argument('--native-input', type=Path)
+    arcade.add_argument('--neutral-out', type=Path, help='export the aligned neutral trace')
+    diff = commands.add_parser('compare', help='report first divergence and coverage as JSON')
+    diff.add_argument('native', type=Path)
+    diff.add_argument('reference', type=Path)
+    diff.add_argument('--epsilon', type=float, default=0, help='optional world-unit tolerance')
+    diff.add_argument('--native-neutral', type=Path)
+    diff.add_argument('--reference-neutral', type=Path)
+    check = commands.add_parser('arcade-check', help='run both SDL replays against captured Arcade rounds')
+    check.add_argument('trace', type=Path)
+    check.add_argument('neutral', type=Path)
+    check.add_argument('out', type=Path)
+    check.add_argument('--start', type=int, help='first Maple poll (default: first active Arcade poll)')
+    check.add_argument('--ticks', type=int, required=True, help='number of physics updates after tick zero')
+    check.add_argument('--key', action='append', default=[], metavar='DREAMCAST_BIT:NATIVE_MASK')
+    check.add_argument('--exe', type=Path, default=ROOT / 'build/vf3port.exe')
+    check.add_argument('--assets', type=Path, default=ROOT / 'build/vf3_assets.vfa')
+    check.add_argument('--epsilon', type=float, default=0, help='optional world-unit tolerance')
+    intro = commands.add_parser('intro-check', help='verify both SDL actors against retail opening transforms')
+    intro.add_argument('--checkpoint', nargs=3, action='append', default=[],
+                       metavar=('TA', 'STATE', 'SDL_LOG'))
+    intro.add_argument('--savestate', nargs=3, action='append', default=[], metavar=('TA', 'STATE', 'SDL_LOG'))
+    intro.add_argument('--image', type=Path, default=ROOT / 'extract/gamedata/1ST_READ.BIN')
+    intro.add_argument('--joints', action='store_true', help='also compare rotation and translation of all 18 joints')
+    intro.add_argument('--epsilon', type=float, default=1e-5, help='maximum error on each world axis')
+    root = commands.add_parser('root-writes', help='identify the writes leading to the first observed Arcade coordinate change')
+    root.add_argument('trace', type=Path, help='arcade_polls.csv from the same interpreter run as the log')
+    root.add_argument('log', type=Path, help='run.log with --reference-write-range')
+    root.add_argument('--press', type=int, required=True, help='first live Maple poll with the command')
+    root.add_argument('--end', type=int, required=True, help='last Maple poll to search')
+    root.add_argument('--actor', type=int, default=0, choices=(0, 1))
+    root.add_argument('--actor-address', type=integer, required=True, help='retail actor base address')
+    root.add_argument('--axis', default='x', choices=WORLD_AXES)
+    for command in (diff, check):
+        command.add_argument('--require-event', action='append', default=[], choices=EVENTS,
+                             help='require an observed event of this type in the original case')
+    args = parser.parse_args()
+    try:
+        if args.command in ('compare', 'arcade-check', 'intro-check'):
+            if not math.isfinite(args.epsilon) or args.epsilon < 0:
+                raise ValueError('epsilon must be finite and nonnegative')
+        if args.command == 'arcade-check':
+            return arcade_check(args)
+        if args.command == 'intro-check':
+            return intro_check(args)
+        if args.command == 'root-writes':
+            print(json.dumps(root_writes(args), indent=2, allow_nan=False))
+            return 0
+        if args.command == 'compare':
+            if bool(args.native_neutral) != bool(args.reference_neutral):
+                raise ValueError('provide both neutral replays for response comparison')
+            result = comparison(args)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return report_exit(result)
+        if args.command == 'arcade':
+            rows, controls = arcade_rows(args)
+            if args.neutral_out:
+                write_trace(args.neutral_out, controls)
+        else:
+            rows = list(retail_rows(args))
+        if args.native_input:
+            write_native_input(args.native_input, rows)
+        write_trace(args.out, rows)
+        print(f'{args.out}: {len(rows)} original actor samples')
+        return 0
+    except subprocess.CalledProcessError as error:
+        parser.exit(3, f'physics_audit: SDL exited with code {error.returncode}\n{error.stderr}')
+    except subprocess.TimeoutExpired as error:
+        parser.exit(3, f'physics_audit: SDL did not finish its replay in {error.timeout:g} seconds\n')
+    except (OSError, ValueError, KeyError, AttributeError, OverflowError, struct.error) as error:
+        parser.exit(3, f'physics_audit: {error}\n')
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

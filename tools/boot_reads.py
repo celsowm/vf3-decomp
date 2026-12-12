@@ -25,6 +25,7 @@ Usage:
     python tools/boot_reads.py <reference.log> [port.log] [--iso rom/track03.bin]
 """
 import argparse
+from bisect import bisect_right
 import os
 import re
 import struct
@@ -32,6 +33,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import iso9660 as I
+from title_timing_compare import REFERENCE as TA_RE, SCENE
 
 # "SPI_CD_READ - Sector=45166 Size=1/2048 DMA=1" - the guest's request
 REF_REQ_RE = re.compile(r"SPI_CD_READ - Sector=(\d+) Size=(\d+)/(\d+)")
@@ -118,6 +120,54 @@ def reios_requests(path):
     return reads, cycles
 
 
+def title_cycle(path, frame):
+    """Resolve the TA marker in the same capture as the GD-ROM requests."""
+    with open(path, encoding="utf-8", errors="replace") as log:
+        for line in log:
+            match = TA_RE.search(line)
+            if match and int(match[1]) == frame:
+                return int(match[2])
+    return None
+
+
+def show_title_timeline(path, reads, cycles, files):
+    """Correlate retail scene transitions and file requests by SH-4 cycle."""
+    markers = []
+    with open(path, encoding="utf-8", errors="replace") as log:
+        for line in log:
+            title, scene = TA_RE.search(line), SCENE.search(line)
+            if title and scene:
+                index, cycle = map(int, title.groups())
+                state, next_state, substate, countdown = map(int, scene.groups())
+                markers.append((index, cycle, state, next_state, substate, countdown))
+    if not markers or not reads:
+        raise ValueError("title timeline requires title markers and REIOS reads from the same capture")
+    if any(before[0] >= after[0] or before[1] > after[1]
+           for before, after in zip(markers, markers[1:])):
+        raise ValueError("title markers must be ordered by increasing TA index and cycle")
+
+    boundaries = [cycle for _, cycle, *_ in markers]
+    events = []
+    previous = None
+    for index, cycle, state, next_state, substate, countdown in markers:
+        scene = (state, next_state, substate)
+        if scene != previous:
+            events.append((cycle, index, f"scene {state} next {next_state} sub {substate} countdown {countdown}"))
+            previous = scene
+    for (fad, _, _, length), cycle in zip(reads, cycles):
+        position = bisect_right(boundaries, cycle) - 1
+        index = markers[position][0] if position >= 0 else None
+        filename, _, offset = owner(files, fad)
+        location = f"{filename} + {offset}" if filename else f"FAD {fad:#x}"
+        events.append((cycle, index, f"DMA {location} ({length} bytes)"))
+
+    print(f"TA coverage: {markers[0][0]}..{markers[-1][0]} ({len(markers)} markers)")
+    print(f"{'SH-4 cycle':>12} {'prev. TA':>8}  event")
+    for cycle, index, description in sorted(events, key=lambda row: row[0]):
+        ta = str(index) if index is not None else "-"
+        print(f"{cycle:12d} {ta:>8}  {description}")
+
+
 def show(label, reads, files, limit, cycles=None):
     print(f"=== {label}: {len(reads)} requests ===")
     clock_header = f"{'SH-4 cycle':>12} " if cycles is not None else ""
@@ -145,18 +195,44 @@ def main():
                     help="show timing deltas between successive matched DMA requests")
     ap.add_argument("--skip-reference", type=int, default=0,
                     help="skip the BIOS reads that precede the game's entry")
+    ap.add_argument("--through-ta", type=int, metavar="FRAME",
+                    help="list REIOS reads through a title TA marker in the same capture")
+    ap.add_argument("--title-timeline", action="store_true",
+                    help="list scene transitions and REIOS reads together in capture order")
     a = ap.parse_args()
-
-    files = volume(a.iso)
-    print(f"volume: {len(files)} files")
 
     if a.skip_reference < 0:
         ap.error("--skip-reference cannot be negative")
+    if a.title_timeline and (a.port or a.reference_format != "reios" or
+                            a.through_ta is not None or a.skip_reference):
+        ap.error("--title-timeline requires a single unfiltered REIOS capture")
     if a.intervals and (not a.port or a.reference_format != "reios" or a.port_format != "clocked"):
         ap.error("--intervals requires reference and port DMA cycle logs (reios and clocked)")
+    cutoff = None
+    if a.through_ta is not None:
+        if a.port or a.reference_format != "reios":
+            ap.error("--through-ta requires a single REIOS capture")
+        cutoff = title_cycle(a.reference, a.through_ta)
+        if cutoff is None:
+            ap.error(f"TA {a.through_ta} is missing from the reference capture")
+
+    files = volume(a.iso)
+    print(f"volume: {len(files)} files")
     cycles = None
     if a.reference_format == "reios":
         rr, cycles = reios_requests(a.reference)
+        if a.title_timeline:
+            try:
+                show_title_timeline(a.reference, rr, cycles, files)
+            except ValueError as exc:
+                ap.error(str(exc))
+            return 0
+        if cutoff is not None:
+            if not rr:
+                ap.error("the reference capture has title markers but no REIOS reads")
+            end = sum(cycle <= cutoff for cycle in cycles)
+            rr, cycles = rr[:end], cycles[:end]
+            print(f"read cutoff: TA {a.through_ta} at SH-4 cycle {cutoff}")
         cycles = cycles[a.skip_reference:]
     else:
         load_reference = ref_requests if a.reference_format == "flycast" else port_requests

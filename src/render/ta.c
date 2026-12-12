@@ -189,6 +189,26 @@ static vf3_ta_vertex *push_vertices(vf3_ta_list *list, unsigned count)
     return vertices;
 }
 
+uint8_t vf3_ta_colour_u8(float value)
+{
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    /* The reference's colour conversion indexes on the upper halfword. */
+    bits &= 0xffff0000u;
+    memcpy(&value, &bits, sizeof value);
+    if (!(value <= 1.0f)) return 255;
+    if (value <= 0.0f) return 0;
+    return (uint8_t)(value * 255.0f);
+}
+
+static uint32_t float_colour(const uint32_t *words)
+{
+    return (uint32_t)vf3_ta_colour_u8(f32(words[0])) << 24 |
+           (uint32_t)vf3_ta_colour_u8(f32(words[1])) << 16 |
+           (uint32_t)vf3_ta_colour_u8(f32(words[2])) << 8 |
+           (uint32_t)vf3_ta_colour_u8(f32(words[3]));
+}
+
 /* Decode one vertex from its words into a vertex.
  *
  * `w` points at the first word of the vertex (the position), and `words` is
@@ -205,12 +225,7 @@ static void decode_vertex(unsigned vtype, const uint32_t *w, int have_next, vf3_
         v->colour = w[5];
         break;
     case VF3_TA_V_PLAIN_FLOAT:
-        /* the colour's four floats follow the position in the same block:
-         * alpha, red, green, blue */
-        v->colour = 0xFF000000u | ((uint32_t)(f32(w[4]) * 255.0f) << 16) |
-                                ((uint32_t)(f32(w[5]) * 255.0f) << 8) |
-                                 (uint32_t)(f32(w[6]) * 255.0f);
-        v->offset_colour = 0xFF000000u;
+        v->colour = float_colour(w + 3);
         break;
     case VF3_TA_V_PLAIN_INTENSITY:
         v->intensity = f32(w[5]);
@@ -231,25 +246,16 @@ static void decode_vertex(unsigned vtype, const uint32_t *w, int have_next, vf3_
         v->u = f32(w[3]);
         v->v = f32(w[4]);
         if (have_next) {
-            /* the second block: the base colour's alpha, red, green, blue */
-            v->colour = 0xFF000000u | ((uint32_t)(f32(w[8]) * 255.0f) << 16) |
-                                    ((uint32_t)(f32(w[9]) * 255.0f) << 8) |
-                                     (uint32_t)(f32(w[10]) * 255.0f);
-            v->offset_colour = 0xFF000000u | ((uint32_t)(f32(w[12]) * 255.0f) << 16) |
-                                          ((uint32_t)(f32(w[13]) * 255.0f) << 8) |
-                                           (uint32_t)(f32(w[14]) * 255.0f);
+            v->colour = float_colour(w + 7);
+            v->offset_colour = float_colour(w + 11);
         }
         break;
     case VF3_TA_V_TEXT_FLOAT_16:
         v->v = ta_f16((uint16_t)w[3]);
         v->u = ta_f16((uint16_t)(w[3] >> 16));
         if (have_next) {
-            v->colour = 0xFF000000u | ((uint32_t)(f32(w[8]) * 255.0f) << 16) |
-                                    ((uint32_t)(f32(w[9]) * 255.0f) << 8) |
-                                     (uint32_t)(f32(w[10]) * 255.0f);
-            v->offset_colour = 0xFF000000u | ((uint32_t)(f32(w[12]) * 255.0f) << 16) |
-                                          ((uint32_t)(f32(w[13]) * 255.0f) << 8) |
-                                           (uint32_t)(f32(w[14]) * 255.0f);
+            v->colour = float_colour(w + 7);
+            v->offset_colour = float_colour(w + 11);
         }
         break;
     case VF3_TA_V_TEXT_INTENSITY:

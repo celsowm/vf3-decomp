@@ -35,23 +35,10 @@ int vf3_native_wolf_body_init(SDL_Renderer *renderer,
     const void *pol, uint32_t pol_size, const void *tex, size_t tex_size,
     vf3_fighter_raster *raster, vf3_fighter_view *out)
 {
-    /* ROB_WO2 slot 0, first display pass at 0x8C0B17C8. Each arm
-     * reuses the queue after the jacket and each leg after the pelvis. */
-    static const PolLinkNode body[] = {
-        {0x0ce0u,  0, POL_LINK_PUSH_AFTER},
-        {0x0fa0u,  2, POL_LINK_POP_BEFORE | POL_LINK_PUSH_BEFORE},
-        {0x1828u,  3, 0},
-        {0x1ad0u,  4, 0},
-        {0x1d80u,  6, POL_LINK_POP_BEFORE | POL_LINK_PUSH_BEFORE},
-        {0x2620u,  7, 0},
-        {0x28c8u,  8, 0},
-        {0x2d58u, 10, POL_LINK_POP_BEFORE},
-        {0x3668u, 11, POL_LINK_PUSH_AFTER},
-        {0x3b28u, 12, 0},
-        {0x3e08u, 13, 0},
-        {0x42c8u, 15, POL_LINK_POP_BEFORE},
-        {0x45a8u, 16, 0},
-    };
+    PolLinkNode body[POL_FIGHTER_LINK_COUNT];
+    const int rc = pol_fighter_links(pol, pol_size, body);
+    if (rc != 0)
+        return rc;
     return vf3_fighter_view_init_linked(renderer, pol, pol_size, tex, tex_size,
                                         raster, body, SDL_arraysize(body), out);
 }

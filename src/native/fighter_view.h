@@ -8,6 +8,7 @@
 #include "fight_camera.h"
 #include "pol_mesh.h"
 #include "terrain_height.h"
+#include "title_records.h"
 
 typedef struct vf3_stage_camera vf3_stage_camera;
 
@@ -131,6 +132,12 @@ int vf3_fighter_view_queue_mesh(vf3_fighter_mesh_draw *draws,
 int vf3_fighter_view_queue_links(vf3_fighter_mesh_draw *draws,
     size_t *count, size_t capacity, vf3_fighter_view *view,
     const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], const float scene_matrix[16]);
+/* Queue the ordinary rigid attachment slots for the supplied body layout.
+ * The articulated hands use separate joint chains. */
+int vf3_fighter_view_queue_title_parts(vf3_fighter_mesh_draw *draws,
+    size_t *count, size_t capacity, vf3_fighter_view *body, vf3_fighter_view *head,
+    uint32_t body_start, const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
+    const float scene_matrix[16]);
 int vf3_fighter_view_draw_queued(SDL_Renderer *renderer, const vf3_fighter_mesh_draw *draws,
     size_t count, const vf3_native_fighter *fighter,
     const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], const float scene_matrix[16],
@@ -185,11 +192,15 @@ typedef struct {
 bool vf3_stage_heightmap_open(vf3_stage_heightmap *map, uint8_t stage,
                               const void *data, size_t size);
 float vf3_stage_height(const vf3_stage_heightmap *map, float x, float z);
+/* Convert an active opening placement to world coordinates on ST0C. */
+bool vf3_stage_title_position(const vf3_stage_heightmap *terrain,
+    const vf3_title_placement *placement, float position[3]);
 
 /* Anchors have already converted world Z to camera-space Z. */
 vf3_stage_camera vf3_stage_camera_track(vf3_stage_camera camera,
     const vf3_stage_heightmap *terrain, const float anchors[2][3],
     const uint8_t kinds[2], bool snap);
+vf3_stage_camera vf3_stage_camera_look_at(const float eye[3], const float target[3], uint16_t lens);
 vf3_stage_camera vf3_stage_camera_blend(vf3_stage_camera previous,
     vf3_stage_camera current, float alpha);
 vf3_stage_projection vf3_stage_project(const vf3_stage_camera *camera,

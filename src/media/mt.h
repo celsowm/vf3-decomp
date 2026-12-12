@@ -7,6 +7,7 @@
 #define VF3_MT_H
 
 #include <stddef.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #define MT_SLOTS     8880
@@ -29,6 +30,7 @@ typedef struct {
     uint32_t motion_id;
     uint32_t source_offsets[3];
     uint16_t descriptor_word;
+    uint16_t initial_cycle;
     uint8_t  ops[MT_MOTION_CHANNELS];
     const uint8_t *counts;
     size_t counts_size;
@@ -37,6 +39,50 @@ typedef struct {
     const uint8_t *tuples;
     size_t tuples_size;
 } MtMotionView;
+
+typedef struct {
+    unsigned hand;
+    uint8_t pose;
+    uint16_t duration;
+} MtHandEvent;
+
+/* Read the seven-byte hand event from a MOTHEAD command stream. The hand
+ * index accounts for the actor's current hand swap. */
+bool mt_hand_event_read(const void *data, size_t size, bool hands_swapped,
+                        MtHandEvent *out);
+
+typedef struct {
+    const uint8_t *file;
+    size_t next, end;
+} MtHeadCursor;
+
+typedef struct {
+    const uint8_t *data;
+    size_t offset, size;
+    uint16_t frame;
+} MtHeadCommand;
+
+enum {
+    MT_HEAD_INVALID = -2, MT_HEAD_UNSUPPORTED = -1, MT_HEAD_DONE = 0,
+    MT_HEAD_WAIT = 1, MT_HEAD_COMMAND = 2
+};
+
+/* Locate a one-based motion's command stream in retail MOTHEAD.BIN.
+ * Open returns zero on success. Next reports the pending or emitted
+ * command and moves the cursor only when the command is due and its
+ * layout is known. A zero opcode terminates the stream. */
+int mt_head_open(const void *data, size_t size, unsigned motion_id, MtHeadCursor *out);
+typedef struct {
+    uint32_t flags;
+    uint16_t loop_seed;
+} MtHeadMotionInfo;
+
+/* Read the header values copied to actor +0x1a04 and +0x1a1a. */
+bool mt_head_motion_info(const void *data, size_t size, unsigned motion_id,
+                         MtHeadMotionInfo *out);
+/* Find the initialization opcode 1 and read its linked motion ID. */
+int mt_head_initial_link(const void *data, size_t size, unsigned motion_id, uint16_t *linked);
+int mt_head_next(MtHeadCursor *cursor, uint32_t frame, MtHeadCommand *out);
 
 /* Returns 0 on success, -1 for bad arguments/short table, -2 for an empty
  * table, and -3 when a nonzero slot points outside the payload. */
@@ -48,8 +94,8 @@ int      mt_record(const MtFile *f, uint32_t slot, uint32_t *off_out,
 /* Resolve one one-based runtime motion ID into its three source streams.
  * The MT slot table is addressed as 2,960 rows of three u32 offsets. The
  * evaluator pre-increments its cursor from source_offsets[0]+17, so the
- * returned counts slice begins at +18. This does not infer a cycle:
- * the frame period is runtime state (actor+0x1A00), not this file descriptor.
+ * returned counts slice begins at +18. The motion installer seeds the
+ * actor's cycle from the low 12 bits of the first descriptor word.
  * Returns 0 on success, -1 for invalid arguments/ID, -2 for an empty motion,
  * and -3 for malformed or truncated source streams. */
 int      mt_motion_view(const MtFile *f, uint32_t motion_id,

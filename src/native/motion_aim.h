@@ -33,6 +33,7 @@ typedef struct vf3_native_aim {
     uint32_t gbr;            /* the GBR register (guest r59 / VBR sibling) */
     uint32_t bank[8];        /* the banked r0..r7 (the bank switch) */
     uint32_t macl;           /* saved MACL value for integer multiply helpers */
+    const uint32_t *recorded_facing; /* final heading/pitch for opening pose replay */
     /* guest->native call dispatcher: the render walkers call functions through
      * tables (GBR[+12], the writer table); the native port routes each target
      * through this hook, which maps the guest address to a native function. */

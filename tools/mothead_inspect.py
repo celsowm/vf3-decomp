@@ -2,8 +2,8 @@
 """Inspect MOTHEAD.BIN's leading u32 offset table and bounded records.
 
 The table boundary is inferred from the first nonzero word outside the file;
-every preceding entry is checked as an in-file record offset. Record fields
-remain unnamed until independently identified.
+every preceding entry is checked as an in-file record offset. The clock
+verification reads register captures at the command cursor and comparison.
 
 Examples:
   python tools/mothead_inspect.py extract/gamedata/MOTHEAD.BIN --limit 24
@@ -18,8 +18,12 @@ import argparse
 import json
 from collections import defaultdict
 from pathlib import Path
+import re
 import struct
+import subprocess
 import sys
+
+from state_ram import entry_registers
 
 
 def parse(data: bytes) -> tuple[int, int, list[int], list[dict[str, object]], dict[str, object]]:
@@ -106,6 +110,43 @@ def u16_number(text: str) -> int:
     return value
 
 
+def verify_motion_clock(data, records, capture, base, motion_ids, native, archive):
+    streams = []
+    for motion_id in motion_ids:
+        row = next((item for item in records if motion_id - 1 in item["table_rows"]), None)
+        if row is None:
+            raise ValueError(f"motion {motion_id:#x} has no offset-table record")
+        streams.append((motion_id, row, []))
+
+    checkpoints = re.compile(r"\[vf3dump\] wrote .*?(reference_state\.bin\.(0c0ae2a0|0c0ae2c8)\.\d{6}) at pc")
+    pending = None
+    for match in checkpoints.finditer((capture / "run.log").read_text(encoding="utf-8", errors="replace")):
+        pc, regs = entry_registers(capture / match[1])
+        if (pc & 0x1fffffff) != int(match[2], 16):
+            raise ValueError(f"checkpoint PC differs from the capture log for {match[1]}")
+        if match[2] == "0c0ae2a0":
+            pending = regs
+            continue
+        if pending is None or pending[4] != regs[4] or pending[6] != regs[6] or pending[15] != regs[15] + 4:
+            raise ValueError(f"timing comparison has no matching command cursor for {match[1]}")
+        offset = (pending[7] & 0x1fffffff) - base
+        pending = None
+        frame, due, opcode = regs[2], regs[1], regs[7]
+        for _, row, probes in streams:
+            if row["offset"] <= offset < row["end"]:
+                if offset + 3 > row["end"] or data[offset] != opcode or struct.unpack_from("<H", data, offset + 1)[0] != due:
+                    raise ValueError(f"live command header differs from the file at {offset:#x}")
+                probes.append(f"{offset:x} {opcode:x} {frame} {due} {int(frame >= due)}")
+
+    for motion_id, _, probes in streams:
+        if not probes:
+            raise ValueError(f"motion {motion_id:#x} has no clock checkpoints")
+        result = subprocess.run([str(native), "--motion-clock", hex(motion_id), str(archive)],
+                                input=f"{len(probes)}\n" + "\n".join(probes) + "\n",
+                                text=True, capture_output=True, check=True)
+        print(result.stdout.strip())
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", type=Path, help="extracted MOTHEAD.BIN")
@@ -118,6 +159,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--find-u16", type=u16_number, action="append",
                         help="find this u16 value in candidate record spans; may be repeated")
     parser.add_argument("--json", action="store_true", help="emit JSON")
+    parser.add_argument("--clock-capture", type=Path, help="verify command timing against cursor and compare snapshots")
+    parser.add_argument("--motion-id", type=u16_number, action="append",
+                        help="show the record for this one-based motion ID, or verify its clock")
+    parser.add_argument("--ram-base", type=lambda value: int(value, 0), help="recorded MOTHEAD.BIN RAM load address")
+    parser.add_argument("--native", type=Path, default=Path("build/vf3nativeviewtest.exe"))
+    parser.add_argument("--archive", type=Path, default=Path("build/vf3_assets.vfa"))
     args = parser.parse_args(argv)
     if args.limit is not None and args.limit < 0:
         parser.error("--limit must be nonnegative")
@@ -129,9 +176,19 @@ def main(argv: list[str] | None = None) -> int:
     try:
         data = args.file.read_bytes()
         first_value, candidate_count, offsets, rows, stats = parse(data)
+        if args.clock_capture:
+            if not args.motion_id or args.ram_base is None:
+                parser.error("--clock-capture requires --motion-id and --ram-base")
+            verify_motion_clock(data, rows, args.clock_capture, args.ram_base,
+                                args.motion_id, args.native, args.archive)
+            return 0
         unique_record_count = len(rows)
         matches = find_u16(data, rows, set(args.find_u16 or []))
         selected = set(args.record or [])
+        for motion_id in args.motion_id or []:
+            if not 1 <= motion_id <= candidate_count or not offsets[motion_id - 1]:
+                raise ValueError(f"motion {motion_id:#x} has no offset-table record")
+            selected.add(offsets[motion_id - 1])
         if selected:
             known = {row["offset"] for row in rows}
             missing = sorted(selected - known)
@@ -141,6 +198,9 @@ def main(argv: list[str] | None = None) -> int:
             rows = [row for row in rows if row["offset"] in selected]
         elif not args.all:
             rows = rows[:24 if args.limit is None else args.limit]
+    except subprocess.CalledProcessError as exc:
+        print(f"mothead_inspect: {exc.stderr.strip() or exc}", file=sys.stderr)
+        return 1
     except (OSError, ValueError, struct.error) as exc:
         print(f"mothead_inspect: {exc}", file=sys.stderr)
         return 1
@@ -162,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
         "notes": [
             "The in-file prefix is a heuristic for the offset-table extent, not a proven format boundary.",
             "Candidate record spans end at the next unique offset; a pointer may target an interior address.",
-            "No row or payload field is assigned action, character, or motion semantics.",
+            "This inventory identifies rows and payloads by offset.",
         ],
     }
     if args.json:

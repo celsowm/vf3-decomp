@@ -6,6 +6,9 @@
 #include "wolf_parts.h"
 #include "matrix.h"
 #include "motion_pose.h"
+#include "native_port_hud.h"
+#include "pose_data.h"
+#include "title_records.h"
 
 #include <errno.h>
 #include <math.h>
@@ -40,6 +43,162 @@ static void release(blob *b)
     free(b->data);
     b->data = NULL;
     b->size = 0;
+}
+
+static size_t count_overlay(SDL_Surface *surface, SDL_Rect region)
+{
+    size_t lit = 0;
+    for (int y = region.y; y < region.y + region.h; ++y) {
+        const uint32_t *row = (const uint32_t *)((const uint8_t *)surface->pixels + y * surface->pitch);
+        for (int x = region.x; x < region.x + region.w; ++x)
+            lit += (row[x] & 0xffffffu) != 0;
+    }
+    return lit;
+}
+
+static int check_title_overlay(const char *path)
+{
+    vf3_asset_pack pack;
+    blob common = {0}, font = {0};
+    SDL_Surface *surface = NULL;
+    SDL_Renderer *renderer = NULL;
+    SDL_Texture *atlas = NULL, *wordmark = NULL, *credits = NULL;
+    int failed = 1;
+    if (vf3_asset_pack_open(&pack, path) != 0)
+        return failed;
+    if (load(&pack, "CP_GM_J.BIN", &common) != 0 || load(&pack, "CP_ASC.BIN", &font) != 0)
+        goto done;
+    surface = SDL_CreateSurface(640, 480, SDL_PIXELFORMAT_ARGB8888);
+    renderer = surface ? SDL_CreateSoftwareRenderer(surface) : NULL;
+    if (!renderer)
+        goto done;
+    atlas = vf3_port_hud_load(renderer, common.data, common.size, false);
+    wordmark = vf3_port_hud_load(renderer, font.data, font.size, true);
+    credits = vf3_port_title_credits_load(renderer, font.data, font.size);
+    if (!atlas || !wordmark || !credits || !SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255))
+        goto done;
+    const SDL_Rect prompt_box = {206, 397, 239, 31};
+    const SDL_Rect credits_box = {10, 427, 177, 31};
+    const SDL_Rect wordmark_box = {454, 367, 166, 91};
+    const unsigned ticks[] = {0, 71, 72, 95, 96};
+    const bool visible[] = {true, true, false, false, true};
+    for (size_t i = 0; i < SDL_arraysize(ticks); ++i) {
+        if (!SDL_RenderClear(renderer) ||
+            !vf3_port_title_overlay(renderer, atlas, wordmark, credits, ticks[i], 640, 480) ||
+            !SDL_RenderPresent(renderer) || !SDL_LockSurface(surface))
+            goto done;
+        const size_t prompt = count_overlay(surface, prompt_box);
+        const size_t left = count_overlay(surface, credits_box);
+        const size_t right = count_overlay(surface, wordmark_box);
+        SDL_UnlockSurface(surface);
+        if ((visible[i] ? prompt < 100 : prompt != 0) || left < 100 || right < 100)
+            goto done;
+    }
+    puts("title overlay: disc textures render in all three reference regions with the expected blink");
+    failed = 0;
+done:
+    if (failed)
+        fprintf(stderr, "title overlay: render check failed: %s\n", SDL_GetError());
+    SDL_DestroyTexture(credits);
+    SDL_DestroyTexture(wordmark);
+    SDL_DestroyTexture(atlas);
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroySurface(surface);
+    release(&font);
+    release(&common);
+    vf3_asset_pack_close(&pack);
+    return failed;
+}
+
+static int check_title_camera(const char *path)
+{
+    static const int16_t angles[][2] = {
+        {-1242, -4833}, {-1241, 416}, {33, 14425}, {853, 28950},
+        {-1757, 17368}, {-1744, -31810}, {1924, -10918}
+    };
+    static const float measured[][16] = {
+        {0.894556701f, 0.0530955605f, -0.443789691f, 0, 0, 0.992918968f, 0.118794084f, 0,
+         0.446954608f, -0.106268041f, 0.888222277f, 0, 0.443193883f, -10.7416029f, -52.6327515f, 1},
+        {0.999204755f, -0.00473287189f, 0.0395910367f, 0, 0, 0.992930293f, 0.11869888f, 0,
+         -0.0398729295f, -0.118604481f, 0.992140651f, 0, -0.480690986f, -10.7201281f, -8.4218111f, 1}
+    };
+    vf3_asset_pack pack;
+    blob raw = {0};
+    if (vf3_asset_pack_open(&pack, path) != 0)
+        return 1;
+    const int loaded = load(&pack, VF3_TITLE_ASSET_NAME, &raw);
+    vf3_asset_pack_close(&pack);
+
+    vf3_title_data title;
+    vf3_title_pair_offsets pair;
+    int failed = loaded != 0 || !vf3_title_data_open(raw.data, raw.size, &title) ||
+                 !vf3_title_data_pair_offsets(&title, 0, &pair);
+    float largest_error = 0.0f;
+    for (size_t i = 0; !failed && i < sizeof angles / sizeof angles[0]; ++i) {
+        vf3_title_camera_record record;
+        if (!vf3_title_camera_read(title.camera_data, title.camera_size,
+                                   pair.camera_offset + i * VF3_TITLE_CAMERA_RECORD_SIZE, &record)) {
+            failed = 1;
+            break;
+        }
+        const vf3_stage_camera camera = vf3_stage_camera_look_at(record.eye, record.target, 0x2000u);
+        if (camera.filter.pitch != angles[i][0] || camera.filter.yaw != angles[i][1]) {
+            fprintf(stderr, "title camera %zu: got pitch %d yaw %d, expected %d and %d\n",
+                    i, camera.filter.pitch, camera.filter.yaw, angles[i][0], angles[i][1]);
+            failed = 1;
+        }
+        if (i < sizeof measured / sizeof measured[0]) {
+            for (size_t word = 0; word < 16; ++word)
+                largest_error = fmaxf(largest_error, fabsf(camera.view[word] - measured[i][word]));
+        }
+    }
+    release(&raw);
+    printf("title camera: largest matrix error %.9g\n", (double)largest_error);
+    return failed || largest_error > 0.00002f;
+}
+
+static int check_title_placements(const char *path)
+{
+    /* Actor XYZ and yaw at 0x0c097040 before the first opening update. */
+    static const float expected[2][3] = {
+        {0.135234996676445f, 8.989997863769531f, -3.238115072250366f},
+        {1.194098949432373f, 8.989997863769531f, -4.0266571044921875f},
+    };
+    static const uint16_t yaw[] = {0xda16u, 0x5a15u};
+    vf3_asset_pack pack;
+    blob records = {0}, collision = {0};
+    if (vf3_asset_pack_open(&pack, path) != 0)
+        return 1;
+    const bool loaded = load(&pack, VF3_TITLE_ASSET_NAME, &records) == 0 &&
+                        load(&pack, "ST0C.CLI", &collision) == 0;
+    vf3_asset_pack_close(&pack);
+
+    vf3_title_data title;
+    vf3_stage_heightmap terrain;
+    bool valid = loaded && vf3_title_data_open(records.data, records.size, &title) &&
+                 vf3_stage_heightmap_open(&terrain, 0x0c, collision.data, collision.size);
+    float max_height_error = 0.0f;
+    for (unsigned actor = 0; valid && actor < 2; ++actor) {
+        vf3_title_placement record;
+        float position[3];
+        valid = vf3_title_data_placement(&title, 0, actor, 0, &record) &&
+                vf3_stage_title_position(&terrain, &record, position);
+        if (valid) {
+            printf("title actor %u: (%.9g, %.9g, %.9g), yaw 0x%04x\n",
+                   actor, position[0], position[1], position[2], record.yaw);
+            max_height_error = fmaxf(max_height_error, fabsf(position[1] - expected[actor][1]));
+            valid = position[0] == expected[actor][0] && position[2] == expected[actor][2] &&
+                    record.yaw == yaw[actor] &&
+                    fabsf(position[1] - expected[actor][1]) <= 0x1p-20f;
+        }
+    }
+    release(&collision);
+    release(&records);
+    if (!valid)
+        fputs("title placements: world coordinates differ from the first-pair checkpoint\n", stderr);
+    else
+        printf("title placements: largest height error %.9g stage units\n", max_height_error);
+    return !valid;
 }
 
 static int load_view(SDL_Renderer *renderer, vf3_asset_pack *pack,
@@ -495,6 +654,51 @@ static int check_st01_reference_projection(void)
         }
     }
     return 1;
+}
+
+static int check_stage_depth(SDL_Renderer *renderer)
+{
+    enum { WIDTH = 960, HEIGHT = 540 };
+    const size_t center = (size_t)(HEIGHT / 2) * WIDTH + WIDTH / 2;
+    PolMeshVertex points[] = {
+        {.x = -1, .y = -1, .z = -2, .ny = 1}, {.x = 1, .y = -1, .z = -2, .ny = 1},
+        {.y = 1, .z = -2, .ny = 1}, {.x = -2, .y = -2, .z = -4, .ny = 1},
+        {.x = 2, .y = -2, .z = -4, .ny = 1}, {.y = 2, .z = -4, .ny = 1}
+    };
+    SDL_Vertex vertices[SDL_arraysize(points)];
+    float depths[SDL_arraysize(points)];
+    int indices[] = {0, 1, 2, 3, 4, 5};
+    PolMesh meshes[] = {
+        {.index_count = 3, .texture_index = 0, .slot_index = 1},
+        {.first_index = 3, .index_count = 3, .texture_index = 1, .slot_index = 0}
+    };
+    uint32_t brick = 0xffbf7938u, hillside = 0xff486933u;
+    vf3_fighter_texture textures[] = {{&brick, 1, 1}, {&hillside, 1, 1}};
+    vf3_fighter_raster raster = {0};
+    if (vf3_fighter_raster_init(renderer, WIDTH, HEIGHT, &raster) != 0)
+        return 0;
+
+    vf3_fighter_view stage = {
+        .scene = {.vertices = points, .vertex_count = SDL_arraysize(points),
+                  .meshes = meshes, .mesh_count = SDL_arraysize(meshes)},
+        .vertices = vertices, .vertex_depth = depths, .indices = indices,
+        .raster = &raster, .cpu_textures = textures
+    };
+    const vf3_stage_camera camera = {
+        .view = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1},
+        .tracking = true, .lens_scale = 1
+    };
+    int passed = 1;
+    for (unsigned order = 0; order < 2; ++order) {
+        meshes[0].slot_index = order;
+        meshes[1].slot_index = 1u - order;
+        vf3_fighter_raster_clear(&raster);
+        vf3_stage_view_draw(renderer, &stage, camera);
+        passed = passed && raster.pixels[center] == brick &&
+                 fabsf(raster.depth[center] - 2.0f) < 1e-6f;
+    }
+    vf3_fighter_raster_free(&raster);
+    return passed;
 }
 
 static int check_st0c_stage(vf3_asset_pack *pack)
@@ -998,8 +1202,447 @@ done:
     return ok;
 }
 
+static int check_fighter_links(const char *asset, const char *archive, bool parse_meshes)
+{
+    vf3_asset_pack pack;
+    if (vf3_asset_pack_open(&pack, archive) != 0)
+        return 1;
+    blob model = {0};
+    const int loaded = load(&pack, asset, &model);
+    blob texture = {0};
+    if (parse_meshes && loaded == 0) {
+        char tex_name[64];
+        const char *extension = strrchr(asset, '.');
+        if (extension && (size_t)(extension - asset) + sizeof ".TEX" <= sizeof tex_name) {
+            const size_t stem = (size_t)(extension - asset);
+            memcpy(tex_name, asset, stem);
+            memcpy(tex_name + stem, ".TEX", sizeof ".TEX");
+            load(&pack, tex_name, &texture);
+        }
+    }
+    vf3_asset_pack_close(&pack);
+    PolLinkNode links[POL_FIGHTER_LINK_COUNT];
+    if (loaded != 0 || model.size > UINT32_MAX ||
+        pol_fighter_links(model.data, (uint32_t)model.size, links) != 0) {
+        fprintf(stderr, "%s: invalid indexed fighter links\n", asset);
+        release(&texture);
+        release(&model);
+        return 1;
+    }
+    for (unsigned i = 0; i < POL_FIGHTER_LINK_COUNT; ++i)
+        printf("row=%u offset=0x%x queue=0x%x\n", links[i].attachment,
+               links[i].node_offset, links[i].queue_flags);
+    if (!parse_meshes) {
+        release(&model);
+        return 0;
+    }
+
+    SDL_Surface *surface = SDL_CreateSurface(64, 64, SDL_PIXELFORMAT_ARGB8888);
+    SDL_Renderer *renderer = surface ? SDL_CreateSoftwareRenderer(surface) : NULL;
+    vf3_fighter_view view = {0};
+    const int rc = vf3_fighter_view_init_linked(renderer, model.data, (uint32_t)model.size,
+                                              texture.data, texture.size, NULL,
+                                              links, POL_FIGHTER_LINK_COUNT, &view);
+    release(&texture);
+    release(&model);
+    if (rc != 0) {
+        fprintf(stderr, "%s: fighter mesh and texture load failed (%d)\n", asset, rc);
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroySurface(surface);
+        return 1;
+    }
+    uint32_t meshes = 0, triangles = 0, normal_uv_triangles = 0;
+    uint32_t loaded_textures = 0;
+    for (uint32_t i = 0; i < view.texture_count; ++i)
+        loaded_textures += view.textures[i] != NULL;
+    for (uint32_t i = 0; i < view.scene.mesh_count; ++i) {
+        const PolMesh *mesh = &view.scene.meshes[i];
+        if (mesh->linked) {
+            ++meshes;
+            triangles += mesh->index_count / 3u;
+            if (mesh->normal_texcoord)
+                normal_uv_triangles += mesh->index_count / 3u;
+        }
+    }
+    printf("%s: %u linked meshes, %u triangles, %u with projected normal UVs, %u/%u textures used\n",
+           asset, meshes, triangles, normal_uv_triangles, loaded_textures, view.texture_count);
+    vf3_fighter_view_free(&view);
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroySurface(surface);
+    return triangles == 0;
+}
+
+static int check_title_parts(const char *costume, uint32_t body_start, const char *archive)
+{
+    vf3_asset_pack pack;
+    if (strlen(costume) != 3 || vf3_asset_pack_open(&pack, archive) != 0)
+        return 1;
+    SDL_Surface *surface = SDL_CreateSurface(64, 64, SDL_PIXELFORMAT_ARGB8888);
+    SDL_Renderer *renderer = surface ? SDL_CreateSoftwareRenderer(surface) : NULL;
+    char body_name[16], head_name[16];
+    snprintf(body_name, sizeof body_name, "ROB_%s", costume);
+    snprintf(head_name, sizeof head_name, "MKAO_%s", costume);
+    vf3_fighter_view body = {0}, head = {0};
+    int result = 1;
+    if (!renderer || load_view(renderer, &pack, body_name, NULL, &body) != 0 ||
+        load_view(renderer, &pack, head_name, NULL, &head) != 0) {
+        fprintf(stderr, "%s: cannot load body and head views\n", costume);
+        goto done;
+    }
+    float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16] = {{0}};
+    for (unsigned row = 0; row < VF3_NATIVE_ATTACHMENT_COUNT; ++row)
+        for (unsigned i = 0; i < 16; i += 5)
+            matrices[row][i] = 1.0f;
+    const size_t capacity = (size_t)body.scene.mesh_count + head.scene.mesh_count;
+    vf3_fighter_mesh_draw *draws = calloc(capacity, sizeof *draws);
+    size_t draw_count = 0;
+    if (!draws || vf3_fighter_view_queue_title_parts(draws, &draw_count, capacity,
+            &body, &head, body_start, matrices, NULL) != 0) {
+        fprintf(stderr, "%s: cannot queue title parts\n", costume);
+        free(draws);
+        goto done;
+    }
+    for (size_t i = 0; i < draw_count; ++i) {
+        const vf3_fighter_mesh_draw *draw = &draws[i];
+        const PolMesh *mesh = &draw->view->scene.meshes[draw->mesh_index];
+        printf("row=%u asset=%s.POL slot=%u\n", draw->attachment_index,
+               draw->view == &body ? body_name : head_name, mesh->slot_index);
+    }
+    free(draws);
+    result = 0;
+done:
+    vf3_fighter_view_free(&body);
+    vf3_fighter_view_free(&head);
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroySurface(surface);
+    vf3_asset_pack_close(&pack);
+    return result;
+}
+
+static int check_fight_contacts(const char *archive)
+{
+    vf3_asset_pack pack;
+    if (vf3_asset_pack_open(&pack, archive) != 0)
+        return 1;
+    blob data = {0};
+    const int loaded = load(&pack, "MTAKIWOL.BIN", &data);
+    vf3_asset_pack_close(&pack);
+    vf3_native_pose_workspace *workspace = vf3_native_pose_workspace_create();
+    vf3_native_motion_bank banks[2];
+    MtFile motions;
+    int status = 1;
+    if (loaded != 0 || !workspace || mt_parse(data.data, (uint32_t)data.size, &motions) != 0 ||
+        vf3_native_motion_bank_load(&banks[0], &motions, 0) != 0 ||
+        vf3_native_motion_bank_load(&banks[1], &motions, 7) != 0)
+        goto done;
+
+    const vf3_native_motion_player player = {0};
+    vf3_native_fighter attacker = {.facing = 1, .action = VF3_NATIVE_ACTION_PUNCH,
+                                   .pose = VF3_NATIVE_POSE_PUNCH, .pose_frame = 9};
+    vf3_native_fighter defender = {.facing = -1, .fighter_kind = 7};
+    const float center[3] = {0}, close[3] = {0.45f, 0, 0}, sidestep[3] = {0.45f, 0, 1.5f};
+    vf3_native_capsule strike[VF3_NATIVE_CAPSULE_LIMIT], body[VF3_NATIVE_CAPSULE_LIMIT];
+    vf3_native_collision_result result;
+    if (vf3_native_fight_motion_capsules(workspace, &attacker, &banks[0], &player,
+                                        center, attacker.action, strike) != 0 ||
+        vf3_native_fight_motion_capsules(workspace, &defender, &banks[1], &player,
+                                        close, VF3_NATIVE_IDLE, body) != 0 ||
+        vf3_native_capsule_collide(strike, VF3_NATIVE_CAPSULE_LIMIT,
+                                   body, VF3_NATIVE_CAPSULE_LIMIT, &result) != 0)
+        goto done;
+    const float close_gap = result.minimum_surface_gap;
+    const float standing_foot = body[19].first[1];
+    if (vf3_native_fight_motion_capsules(workspace, &defender, &banks[1], &player,
+                                        sidestep, VF3_NATIVE_IDLE, body) != 0 ||
+        vf3_native_capsule_collide(strike, VF3_NATIVE_CAPSULE_LIMIT,
+                                   body, VF3_NATIVE_CAPSULE_LIMIT, &result) != 0)
+        goto done;
+    const float side_gap = result.minimum_surface_gap;
+    defender.action = VF3_NATIVE_LAUNCHED;
+    defender.pose = VF3_NATIVE_POSE_LAUNCHED;
+    defender.pose_frame = 27;
+    if (vf3_native_fight_motion_capsules(workspace, &defender, &banks[1], &player,
+                                        close, VF3_NATIVE_IDLE, body) != 0)
+        goto done;
+    const float foot_rise = body[19].first[1] - standing_foot;
+    if (vf3_native_capsule_collide(strike, VF3_NATIVE_CAPSULE_LIMIT, body,
+                                   VF3_NATIVE_CAPSULE_LIMIT, &result) != 0)
+        goto done;
+    const float air_gap = result.minimum_surface_gap;
+    attacker.action = VF3_NATIVE_ACTION_KICK;
+    attacker.pose = VF3_NATIVE_POSE_KICK;
+    attacker.pose_frame = 16;
+    defender.action = VF3_NATIVE_IDLE;
+    defender.pose = VF3_NATIVE_POSE_IDLE;
+    defender.pose_frame = 0;
+    if (vf3_native_fight_motion_capsules(workspace, &attacker, &banks[0], &player,
+                                        center, attacker.action, strike) != 0 ||
+        vf3_native_fight_motion_capsules(workspace, &defender, &banks[1], &player,
+                                        close, VF3_NATIVE_IDLE, body) != 0 ||
+        vf3_native_capsule_collide(strike, VF3_NATIVE_CAPSULE_LIMIT, body,
+                                   VF3_NATIVE_CAPSULE_LIMIT, &result) != 0)
+        goto done;
+    const float kick_gap = result.minimum_surface_gap;
+    printf("fight contacts: punch gap %.4f, sidestep gap %.4f, air gap %.4f, "
+           "airborne foot rise %.4f, kick gap %.4f\n",
+           close_gap, side_gap, air_gap, foot_rise, kick_gap);
+    status = !(close_gap < 0.0f && side_gap > 0.0f && air_gap < 0.0f &&
+               foot_rise > 0.1f && kick_gap < 0.0f);
+done:
+    vf3_native_pose_workspace_destroy(workspace);
+    free(data.data);
+    return status;
+}
+
+static int check_motion_clock(const char *archive, unsigned motion_id)
+{
+    vf3_asset_pack pack;
+    if (vf3_asset_pack_open(&pack, archive) != 0)
+        return 1;
+    blob mothead = {0};
+    const int loaded = load(&pack, "MOTHEAD.BIN", &mothead);
+    vf3_asset_pack_close(&pack);
+    MtHeadCursor cursor;
+    if (loaded != 0 || mt_head_open(mothead.data, mothead.size, motion_id, &cursor) != 0) {
+        fprintf(stderr, "motion clock: cannot open MOTHEAD row for motion %#x\n", motion_id);
+        release(&mothead);
+        return 1;
+    }
+
+    unsigned count, dispatched = 0;
+    if (scanf("%u", &count) != 1 || !count) {
+        release(&mothead);
+        return 1;
+    }
+    for (unsigned index = 0; index < count; ++index) {
+        unsigned offset, opcode, frame, due, ready;
+        if (scanf("%x %x %u %u %u", &offset, &opcode, &frame, &due, &ready) != 5) {
+            release(&mothead);
+            return 1;
+        }
+        MtHeadCommand command;
+        const int result = mt_head_next(&cursor, frame, &command);
+        if (result != (ready ? MT_HEAD_COMMAND : MT_HEAD_WAIT) ||
+            command.offset != offset || command.data[0] != opcode || command.frame != due) {
+            fprintf(stderr, "motion %#x at frame %u: expected command %#x at %#x, due %u (%s)\n",
+                    motion_id, frame, opcode, offset, due, ready ? "ready" : "waiting");
+            release(&mothead);
+            return 1;
+        }
+        if (ready && opcode == 0x13u) {
+            MtHandEvent event;
+            if (!mt_hand_event_read(command.data, command.size, false, &event)) {
+                release(&mothead);
+                return 1;
+            }
+        }
+        dispatched += ready;
+    }
+    release(&mothead);
+    printf("motion %#x: %u command decisions match (%u dispatched, %u pending)\n",
+           motion_id, count, dispatched, count - dispatched);
+    return 0;
+}
+
+static bool read_hand_words(int16_t words[VF3_NATIVE_HAND_TURN_COUNT])
+{
+    for (unsigned i = 0; i < VF3_NATIVE_HAND_TURN_COUNT; ++i)
+        if (scanf("%hd", &words[i]) != 1)
+            return false;
+    return true;
+}
+
+static int check_hand_event(void)
+{
+    uint8_t bytes[7];
+    for (size_t i = 0; i < sizeof bytes; ++i) {
+        unsigned value;
+        if (scanf("%x", &value) != 1 || value > UINT8_MAX)
+            return 1;
+        bytes[i] = (uint8_t)value;
+    }
+    unsigned swapped, expected_hand;
+    float expected_step, expected_phase;
+    unsigned kind;
+    if (scanf("%u %u %u %f %f", &kind, &swapped, &expected_hand, &expected_step, &expected_phase) != 5 ||
+        kind > 12 || expected_hand > 1)
+        return 1;
+    MtHandEvent event;
+    if (mt_hand_event_read(bytes, sizeof bytes - 1u, swapped != 0, &event) ||
+        !mt_hand_event_read(bytes, sizeof bytes, swapped != 0, &event) || event.hand != expected_hand)
+        return 1;
+
+    vf3_native_hand_blend hand = {0};
+    int16_t endpoints[2][VF3_NATIVE_HAND_TURN_COUNT], presets[4][VF3_NATIVE_HAND_TURN_COUNT];
+    int16_t start[VF3_NATIVE_HAND_TURN_COUNT], target[VF3_NATIVE_HAND_TURN_COUNT];
+    int16_t first[VF3_NATIVE_HAND_TURN_COUNT];
+    if (!read_hand_words(hand.current) || !read_hand_words(start) || !read_hand_words(target) ||
+        !read_hand_words(first))
+        return 1;
+    for (unsigned i = 0; i < 2; ++i)
+        if (!read_hand_words(endpoints[i]))
+            return 1;
+    for (unsigned i = 0; i < 4; ++i)
+        if (!read_hand_words(presets[i]))
+            return 1;
+
+    vf3_native_hand_blend hands[2];
+    vf3_native_title_hands_init((uint8_t)kind, hands);
+    hands[expected_hand] = hand;
+    MtHeadCursor cursor = { .file = bytes, .end = sizeof bytes };
+    const unsigned frame = bytes[1] | ((unsigned)bytes[2] << 8);
+    vf3_native_title_hands_step((uint8_t)kind, hands, &cursor, frame, swapped != 0);
+    const vf3_native_hand_blend *played = &hands[expected_hand];
+    if (played->step != expected_step || played->phase != expected_phase ||
+        memcmp(start, played->start, sizeof start) || memcmp(target, played->target, sizeof target) ||
+        memcmp(first, played->current, sizeof first) || hands[expected_hand ^ 1u].phase != 1.0f) {
+        fputs("title hand playback differs from the reference\n", stderr);
+        return 1;
+    }
+
+    if (!vf3_native_hand_pose_start(&hand, event.pose, event.duration, endpoints, presets) ||
+        hand.phase != 0.0f || hand.step != expected_step || memcmp(start, hand.start, sizeof start) ||
+        memcmp(start, hand.current, sizeof start) || memcmp(target, hand.target, sizeof target)) {
+        fputs("hand event: new blend differs from the reference\n", stderr);
+        return 1;
+    }
+    if (!vf3_native_hand_turns_step(&hand.phase, hand.step, hand.start, hand.target, hand.current) ||
+        hand.phase != expected_phase || memcmp(first, hand.current, sizeof first)) {
+        fputs("hand event: first update differs from the reference\n", stderr);
+        return 1;
+    }
+    printf("hand %u pose %u duration %u: blend start and first tick match\n",
+           event.hand, event.pose, event.duration);
+    return 0;
+}
+
+static int check_hand_turns(void)
+{
+    unsigned cases;
+    if (scanf("%u", &cases) != 1 || !cases)
+        return 1;
+    for (unsigned n = 0; n < cases; ++n) {
+        float phase, step, expected_phase;
+        int16_t start[VF3_NATIVE_HAND_TURN_COUNT], target[VF3_NATIVE_HAND_TURN_COUNT];
+        int16_t actual[VF3_NATIVE_HAND_TURN_COUNT];
+        if (scanf("%f %f %f", &phase, &step, &expected_phase) != 3)
+            return 1;
+        for (unsigned i = 0; i < VF3_NATIVE_HAND_TURN_COUNT; ++i)
+            if (scanf("%hd %hd", &start[i], &target[i]) != 2)
+                return 1;
+        if (!vf3_native_hand_turns_step(&phase, step, start, target, actual) || phase != expected_phase) {
+            fprintf(stderr, "hand update %u: phase %.9g, expected %.9g\n", n, (double)phase, (double)expected_phase);
+            return 1;
+        }
+        for (unsigned i = 0; i < VF3_NATIVE_HAND_TURN_COUNT; ++i) {
+            int16_t expected;
+            if (scanf("%hd", &expected) != 1 || actual[i] != expected) {
+                fprintf(stderr, "hand update %u: angle %u differs\n", n, i);
+                return 1;
+            }
+        }
+    }
+    printf("hand blend: %u exact phases and %u exact angles\n", cases, cases * VF3_NATIVE_HAND_TURN_COUNT);
+    return 0;
+}
+
+static int check_hand_matrices(void)
+{
+    unsigned mirrored;
+    float wrist[16], actual[VF3_NATIVE_HAND_PARTS][16];
+    vf3_native_hand_geometry geometry;
+    vf3_native_finger_turns turns[VF3_NATIVE_HAND_FINGERS];
+    if (scanf("%u", &mirrored) != 1 || mirrored > 1)
+        return 1;
+    for (unsigned i = 0; i < 16; ++i)
+        if (scanf("%f", &wrist[i]) != 1 || !isfinite(wrist[i]))
+            return 1;
+    for (unsigned i = 0; i < VF3_NATIVE_HAND_FINGERS; ++i) {
+        float *origin = geometry.origin[i];
+        float *length = geometry.length[i];
+        vf3_native_finger_turns *angle = &turns[i];
+        if (scanf("%f %f %f %f %f %hd %hd %hd %hd %hd", &origin[0], &origin[1], &origin[2],
+                  &length[0], &length[1], &angle->x, &angle->z, &angle->y,
+                  &angle->middle_y, &angle->tip_y) != 10)
+            return 1;
+    }
+    vf3_native_hand_matrices(wrist, &geometry, turns, mirrored != 0, actual);
+    float largest = 0.0f;
+    for (unsigned part = 0; part < VF3_NATIVE_HAND_PARTS; ++part) {
+        for (unsigned i = 0; i < 16; ++i) {
+            float expected;
+            if (scanf("%f", &expected) != 1 || !isfinite(expected) || !isfinite(actual[part][i]))
+                return 1;
+            largest = fmaxf(largest, fabsf(actual[part][i] - expected));
+        }
+    }
+    printf("%u hand matrices, largest element error %.9g\n", VF3_NATIVE_HAND_PARTS, (double)largest);
+    return largest > 0.000005f;
+}
+
+static int check_normal_uv(void)
+{
+    float model_view[16] = {0}, scale;
+    unsigned count;
+    if (scanf("%f %u", &scale, &count) != 2 || !(scale > 0.0f) || !count)
+        return 1;
+    for (unsigned i = 0; i < 16; ++i) {
+        if (scanf("%f", &model_view[i]) != 1)
+            return 1;
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        PolMeshVertex vertex = {0};
+        unsigned expected;
+        if (scanf("%f %f %f %x", &vertex.nx, &vertex.ny, &vertex.nz, &expected) != 4)
+            return 1;
+        float uv[2];
+        uint32_t words[2];
+        pol_normal_texcoord(&vertex, model_view, scale, uv);
+        memcpy(words, uv, sizeof words);
+        const uint32_t packed = (words[0] & 0xffff0000u) | (words[1] >> 16);
+        if (packed != expected) {
+            fprintf(stderr, "normal UV %u: got %08x, expected %08x\n", i, packed, expected);
+            return 1;
+        }
+    }
+    printf("normal UV: %u bitwise matches\n", count);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc >= 2 && strcmp(argv[1], "--title-camera") == 0)
+        return check_title_camera(argc > 2 ? argv[2] : "build/vf3_assets.vfa");
+    if (argc >= 2 && strcmp(argv[1], "--title-overlay") == 0)
+        return check_title_overlay(argc > 2 ? argv[2] : "build/vf3_assets.vfa");
+    if (argc >= 2 && strcmp(argv[1], "--title-placements") == 0)
+        return check_title_placements(argc > 2 ? argv[2] : "build/vf3_assets.vfa");
+    if (argc >= 3 && strcmp(argv[1], "--fighter-links") == 0)
+        return check_fighter_links(argv[2], argc > 3 ? argv[3] : "build/vf3_assets.vfa", false);
+    if (argc >= 3 && strcmp(argv[1], "--fighter-meshes") == 0)
+        return check_fighter_links(argv[2], argc > 3 ? argv[3] : "build/vf3_assets.vfa", true);
+    if (argc >= 4 && strcmp(argv[1], "--title-parts") == 0) {
+        uint32_t body_start;
+        if (parse_u32(argv[3], &body_start) != 0)
+            return 1;
+        return check_title_parts(argv[2], body_start, argc > 4 ? argv[4] : "build/vf3_assets.vfa");
+    }
+    if (argc >= 2 && strcmp(argv[1], "--normal-uv") == 0)
+        return check_normal_uv();
+    if (argc >= 2 && strcmp(argv[1], "--hand-matrices") == 0)
+        return check_hand_matrices();
+    if (argc >= 2 && strcmp(argv[1], "--hand-turns") == 0)
+        return check_hand_turns();
+    if (argc >= 2 && strcmp(argv[1], "--hand-event") == 0)
+        return check_hand_event();
+    if (argc >= 2 && strcmp(argv[1], "--fight-contacts") == 0)
+        return check_fight_contacts(argc > 2 ? argv[2] : "build/vf3_assets.vfa");
+    if (argc >= 3 && strcmp(argv[1], "--motion-clock") == 0) {
+        uint32_t id;
+        if (parse_u32(argv[2], &id) != 0)
+            return 1;
+        return check_motion_clock(argc > 3 ? argv[3] : "build/vf3_assets.vfa", id);
+    }
     SDL_Surface *surface = NULL;
     SDL_Renderer *renderer = NULL;
     vf3_asset_pack pack;
@@ -1219,6 +1862,10 @@ int main(int argc, char **argv)
         }
         if (!check_st01_reference_projection()) {
             fprintf(stderr, "native_view_replay: ST01 projection differs from Flycast\n");
+            goto done;
+        }
+        if (!check_stage_depth(renderer)) {
+            fprintf(stderr, "native_view_replay: stage occlusion depends on draw order\n");
             goto done;
         }
         if (!check_st0c_stage(&pack)) {

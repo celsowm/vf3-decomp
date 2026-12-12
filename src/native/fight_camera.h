@@ -144,4 +144,8 @@ void vf3_native_camera_mode23(vf3_camera_filter *camera, vf3_cinematic_camera *d
 /* Rotate and translate as in the ordinary path at 0x8C06D16A. */
 void vf3_native_camera_view(const vf3_camera_filter *camera, float matrix[16]);
 
+/* Initialize a camera from authored eye/target points in camera data units. */
+vf3_camera_filter vf3_native_camera_look_at(const float eye[3], const float target[3],
+                                           uint16_t lens);
+
 #endif

@@ -6770,12 +6770,15 @@ add_library(vf3nativegame STATIC
     src/media/mt.c
     src/media/pol.c
     src/media/pol_mesh.c
+    src/media/title_records.c
     src/media/pvr_texture.c)
 target_include_directories(vf3nativegame PUBLIC src/native src/media)
 add_executable(vf3nativefight tests/native_fight_replay.c)
 target_link_libraries(vf3nativefight PRIVATE vf3nativegame)
 add_executable(vf3mtasset tests/mt_asset_replay.c)
 target_link_libraries(vf3mtasset PRIVATE vf3nativegame vf3assetpack)
+add_executable(vf3titledata tests/title_records_replay.c)
+target_link_libraries(vf3titledata PRIVATE vf3nativegame vf3assetpack)
 add_executable(vf3mtmotiondump tools/mt_motion_dump.c)
 target_link_libraries(vf3mtmotiondump PRIVATE vf3nativegame vf3assetpack)
 add_executable(vf3nativemotion tests/native_motion_replay.c
@@ -7017,7 +7020,8 @@ if (VF3_NATIVE_PORT)
 else()
     target_link_libraries(vf3nativeview PUBLIC vf3nativegame SDL3::SDL3)
 endif()
-add_executable(vf3nativeviewtest tests/native_view_replay.c)
+add_executable(vf3nativeviewtest tests/native_view_replay.c src/host/native_port_hud.c)
+target_include_directories(vf3nativeviewtest PRIVATE src/host)
 target_link_libraries(vf3nativeviewtest PRIVATE vf3nativeview vf3assetpack)
 add_executable(vf3nativemotionvectors tests/native_motion_vectors_replay.c)
 target_link_libraries(vf3nativemotionvectors PRIVATE vf3nativegame)
@@ -7140,7 +7144,7 @@ add_executable(vf3nativepointwrap tests/point_wrap_native_replay.c)
 target_link_libraries(vf3nativepointwrap PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3nativepointwrap PRIVATE src/fight src/native)
 add_executable(vf3nativeposepost tests/pose_post_native_replay.c)
-target_link_libraries(vf3nativeposepost PRIVATE vf3core vf3nativeview)
+target_link_libraries(vf3nativeposepost PRIVATE vf3core vf3nativeview vf3assetpack)
 target_include_directories(vf3nativeposepost PRIVATE src/fight src/native)
 add_executable(vf3nativeposechain tests/pose_chain_native_replay.c)
 target_link_libraries(vf3nativeposechain PRIVATE vf3core vf3nativeview)
@@ -7733,12 +7737,16 @@ endif()
 # Standalone native port.  Its only runtime inputs are SDL and the offline
 # asset archive; keep it disjoint from vf3sdl and vf3core above.
 if (VF3_NATIVE_PORT)
+    add_library(vf3dtpkplayer STATIC src/media/dtpk_player.c
+        src/sys/aica_mixer.c src/sys/aica_model.c)
+    target_include_directories(vf3dtpkplayer PUBLIC src/media PRIVATE src)
+    target_link_libraries(vf3dtpkplayer PRIVATE vf3nativegame)
     add_executable(vf3port src/host/native_port_sdl3.c src/host/native_port_audio.c
-        src/host/native_port_hud.c)
-    target_link_libraries(vf3port PRIVATE vf3nativeview vf3assetpack)
+        src/host/native_port_hud.c src/host/native_port_sprites.c)
+    target_link_libraries(vf3port PRIVATE vf3nativeview vf3assetpack vf3dtpkplayer)
     add_executable(vf3nativeaudiotest tests/native_port_audio_replay.c src/host/native_port_audio.c)
     target_include_directories(vf3nativeaudiotest PRIVATE src/host)
-    target_link_libraries(vf3nativeaudiotest PRIVATE vf3nativeview vf3assetpack)
+    target_link_libraries(vf3nativeaudiotest PRIVATE vf3nativeview vf3assetpack vf3dtpkplayer)
     add_executable(vf3nativeattachmentpreview tools/native_attachment_preview.c)
     add_executable(vf3nativemotionpreview tools/native_motion_preview.c)
     target_link_libraries(vf3nativemotionpreview PRIVATE vf3nativeview vf3assetpack)
@@ -7748,6 +7756,103 @@ if (VF3_NATIVE_PORT)
         add_dependencies(vf3nativeaudiotest vf3_asset_bundle)
         add_dependencies(vf3nativeattachmentpreview vf3_asset_bundle)
         add_dependencies(vf3nativemotionpreview vf3_asset_bundle)
+        set(VF3_TITLE_TRAVEL_CLOCK "${CMAKE_SOURCE_DIR}/extract/analysis/intro_travel_clock/run.log")
+        set(VF3_TITLE_TRAVEL_A "${CMAKE_SOURCE_DIR}/extract/analysis/intro_travel_actor0/run.log")
+        set(VF3_TITLE_TRAVEL_B "${CMAKE_SOURCE_DIR}/extract/analysis/intro_travel_actor1/run.log")
+        set(VF3_TITLE_TRAVEL_IMAGE "${VF3_EXTRACTED_ASSETS}/1ST_READ.BIN")
+        set(VF3_TITLE_EYES_A "${CMAKE_SOURCE_DIR}/extract/analysis/intro_eyes_trace/run.log")
+        set(VF3_TITLE_EYES_B "${CMAKE_SOURCE_DIR}/extract/analysis/intro_eyes_right/run.log")
+        set(VF3_TITLE_YAW_A "${CMAKE_SOURCE_DIR}/extract/analysis/intro_yaw_akira_pair1/run.log")
+        set(VF3_TITLE_YAW_B "${CMAKE_SOURCE_DIR}/extract/analysis/intro_yaw_wolf_pair1/run.log")
+        set(VF3_TITLE_POSE_A "${CMAKE_SOURCE_DIR}/extract/analysis/intro_first_pair_pose_actor0/run.log")
+        set(VF3_TITLE_POSE_B "${CMAKE_SOURCE_DIR}/extract/analysis/intro_first_pair_pose_actor1/run.log")
+        set(VF3_TITLE_CHANNELS_A "${CMAKE_SOURCE_DIR}/extract/analysis/intro_first_pair_channels_actor0/run.log")
+        set(VF3_TITLE_CHANNELS_B "${CMAKE_SOURCE_DIR}/extract/analysis/intro_first_pair_channels_actor1/run.log")
+        set(VF3_TITLE_AIM_A "${CMAKE_SOURCE_DIR}/extract/analysis/intro_first_pair_aim_actor0/run.log")
+        set(VF3_TITLE_AIM_B "${CMAKE_SOURCE_DIR}/extract/analysis/intro_first_pair_aim_actor1/run.log")
+        set(VF3_TITLE_ALL_POSES "${CMAKE_SOURCE_DIR}/extract/analysis/intro_all_body_poses/reference_title_poses.bin")
+        set(VF3_TITLE_POSE_CONTEXT "${CMAKE_SOURCE_DIR}/extract/analysis/intro_all_body_poses/reference_title_pose_context.bin")
+        file(GLOB VF3_TITLE_POSE_CAPTURES CONFIGURE_DEPENDS
+            "${VF3_TITLE_ALL_POSES}" "${VF3_TITLE_POSE_CONTEXT}")
+        if (EXISTS "${VF3_TITLE_TRAVEL_CLOCK}" AND EXISTS "${VF3_TITLE_TRAVEL_A}"
+            AND EXISTS "${VF3_TITLE_TRAVEL_B}" AND EXISTS "${VF3_TITLE_TRAVEL_IMAGE}")
+            set(VF3_TITLE_TRAVEL_ARGS)
+            set(VF3_TITLE_TRAVEL_INPUTS)
+            if (EXISTS "${VF3_TITLE_EYES_A}" AND EXISTS "${VF3_TITLE_EYES_B}")
+                list(APPEND VF3_TITLE_TRAVEL_ARGS --eyes "${VF3_TITLE_EYES_A}" "${VF3_TITLE_EYES_B}")
+                list(APPEND VF3_TITLE_TRAVEL_INPUTS "${VF3_TITLE_EYES_A}" "${VF3_TITLE_EYES_B}")
+            endif()
+            if (EXISTS "${VF3_TITLE_YAW_A}" AND EXISTS "${VF3_TITLE_YAW_B}")
+                list(APPEND VF3_TITLE_TRAVEL_ARGS --yaw "${VF3_TITLE_YAW_A}" "${VF3_TITLE_YAW_B}")
+                list(APPEND VF3_TITLE_TRAVEL_INPUTS "${VF3_TITLE_YAW_A}" "${VF3_TITLE_YAW_B}")
+                if (EXISTS "${VF3_TITLE_POSE_A}" AND EXISTS "${VF3_TITLE_POSE_B}"
+                    AND EXISTS "${VF3_TITLE_CHANNELS_A}" AND EXISTS "${VF3_TITLE_CHANNELS_B}"
+                    AND EXISTS "${VF3_TITLE_AIM_A}" AND EXISTS "${VF3_TITLE_AIM_B}")
+                    set(VF3_TITLE_POSE_INPUTS "${VF3_TITLE_POSE_A}" "${VF3_TITLE_POSE_B}"
+                        "${VF3_TITLE_CHANNELS_A}" "${VF3_TITLE_CHANNELS_B}"
+                        "${VF3_TITLE_AIM_A}" "${VF3_TITLE_AIM_B}")
+                    list(APPEND VF3_TITLE_TRAVEL_ARGS --pose ${VF3_TITLE_POSE_INPUTS})
+                    list(APPEND VF3_TITLE_TRAVEL_INPUTS ${VF3_TITLE_POSE_INPUTS})
+                endif()
+            endif()
+            if (VF3_TITLE_ALL_POSES IN_LIST VF3_TITLE_POSE_CAPTURES)
+                list(APPEND VF3_TITLE_TRAVEL_ARGS --pose-capture "${VF3_TITLE_ALL_POSES}")
+                list(APPEND VF3_TITLE_TRAVEL_INPUTS "${VF3_TITLE_ALL_POSES}")
+                if (VF3_TITLE_POSE_CONTEXT IN_LIST VF3_TITLE_POSE_CAPTURES)
+                    list(APPEND VF3_TITLE_TRAVEL_ARGS --pose-context "${VF3_TITLE_POSE_CONTEXT}")
+                    list(APPEND VF3_TITLE_TRAVEL_INPUTS "${VF3_TITLE_POSE_CONTEXT}")
+                endif()
+            endif()
+            add_custom_command(
+                OUTPUT "${VF3_ASSET_ARCHIVE}.title-travel"
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/title_travel.py"
+                        --image "${VF3_TITLE_TRAVEL_IMAGE}" --clock "${VF3_TITLE_TRAVEL_CLOCK}"
+                        --actor0 "${VF3_TITLE_TRAVEL_A}" --actor1 "${VF3_TITLE_TRAVEL_B}"
+                        ${VF3_TITLE_TRAVEL_ARGS} --output "${VF3_ASSET_ARCHIVE}.title-travel"
+                DEPENDS "${VF3_TITLE_TRAVEL_CLOCK}" "${VF3_TITLE_TRAVEL_A}"
+                        "${VF3_TITLE_TRAVEL_B}" "${VF3_TITLE_TRAVEL_IMAGE}" ${VF3_TITLE_TRAVEL_INPUTS}
+                        "${CMAKE_SOURCE_DIR}/tools/title_travel.py"
+                        "${CMAKE_SOURCE_DIR}/tools/state_ram.py"
+                        "${CMAKE_SOURCE_DIR}/tools/pack_assets.py"
+                COMMENT "Building the opening actor tracks"
+                VERBATIM)
+            add_custom_target(vf3_title_travel DEPENDS "${VF3_ASSET_ARCHIVE}.title-travel")
+            add_dependencies(vf3port vf3_title_travel)
+        endif()
+        set(VF3_TITLE_SPRITE_CAPTURE "${CMAKE_SOURCE_DIR}/extract/analysis/intro_portraits_ref")
+        set(VF3_TITLE_SPRITE_TA "${VF3_TITLE_SPRITE_CAPTURE}/reference_ta.bin")
+        set(VF3_TITLE_SPRITE_ARGS)
+        set(VF3_TITLE_SPRITE_INPUTS "${VF3_TITLE_SPRITE_TA}")
+        set(VF3_TITLE_SPRITE_READY TRUE)
+        foreach (marker 265 1150 1810 2525 3220)
+            set(snapshot "${VF3_TITLE_SPRITE_CAPTURE}/reference_pvr.bin.${marker}")
+            list(APPEND VF3_TITLE_SPRITE_ARGS --snapshot "${snapshot}")
+            list(APPEND VF3_TITLE_SPRITE_INPUTS "${snapshot}")
+        endforeach()
+        foreach (input IN LISTS VF3_TITLE_SPRITE_INPUTS)
+            if (NOT EXISTS "${input}")
+                set(VF3_TITLE_SPRITE_READY FALSE)
+            endif()
+        endforeach()
+        if (VF3_TITLE_SPRITE_READY)
+            set(VF3_TITLE_SPRITE_C "${CMAKE_CURRENT_BINARY_DIR}/title_sprite_track.c")
+            file(GLOB VF3_TITLE_PORTRAIT_INPUTS CONFIGURE_DEPENDS "${VF3_EXTRACTED_ASSETS}/CP_M_*.BIN")
+            add_custom_command(
+                OUTPUT "${VF3_TITLE_SPRITE_C}" "${VF3_ASSET_ARCHIVE}.title-sprites"
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/title_sprites.py"
+                        "${VF3_TITLE_SPRITE_TA}"
+                        "${VF3_ASSET_ARCHIVE}.title-sprites" --last 4584
+                        --c-output "${VF3_TITLE_SPRITE_C}"
+                        --assets "${VF3_EXTRACTED_ASSETS}" ${VF3_TITLE_SPRITE_ARGS}
+                DEPENDS ${VF3_TITLE_SPRITE_INPUTS} ${VF3_TITLE_PORTRAIT_INPUTS}
+                        "${CMAKE_SOURCE_DIR}/tools/title_sprites.py"
+                        "${CMAKE_SOURCE_DIR}/tools/pvr2_scanout.py"
+                        "${CMAKE_SOURCE_DIR}/tools/ta_split.py"
+                COMMENT "Building the opening sprite track from the local reference capture"
+                VERBATIM)
+            target_sources(vf3port PRIVATE "${VF3_TITLE_SPRITE_C}")
+            target_compile_definitions(vf3port PRIVATE VF3_EMBED_TITLE_SPRITES)
+        endif()
     endif()
 endif()
 
@@ -7774,6 +7879,9 @@ target_link_libraries(vf3introaicadispatch PRIVATE vf3core)
 # reference's own PVR2 state.
 add_executable(vf3pvr tests/pvr2_render.c src/render/pvr2.c src/render/ta.c)
 target_link_libraries(vf3pvr PRIVATE vf3core)
+
+add_executable(vf3frameevents tests/frame_events_replay.c src/sys/frame_events.c)
+target_link_libraries(vf3frameevents PRIVATE vf3core)
 
 # What a captured TA command stream draws: the primitives, their textures and
 # what the VRAM holds at the texture's address.

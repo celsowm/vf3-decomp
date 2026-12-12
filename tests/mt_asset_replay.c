@@ -138,13 +138,14 @@ static int check_known_motion(const char *name, const MtFile *file)
 
     if (mt_motion_view(file, motion_id, &view) != 0 ||
         view.motion_id != motion_id || view.descriptor_word != descriptor ||
+        view.initial_cycle != descriptor ||
         view.counts_size != counts_size || view.times_size != times_size ||
         view.tuples_size != tuples_size) {
         fprintf(stderr, "mt_asset_replay: %s motion 0x%x stream map differs\n",
                 name, motion_id);
         return 1;
     }
-    if (vf3_native_motion_load(file, motion_id, 60u, &view, &stream) != 0) {
+    if (vf3_native_motion_load(file, motion_id, view.initial_cycle, &view, &stream) != 0) {
         fprintf(stderr, "mt_asset_replay: %s motion 0x%x could not be bound\n",
                 name, motion_id);
         return 1;

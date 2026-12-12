@@ -77,6 +77,10 @@
 #include "pose_data.h"
 #include "pose_orchestration.h"
 
+#include "pose_callees.h"
+#include "vec_lerp21.h"
+
+#include <fenv.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -595,13 +599,31 @@ vf3_native_pose_workspace *vf3_native_pose_workspace_create(void)
     pose_store_float(&a, 0x0c09dec4, 0.25f);
     pose_store_float(&a, 0x0c09dec8, 3.0f);
     pose_store_float(&a, 0x0c09df90, 1.0e-7f);
-    vf3_aim_set_u16(&a, 0x0c10dad0, 1024);
-    vf3_aim_set_u16(&a, 0x0c10dad0 + 2 * 7, 3072);
+    /* Consecutive retail tables at 0x0c10dad0 and 0x0c10daea. The second
+     * table rotates the lower-body basis before the two leg aim passes. */
+    static const uint16_t facing_bias[] = {
+        1024, 1024, 2048, 4096, 3072, 2048, 2048, 3072, 4608, 2048, 2048, 0, 1024,
+    };
+    static const uint16_t leg_basis_bias[] = {0, 0, 1820, 2275, 0, 0, 910, 0, 0, 0, 0, 0, 0};
+    for (unsigned kind = 0; kind < sizeof facing_bias / sizeof *facing_bias; ++kind) {
+        vf3_aim_set_u16(&a, 0x0c10dad0 + kind * 2u, facing_bias[kind]);
+        vf3_aim_set_u16(&a, 0x0c10daea + kind * 2u, leg_basis_bias[kind]);
+    }
     vf3_aim_set_u32(&a, POSE_AIM_TABLE, POSE_AIM_RECORD);
     vf3_native_motion_aim_record(0, vf3_aim_p(&a, POSE_AIM_RECORD));
     static const float ankle_aim[] = { 0.09f, 0.39f, 0.44f, 0.19f, -0.09f, 0.39f, 0.44f };
     memcpy(vf3_aim_p(&a, POSE_AIM_RECORD + 12 * sizeof(float)),
            ankle_aim, sizeof ankle_aim);
+    /* Kind 12 selects table entry 2 regardless of the actor aim byte. */
+    enum { RIKIMARU_AIM_RECORD = 0x0c10d9d8 };
+    static const float rikimaru_aim[] = {
+        0.50999999f, 0.409999996f, 0.179999992f, 0.169999987f, 0.299999982f,
+        0.309999973f, 0.409999996f, -0.179999992f, -0.169999987f, 0.299999982f,
+        0.309999973f, 0.189999998f, 0.129999995f, 0.389999986f, 0.439999998f,
+        0.189999998f, -0.129999995f, 0.389999986f, 0.439999998f
+    };
+    vf3_aim_set_u32(&a, POSE_AIM_TABLE + 2 * sizeof(uint32_t), RIKIMARU_AIM_RECORD);
+    memcpy(vf3_aim_p(&a, RIKIMARU_AIM_RECORD), rikimaru_aim, sizeof rikimaru_aim);
     const size_t kind_bytes = VF3_NATIVE_POSE_KIND_WORDS * sizeof(float);
     memcpy(vf3_aim_p(&a, POSE_KIND_TABLE), vf3_native_pose_kind_words(0), kind_bytes);
     memcpy(vf3_aim_p(&a, POSE_KIND_TABLE + 7 * kind_bytes),
@@ -612,6 +634,283 @@ vf3_native_pose_workspace *vf3_native_pose_workspace_create(void)
 void vf3_native_pose_workspace_destroy(vf3_native_pose_workspace *workspace)
 {
     free(workspace);
+}
+
+int vf3_native_motion_postprocess(vf3_native_pose_workspace *workspace,
+    vf3_native_motion_post_state *state, float channels[VF3_NATIVE_MOTION_CHANNELS])
+{
+    const uint32_t stage_flags = 0x0c29b864u;
+    const uint32_t channel_block = POSE_ACTOR + 0x1d04u;
+    const uint32_t turn_cache = POSE_ACTOR + 0x233cu;
+    if (!workspace || !state || !channels)
+        return -1;
+    for (size_t i = 0; i < VF3_NATIVE_MOTION_CHANNELS; ++i) {
+        if (!isfinite(channels[i]) || channels[i] < -0x1p31f || channels[i] >= 0x1p31f)
+            return -2;
+    }
+
+    const int previous_rounding = fegetround();
+    if (previous_rounding < 0 || fesetround(FE_TOWARDZERO) != 0)
+        return -1;
+
+    vf3_native_aim aim = {.ram = workspace->memory, .ram_base = POSE_RAM_BASE,
+                          .ram_bytes = POSE_RAM_BYTES};
+    const uint32_t previous_flags = vf3_aim_u32(&aim, stage_flags);
+    vf3_aim_set_u32(&aim, stage_flags, state->stage_flags);
+    vf3_aim_set_u16(&aim, POSE_ACTOR + 0x3eu, state->frame);
+    vf3_aim_set_u16(&aim, POSE_ACTOR + 0x1a00u, state->cycle);
+    vf3_aim_set_u16(&aim, POSE_ACTOR + 0x1fb0u, state->band_high);
+    vf3_aim_set_u16(&aim, POSE_ACTOR + 0x1facu, state->band_middle);
+    vf3_aim_set_u8(&aim, POSE_ACTOR + 0x61u, state->fighter_kind);
+    memcpy(vf3_aim_p(&aim, channel_block), channels, VF3_NATIVE_MOTION_CHANNELS * sizeof(float));
+    for (unsigned i = 0; i < 6; ++i)
+        vf3_aim_set_u16(&aim, turn_cache + 2u * i, state->quantized[i]);
+
+    vf3_native_pose_post(&aim, POSE_STACK, POSE_ACTOR);
+
+    for (unsigned i = 0; i < 6; ++i)
+        state->quantized[i] = vf3_aim_h16(&aim, turn_cache + 2u * i);
+    memcpy(channels, vf3_aim_p(&aim, channel_block), VF3_NATIVE_MOTION_CHANNELS * sizeof(float));
+    vf3_aim_set_u32(&aim, stage_flags, previous_flags);
+    fesetround(previous_rounding);
+    return 0;
+}
+
+int vf3_native_motion_reflect(float channels[VF3_NATIVE_MOTION_CHANNELS])
+{
+    /* Channel order in the reflection helper at 0x8c09fcf4. */
+    static const uint8_t sign_channels[] = {0, 3, 6, 21, 22, 24, 26, 48, 50};
+    static const uint8_t turn_channels[] = {25, 28, 49};
+    static const uint8_t swap_channels[][2] = {
+        {13, 10}, {14, 11}, {19, 16}, {20, 17}, {39, 30},
+        {42, 33}, {45, 36}, {57, 51}, {62, 56}
+    };
+    static const uint8_t negate_swap_channels[][2] = {
+        {12, 9}, {18, 15}, {41, 32}, {40, 31}, {44, 35}, {43, 34},
+        {47, 38}, {46, 37}, {59, 53}, {58, 52}, {61, 55}, {60, 54}
+    };
+    if (!channels)
+        return -1;
+    const int previous_rounding = fegetround();
+    if (previous_rounding < 0 || fesetround(FE_TOWARDZERO) != 0)
+        return -1;
+
+    for (size_t i = 0; i < sizeof sign_channels; ++i) {
+        const unsigned index = sign_channels[i];
+        channels[index] = -channels[index];
+    }
+    for (size_t i = 0; i < sizeof turn_channels; ++i) {
+        const unsigned index = turn_channels[i];
+        volatile float offset = channels[index] - 16384.0f;
+        channels[index] = -offset + 16384.0f;
+    }
+    for (size_t i = 0; i < sizeof swap_channels / sizeof swap_channels[0]; ++i) {
+        const unsigned a = swap_channels[i][0], b = swap_channels[i][1];
+        const float value = channels[a];
+        channels[a] = channels[b];
+        channels[b] = value;
+    }
+    for (size_t i = 0; i < sizeof negate_swap_channels / sizeof negate_swap_channels[0]; ++i) {
+        const unsigned a = negate_swap_channels[i][0], b = negate_swap_channels[i][1];
+        const float value = channels[a];
+        channels[a] = -channels[b];
+        channels[b] = -value;
+    }
+    fesetround(previous_rounding);
+    return 0;
+}
+
+static int blend_pose(vf3_native_pose_workspace *workspace, int32_t elapsed, int32_t span,
+    bool loop, const float source[VF3_NATIVE_MOTION_CHANNELS],
+    float channels[VF3_NATIVE_MOTION_CHANNELS])
+{
+    if (!workspace || !source || !channels || span == 0)
+        return -1;
+    const int previous_rounding = fegetround();
+    if (previous_rounding < 0 || fesetround(FE_TOWARDZERO) != 0)
+        return -1;
+
+    const uint32_t destination = POSE_ACTOR + 0x1d04u;
+    const uint32_t history = POSE_ACTOR + 0x1e00u;
+    const size_t bytes = VF3_NATIVE_MOTION_CHANNELS * sizeof(float);
+    vf3_native_aim aim = {.ram = workspace->memory, .ram_base = POSE_RAM_BASE,
+                          .ram_bytes = POSE_RAM_BYTES, .fpscr = 0x00040001u};
+    aim.r[4] = destination;
+    aim.r[5] = history;
+    aim.r[15] = POSE_STACK;
+    volatile float ratio = (float)elapsed / (float)span;
+    aim.fr[4] = loop ? fmaf(0.5f, ratio, 0.5f) : ratio;
+    memcpy(vf3_aim_p(&aim, destination), channels, bytes);
+    memcpy(vf3_aim_p(&aim, history), source, bytes);
+    vf3_native_vec_lerp21(&aim);
+    memcpy(channels, vf3_aim_p(&aim, destination), bytes);
+    fesetround(previous_rounding);
+    return 1;
+}
+
+int vf3_native_motion_blend_transition(vf3_native_pose_workspace *workspace,
+    uint16_t frame, uint16_t fraction, uint16_t start_frame, int16_t end_frame,
+    const float previous[VF3_NATIVE_MOTION_CHANNELS], float channels[VF3_NATIVE_MOTION_CHANNELS])
+{
+    /* 0x8c09f984 shifts the two frame words to Q8 and masks to 24 bits. */
+    const int32_t phase = ((int32_t)frame << 8) | (fraction >> 8);
+    const int32_t end = (int32_t)end_frame * 256;
+    if (phase > end)
+        return 0;
+    const int32_t start = (int32_t)start_frame << 8;
+    return blend_pose(workspace, phase - start, end - start, false, previous, channels);
+}
+
+int vf3_native_motion_blend_loop(vf3_native_pose_workspace *workspace,
+    uint32_t phase_q8, uint16_t start_frame, uint16_t cycle,
+    const float end_pose[VF3_NATIVE_MOTION_CHANNELS], float channels[VF3_NATIVE_MOTION_CHANNELS])
+{
+    /* 0x8c09f9f4 blends once the phase reaches the start of its closing band. */
+    const uint32_t start = (uint32_t)start_frame << 8;
+    const uint32_t end = (uint32_t)cycle << 8;
+    if (phase_q8 < start)
+        return 0;
+    if (phase_q8 > end || start >= end)
+        return -1;
+    return blend_pose(workspace, (int32_t)(end - phase_q8), (int32_t)(end - start),
+                      true, end_pose, channels);
+}
+
+static float unwrap_loop_turn(float current, float reference)
+{
+    /* 0x8c09f6fc makes the cached turn adjacent to the sampled turn. The
+     * switch near a full turn uses 65536, while the half-turn uses 65535. */
+    for (;;) {
+        volatile float delta = current - reference;
+        const float distance = fabsf(delta);
+        if (distance < 32768.0f)
+            return reference;
+        if (!(distance < 655360.0f))
+            return 0.0f;
+        const float turn = distance < 65530.0f ? 65535.0f : 65536.0f;
+        volatile float adjacent = reference + copysignf(turn, delta);
+        if (adjacent == reference)
+            return 0.0f;
+        reference = adjacent;
+    }
+}
+
+int vf3_native_motion_align_reference(const float anchor[VF3_NATIVE_MOTION_CHANNELS],
+    const float current[VF3_NATIVE_MOTION_CHANNELS], float reference[VF3_NATIVE_MOTION_CHANNELS])
+{
+    if (!anchor || !current || !reference)
+        return -1;
+    const int previous_rounding = fegetround();
+    if (previous_rounding < 0 || fesetround(FE_TOWARDZERO) != 0)
+        return -1;
+
+    /* 0x8c09f890 aligns the horizontal root and shifts the seven following
+     * triples. 0x8c09f6d0 makes the cached turns adjacent to the live pose. */
+    volatile float dx = reference[0] - anchor[0];
+    volatile float dz = reference[2] - anchor[2];
+    reference[0] = anchor[0];
+    reference[2] = anchor[2];
+    for (unsigned i = 3; i <= 21; i += 3) {
+        reference[i] -= dx;
+        reference[i + 2] -= dz;
+    }
+    for (unsigned i = 21; i < VF3_NATIVE_MOTION_CHANNELS; ++i)
+        reference[i] = unwrap_loop_turn(current[i], reference[i]);
+
+    fesetround(previous_rounding);
+    return 0;
+}
+
+int vf3_native_motion_prepare_loop(const vf3_native_motion_stream *stream, bool reflect_terminal,
+    const float current[VF3_NATIVE_MOTION_CHANNELS], const float cached[VF3_NATIVE_MOTION_CHANNELS],
+    float end_pose[VF3_NATIVE_MOTION_CHANNELS])
+{
+    if (!stream || !current || !cached || !end_pose || stream->cycle == 0)
+        return -1;
+    float terminal[VF3_NATIVE_MOTION_CHANNELS];
+    if (vf3_native_motion_eval(stream, (int32_t)stream->cycle << 8, terminal) != 0 ||
+        (reflect_terminal && vf3_native_motion_reflect(terminal) != 0))
+        return -1;
+    float result[VF3_NATIVE_MOTION_CHANNELS];
+    memcpy(result, cached, sizeof result);
+    if (vf3_native_motion_align_reference(terminal, current, result) != 0)
+        return -1;
+    memcpy(end_pose, result, sizeof result);
+    return 0;
+}
+
+int vf3_native_motion_seed_cache_init(const MtFile *file, const void *mothead, size_t mothead_size,
+    const void *descriptor, size_t descriptor_size, uint16_t cycle, vf3_native_motion_seed_cache *out)
+{
+    /* 0x8c09f070 writes five poses in order, beginning at cache block +0x244. */
+    static const uint8_t offsets[VF3_NATIVE_MOTION_SEED_COUNT] = {2, 24, 28, 82, 0};
+    const uint8_t *bytes = descriptor;
+    if (!file || !mothead || !bytes || !out || descriptor_size < VF3_NATIVE_MOTION_SEED_DESCRIPTOR_SIZE)
+        return -1;
+
+    vf3_native_motion_seed_cache cache;
+    for (unsigned i = 0; i < VF3_NATIVE_MOTION_SEED_COUNT; ++i) {
+        const unsigned at = offsets[i];
+        uint16_t motion = (uint16_t)(bytes[at] | ((uint16_t)bytes[at + 1] << 8));
+        if ((i == 1 || i == 2) &&
+            mt_head_initial_link(mothead, mothead_size, motion, &motion) != MT_HEAD_COMMAND)
+            return -2;
+        MtMotionView view;
+        vf3_native_motion_stream stream;
+        if (vf3_native_motion_load(file, motion, cycle, &view, &stream) != 0 ||
+            vf3_native_motion_eval(&stream, 0x100, cache.channels[i]) != 0)
+            return -2;
+    }
+    *out = cache;
+    return 0;
+}
+
+const float *vf3_native_motion_seed_for_kind(const vf3_native_motion_seed_cache *cache, uint16_t kind)
+{
+    if (!cache)
+        return NULL;
+    switch (kind) {
+    case 0x80: return cache->channels[0];
+    case 3: return cache->channels[1];
+    case 0x83: return cache->channels[2];
+    case 0: return cache->channels[4];
+    default: return NULL;
+    }
+}
+
+int vf3_native_motion_finish_frame(vf3_native_pose_workspace *workspace,
+    const vf3_native_motion_blend_state *state, float channels[VF3_NATIVE_MOTION_CHANNELS],
+    uint16_t fields[VF3_NATIVE_POSE_FIELDS])
+{
+    /* The sampler wrapper tests these flags in this order at 0x8c09ef90. */
+    if (!workspace || !state || !channels || !fields)
+        return -1;
+    float result[VF3_NATIVE_MOTION_CHANNELS];
+    memcpy(result, channels, sizeof result);
+    if ((state->flags & 0x80u) && vf3_native_motion_reflect(result) < 0)
+        return -1;
+    if ((state->flags & 1u) && vf3_native_motion_blend_transition(workspace,
+        state->frame, state->fraction, state->transition_start, state->transition_end,
+        state->previous, result) < 0)
+        return -1;
+    if ((state->flags & 2u) && state->phase_q8 >= (uint32_t)state->loop_start * 256u) {
+        float prepared[VF3_NATIVE_MOTION_CHANNELS];
+        const float *endpoint = state->prepared_end;
+        if (!endpoint) {
+            if (!state->loop_stream || state->loop_stream->cycle != state->cycle ||
+                vf3_native_motion_prepare_loop(state->loop_stream, (state->flags & 0x80u) != 0,
+                                               result, state->loop_seed, prepared) != 0)
+                return -1;
+            endpoint = prepared;
+        }
+        if (vf3_native_motion_blend_loop(workspace,
+            state->phase_q8, state->loop_start, state->cycle, endpoint, result) < 0)
+            return -1;
+    }
+    if (vf3_native_motion_pack_pose_fields(result + 21, fields) != 0)
+        return -1;
+    memcpy(channels, result, sizeof result);
+    return 0;
 }
 
 static void pose_bone_parameters(vf3_native_aim *a, uint8_t kind)
@@ -644,7 +943,7 @@ typedef struct {
 
 static const fight_clip akira_clips[VF3_NATIVE_POSE_COUNT] = {
     [VF3_NATIVE_POSE_IDLE]         = {0x41a, 60, 0},
-    [VF3_NATIVE_POSE_ADVANCE]      = {0x6f2, 29, 0},
+    [VF3_NATIVE_POSE_ADVANCE]      = {0x6f1, 28, 0},
     [VF3_NATIVE_POSE_STEP_FORWARD] = {0x921, 32, 0},
     [VF3_NATIVE_POSE_STEP_BACK]    = {0x922, 32, 0},
     [VF3_NATIVE_POSE_GUARD]       = {0x6c9, 20, 6},
@@ -653,6 +952,7 @@ static const fight_clip akira_clips[VF3_NATIVE_POSE_COUNT] = {
     [VF3_NATIVE_POSE_THROW]       = {0x52b, 35, 9},
     [VF3_NATIVE_POSE_HIT]         = {0x783, 41, 12},
     [VF3_NATIVE_POSE_KNOCKOUT]    = {0x56a, 75, 0},
+    [VF3_NATIVE_POSE_LAUNCHED]    = {0x87b, VF3_NATIVE_PREVIEW_LAUNCH_CYCLE, 0},
 };
 
 static const fight_clip wolf_clips[VF3_NATIVE_POSE_COUNT] = {
@@ -666,6 +966,7 @@ static const fight_clip wolf_clips[VF3_NATIVE_POSE_COUNT] = {
     [VF3_NATIVE_POSE_THROW]       = {0x52b, 35, 9},
     [VF3_NATIVE_POSE_HIT]         = {0x7b5, 30, 8},
     [VF3_NATIVE_POSE_KNOCKOUT]    = {0x7c6, 62, 0},
+    [VF3_NATIVE_POSE_LAUNCHED]    = {0x87b, VF3_NATIVE_PREVIEW_LAUNCH_CYCLE, 0},
 };
 
 int vf3_native_motion_bank_load(vf3_native_motion_bank *bank, const MtFile *file,
@@ -687,6 +988,39 @@ int vf3_native_motion_bank_load(vf3_native_motion_bank *bank, const MtFile *file
     return 0;
 }
 
+float vf3_native_motion_step_distance(const void *banks, uint8_t kind,
+    vf3_native_pose_state pose, uint32_t frame, unsigned *period)
+{
+    *period = 0;
+    if (!banks || (kind != 0 && kind != 7) ||
+        pose < VF3_NATIVE_POSE_ADVANCE || pose > VF3_NATIVE_POSE_STEP_BACK)
+        return 0.0f;
+    const vf3_native_motion_bank *bank = banks;
+    bank += kind == 7;
+    const int retreat = pose == VF3_NATIVE_POSE_RETREAT;
+    const int lateral = pose == VF3_NATIVE_POSE_STEP_FORWARD || pose == VF3_NATIVE_POSE_STEP_BACK;
+    const vf3_native_motion_stream *stream = &bank->streams[retreat ? VF3_NATIVE_POSE_ADVANCE : pose];
+    const unsigned cycle = stream->cycle;
+    if (cycle < 2u)
+        return 0.0f;
+    *period = cycle - 1u;
+    if (!frame)
+        return 0.0f;
+    /* Traverse the terminal sample before starting the next stride. */
+    const unsigned offset = (frame - 1u) % *period;
+    const unsigned from = retreat ? cycle - offset : 1u + offset;
+    const unsigned to = retreat ? from - 1u : from + 1u;
+    float previous[VF3_NATIVE_MOTION_CHANNELS], next[VF3_NATIVE_MOTION_CHANNELS];
+    if (vf3_native_motion_eval(stream, (int32_t)(from << 8), previous) != 0 ||
+        vf3_native_motion_eval(stream, (int32_t)(to << 8), next) != 0)
+        return 0.0f;
+    /* The decoded pose travels on local -Z for advance and -X for a sidestep
+     * toward the front of the arena. The caller applies the world direction. */
+    const unsigned axis = lateral ? 0 : 2;
+    const float distance = next[axis] - previous[axis];
+    return retreat || pose == VF3_NATIVE_POSE_STEP_BACK ? distance : -distance;
+}
+
 static float animation_frame(const vf3_native_fighter *fighter,
                              unsigned cycle, unsigned strike_key)
 {
@@ -704,6 +1038,7 @@ static float animation_frame(const vf3_native_fighter *fighter,
     case VF3_NATIVE_POSE_GUARD:
         return fminf((float)strike_key, 1.0f + (float)frame);
     case VF3_NATIVE_POSE_KNOCKOUT:
+    case VF3_NATIVE_POSE_LAUNCHED:
         return fminf((float)cycle, 1.0f + (float)frame);
     case VF3_NATIVE_POSE_RETREAT:
         return (float)(cycle - frame % (cycle - 1u));
@@ -744,10 +1079,13 @@ int vf3_native_motion_player_step(vf3_native_motion_player *player,
     for (unsigned i = 0; i < VF3_NATIVE_MOTION_CHANNELS; ++i)
         if (!isfinite(target[i]))
             return -2;
+    player->motion_id = (uint16_t)bank->views[clip].motion_id;
 
     /* The simulation already moves the fighter around the ring. Keep the
      * clip's local joint motion and only a small amount of its root travel. */
-    const float travel = fighter->pose == VF3_NATIVE_POSE_KNOCKOUT ? 0.30f : 0.07f;
+    const bool locomotion = fighter->pose >= VF3_NATIVE_POSE_ADVANCE &&
+                            fighter->pose <= VF3_NATIVE_POSE_STEP_BACK;
+    const float travel = locomotion ? 0.0f : fighter->pose == VF3_NATIVE_POSE_KNOCKOUT ? 0.30f : 0.07f;
     const float shift_x = target[0] * (1.0f - travel);
     const float shift_z = target[2] * (1.0f - travel);
     for (unsigned anchor = 0; anchor < 21; anchor += 3) {
@@ -816,6 +1154,69 @@ static void fit_fighter_pieces(uint8_t kind, float matrices[][16])
     }
 }
 
+static vf3_native_aim prepare_pose(vf3_native_pose_workspace *workspace,
+    uint8_t kind, uint16_t yaw, const float channels[VF3_NATIVE_MOTION_CHANNELS],
+    const uint16_t fields[VF3_NATIVE_POSE_FIELDS])
+{
+    vf3_native_aim aim = { .ram = workspace->memory, .ram_base = POSE_RAM_BASE,
+                           .ram_bytes = POSE_RAM_BYTES };
+    memset(vf3_aim_p(&aim, POSE_ACTOR), 0, POSE_ARGUMENT - POSE_ACTOR);
+    memset(vf3_aim_p(&aim, POSE_ARGUMENT), 0, POSE_STACK - POSE_ARGUMENT + 32u);
+    vf3_aim_set_u16(&aim, POSE_ACTOR + 0x1e, yaw);
+    *(uint8_t *)vf3_aim_p(&aim, POSE_ACTOR + 0x61) = kind;
+    vf3_aim_set_u32(&aim, POSE_ACTOR + 0x48, 0x80000000u);
+    memcpy(vf3_aim_p(&aim, POSE_ACTOR + 0x1d04), channels,
+           VF3_NATIVE_MOTION_CHANNELS * sizeof(float));
+    for (unsigned i = 0; i < VF3_NATIVE_POSE_FIELDS; ++i)
+        vf3_aim_set_u16(&aim, POSE_ACTOR + 0x1f50 + 2u * i, fields[i]);
+    return aim;
+}
+
+static int solve_pose(vf3_native_aim *aim, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16])
+{
+    vf3_native_pose_orchestration(aim, POSE_STACK, POSE_ACTOR, POSE_ARGUMENT);
+    memcpy(matrices, vf3_aim_p(aim, POSE_ACTOR + 0x180),
+           VF3_NATIVE_ATTACHMENT_COUNT * 16u * sizeof(float));
+    for (unsigned row = 0; row < VF3_NATIVE_ATTACHMENT_COUNT; ++row)
+        for (unsigned word = 0; word < 16; ++word)
+            if (!isfinite(matrices[row][word]))
+                return -3;
+    return 0;
+}
+
+int vf3_native_title_motion_pose(vf3_native_pose_workspace *workspace,
+    const float channels[VF3_NATIVE_MOTION_CHANNELS], uint8_t kind,
+    const float position[3], uint16_t yaw, uint32_t actor_flags,
+    const vf3_title_pose_adjustments *adjustments,
+    float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16])
+{
+    const float *bones = vf3_native_title_bone_words(kind);
+    const float *record = vf3_native_title_pose_kind_words(kind);
+    uint16_t fields[VF3_NATIVE_POSE_FIELDS];
+    if (!workspace || !bones || !record || !channels || !position || !matrices ||
+        vf3_native_motion_pack_pose_fields(channels + 21, fields) != 0)
+        return -1;
+    vf3_native_aim aim = prepare_pose(workspace, kind, yaw, channels, fields);
+    vf3_aim_set_u32(&aim, POSE_ACTOR, actor_flags);
+    const size_t kind_bytes = VF3_NATIVE_POSE_KIND_WORDS * sizeof(float);
+    memcpy(vf3_aim_p(&aim, POSE_KIND_TABLE + kind * kind_bytes), record, kind_bytes);
+    memcpy(vf3_aim_p(&aim, POSE_ACTOR + 0xc0), bones, VF3_NATIVE_TITLE_BONE_WORDS * sizeof(float));
+    memcpy(vf3_aim_p(&aim, POSE_ACTOR + 0x10), position, 3 * sizeof(float));
+    if (adjustments) {
+        memcpy(vf3_aim_p(&aim, POSE_ACTOR + 0x208c), adjustments->offsets, sizeof adjustments->offsets);
+        vf3_aim_set_u16(&aim, POSE_ACTOR + 0x22e4, adjustments->corrections[0]);
+        vf3_aim_set_u16(&aim, POSE_ACTOR + 0x22e8, adjustments->corrections[1]);
+        vf3_aim_set_u16(&aim, POSE_ACTOR + 0x22ea, adjustments->corrections[2]);
+        if (adjustments->has_context) {
+            vf3_aim_set_u32(&aim, POSE_ACTOR + 0x48, adjustments->support_flags);
+            vf3_aim_set_u16(&aim, POSE_ACTOR + 0x22bc, adjustments->basis_turns[0]);
+            vf3_aim_set_u16(&aim, POSE_ACTOR + 0x22be, adjustments->basis_turns[1]);
+            aim.recorded_facing = adjustments->facing;
+        }
+    }
+    return solve_pose(&aim, matrices);
+}
+
 int vf3_native_fight_motion_pose(vf3_native_pose_workspace *workspace,
     const vf3_native_fighter *fighter, const vf3_native_motion_player *player,
     float fraction, float *height, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
@@ -832,27 +1233,16 @@ int vf3_native_fight_motion_pose(vf3_native_pose_workspace *workspace,
     if (vf3_native_motion_pack_pose_fields(channels + 21, fields) != 0)
         return -2;
 
-    vf3_native_aim aim = { .ram = workspace->memory, .ram_base = POSE_RAM_BASE,
-                           .ram_bytes = POSE_RAM_BYTES };
-    memset(vf3_aim_p(&aim, POSE_ACTOR), 0, POSE_ARGUMENT - POSE_ACTOR);
-    memset(vf3_aim_p(&aim, POSE_ARGUMENT), 0, POSE_STACK - POSE_ARGUMENT + 32u);
-    vf3_aim_set_u16(&aim, POSE_ACTOR + 0x1e, (uint16_t)-10923);
-    *(uint8_t *)vf3_aim_p(&aim, POSE_ACTOR + 0x61) = fighter->fighter_kind;
     /* Use the look anchor from this motion frame with zero dynamic offsets.
      * The preview has no separate tracked head target. */
-    vf3_aim_set_u32(&aim, POSE_ACTOR + 0x48, 0x80000000u);
+    vf3_native_aim aim = prepare_pose(workspace, fighter->fighter_kind, (uint16_t)-10923,
+                                       channels, fields);
+    const size_t kind_bytes = VF3_NATIVE_POSE_KIND_WORDS * sizeof(float);
+    memcpy(vf3_aim_p(&aim, POSE_KIND_TABLE + fighter->fighter_kind * kind_bytes),
+           vf3_native_pose_kind_words(fighter->fighter_kind), kind_bytes);
     pose_bone_parameters(&aim, fighter->fighter_kind);
-    memcpy(vf3_aim_p(&aim, POSE_ACTOR + 0x1d04), channels,
-           sizeof channels);
-    for (unsigned i = 0; i < VF3_NATIVE_POSE_FIELDS; ++i)
-        vf3_aim_set_u16(&aim, POSE_ACTOR + 0x1f50 + 2u * i, fields[i]);
-    vf3_native_pose_orchestration(&aim, POSE_STACK, POSE_ACTOR, POSE_ARGUMENT);
-    memcpy(matrices, vf3_aim_p(&aim, POSE_ACTOR + 0x180),
-           VF3_NATIVE_ATTACHMENT_COUNT * 16u * sizeof(float));
-    for (unsigned row = 0; row < VF3_NATIVE_ATTACHMENT_COUNT; ++row)
-        for (unsigned word = 0; word < 16; ++word)
-            if (!isfinite(matrices[row][word]))
-                return -3;
+    if (solve_pose(&aim, matrices) != 0)
+        return -3;
     if (camera_actor) {
         *camera_actor = (vf3_camera_actor){
             .flags = vf3_aim_u32(&aim, POSE_ACTOR + 0x48u),
@@ -866,5 +1256,19 @@ int vf3_native_fight_motion_pose(vf3_native_pose_workspace *workspace,
     /* The scene projection places this height above the arena floor. */
     fit_fighter_pieces(fighter->fighter_kind, matrices);
     *height = matrices[0][13];
+    return 0;
+}
+
+int vf3_native_fight_motion_capsules(vf3_native_pose_workspace *workspace,
+    const vf3_native_fighter *fighter, const vf3_native_motion_bank *bank,
+    const vf3_native_motion_player *player, const float origin[3], vf3_native_action strike,
+    vf3_native_capsule capsules[VF3_NATIVE_CAPSULE_LIMIT])
+{
+    vf3_native_motion_player sample = *player;
+    float joints[VF3_NATIVE_ATTACHMENT_COUNT][16], height;
+    if (vf3_native_motion_player_step(&sample, bank, fighter) != 0 ||
+        vf3_native_fight_motion_pose(workspace, fighter, &sample, 1.0f, &height, joints, NULL) != 0)
+        return -1;
+    vf3_native_pose_capsules(capsules, fighter, origin, joints, strike);
     return 0;
 }

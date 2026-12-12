@@ -124,16 +124,22 @@ static int append_vertex(PolBuild *b, const uint8_t *data,
         rd32(p), rd32(p + 4), rd32(p + 8), rd32(p + 12),
         rd32(p + 16), rd32(p + 20), rd32(p + 24), rd32(p + 28)
     };
+    /* A full SH-4 default-NaN triplet marks an undefined normal in the
+     * tagged mesh. Keep its position and UVs and use a zero normal. */
+    const int undefined_normal = words[3] == 0x7fbfffffu && words[4] == 0x7fbfffffu &&
+                                 words[5] == 0x7fbfffffu;
     int map_rc;
     for (uint32_t i = 0; i < 8; ++i)
-        if (!finite_word(words[i]))
+        if (!finite_word(words[i]) && !(undefined_normal && i >= 3 && i <= 5))
             return -2;
     v.x = rdf32(p);
     v.y = rdf32(p + 4);
     v.z = rdf32(p + 8);
-    v.nx = rdf32(p + 12);
-    v.ny = rdf32(p + 16);
-    v.nz = rdf32(p + 20);
+    if (!undefined_normal) {
+        v.nx = rdf32(p + 12);
+        v.ny = rdf32(p + 16);
+        v.nz = rdf32(p + 20);
+    }
     v.u = rdf32(p + 24);
     v.v = rdf32(p + 28);
     if (b->scene.vertex_count == UINT32_MAX ||
@@ -376,9 +382,70 @@ void pol_scene_free(PolScene *scene)
     memset(scene, 0, sizeof *scene);
 }
 
-/* Fighter link records use the retail 0x11 textured indexed-strip command
- * (0x8c0568a0). Its signed vertex index is relative to the current record's
- * vertex buffer. The two UV halfwords use the divisor of command 0x0b. */
+int pol_fighter_links(const void *vdata, uint32_t size,
+                      PolLinkNode out[POL_FIGHTER_LINK_COUNT])
+{
+    const uint8_t *data = vdata;
+    PolHeader header;
+    if (!data || !out)
+        return -1;
+    if (pol_header(data, size, &header) != 0 || !header.slot_count ||
+        header.slot_table_offset < 0x30 || header.slot_table_offset > size ||
+        header.slot_count > (size - header.slot_table_offset) / 4u)
+        return -2;
+    const uint32_t slot = rd32(data + header.slot_table_offset);
+    if (slot < 0x30 || (slot & 3u) || slot > size - 4u)
+        return -2;
+    uint32_t node = rd32(data + slot);
+    uint32_t sibling = 0;
+    PolLinkNode links[POL_FIGHTER_LINK_COUNT];
+    static const uint8_t attachments[POL_FIGHTER_LINK_COUNT] = {
+        0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 13, 15, 16
+    };
+    for (unsigned i = 0; i < POL_FIGHTER_LINK_COUNT; ++i) {
+        const uint8_t row = attachments[i];
+        if (!node || (node & 3u) || size < 52u || node > size - 52u ||
+            (i && node <= links[i - 1].node_offset))
+            return -2;
+        const uint32_t record = rd32(data + node + 4u);
+        if (!record || (record & 3u) || record > size - 32u)
+            return -2;
+
+        uint8_t flags = 0;
+        if (row == 2 || row == 6 || row == 10 || row == 15)
+            flags |= POL_LINK_POP_BEFORE;
+        if (row == 2 || row == 6)
+            flags |= POL_LINK_PUSH_BEFORE;
+        if (row == 0 || row == 11)
+            flags |= POL_LINK_PUSH_AFTER;
+        links[i] = (PolLinkNode){node, row, flags};
+
+        if (row == 2 || row == 6 || row == 12)
+            sibling = rd32(data + node + 48u);
+        node = row == 4 || row == 8 || row == 13 ? sibling : rd32(data + node + 44u);
+    }
+    memcpy(out, links, sizeof links);
+    return 0;
+}
+
+void pol_normal_texcoord(const PolMeshVertex *vertex, const float model_view[16],
+                         float normal_scale, float uv[2])
+{
+    const float uv_scale = 0.5f / normal_scale;
+    for (unsigned axis = 0; axis < 2; ++axis) {
+        const float rotated = model_view[axis] * vertex->nx +
+            model_view[4 + axis] * vertex->ny + model_view[8 + axis] * vertex->nz;
+        const float value = (rotated + normal_scale) * uv_scale;
+        uint32_t bits;
+        memcpy(&bits, &value, sizeof bits);
+        bits &= 0xffff0000u;
+        memcpy(&uv[axis], &bits, sizeof bits);
+    }
+}
+
+/* Signed indices address the current record's vertex queue. Opcode 0x11
+ * carries UV halfwords scaled by command 0x0b. Opcode 0x13 supplies only
+ * indices, with UVs evaluated from the source normals at draw time. */
 static int parse_link_strips(PolBuild *b, const uint8_t *commands,
     uint32_t bytes, uint32_t base, const PolMeshVertex *sources,
     uint32_t source_count, const uint8_t *materials, uint32_t material_count,
@@ -395,9 +462,17 @@ static int parse_link_strips(PolBuild *b, const uint8_t *commands,
             pos += 2u;
             continue;
         }
-        if (bytes - pos < 34u || rd32(commands + pos) != 0x00100002u ||
-            rd16(commands + pos + 20) != 9 || rd16(commands + pos + 24) != 0x0b ||
-            rd16(commands + pos + 26) == 0 || rd16(commands + pos + 28) != 0x11)
+        if (opcode == 0x1bu) {
+            if (bytes - pos < 4u)
+                return -2;
+            const int16_t payload = (int16_t)rd16(commands + pos + 2);
+            if (payload < 0 || (uint32_t)payload > bytes - pos - 4u || payload % 2)
+                return -2;
+            pos += 4u + (uint32_t)payload;
+            continue;
+        }
+        if (bytes - pos < 30u || rd32(commands + pos) != 0x00100002u ||
+            rd16(commands + pos + 20) != 9)
             return -2;
         const uint32_t material = rd16(commands + pos + 22);
         if (material >= material_count)
@@ -408,29 +483,44 @@ static int parse_link_strips(PolBuild *b, const uint8_t *commands,
         mesh.first_index = b->scene.index_count;
         if (mesh.texture_index >= texture_count)
             return -2;
-        const float uv_scale = 1.0f / rd16(commands + pos + 26);
-        const uint32_t strip_count = rd16(commands + pos + 32);
-        pos += 34;
+        pos += 24u;
+        float uv_scale = 0.0f;
+        uint32_t stride = 2u;
+        if (rd16(commands + pos) == 0x0bu) {
+            if (bytes - pos < 10u || !rd16(commands + pos + 2) ||
+                rd16(commands + pos + 4) != 0x11u)
+                return -2;
+            uv_scale = 1.0f / rd16(commands + pos + 2);
+            stride = 6u;
+            pos += 4u;
+        } else if (rd16(commands + pos) != 0x13u) {
+            return -2;
+        }
+        mesh.normal_texcoord = stride == 2u;
+        const uint32_t strip_count = rd16(commands + pos + 4);
+        pos += 6u;
         for (uint32_t strip = 0; strip < strip_count; ++strip) {
             if (bytes - pos < 2u)
                 return -2;
             const int length = (int16_t)rd16(commands + pos);
             const uint32_t count = (uint32_t)abs(length);
             pos += 2;
-            if (count == 0 || count > (bytes - pos) / 6u ||
+            if (count == 0 || count > (bytes - pos) / stride ||
                 count > UINT32_MAX - b->scene.vertex_count)
                 return -2;
             const uint32_t first = b->scene.vertex_count;
             if (!grow_array((void **)&b->scene.vertices, &b->vertex_capacity,
                             first + count, sizeof *b->scene.vertices))
                 return -3;
-            for (uint32_t i = 0; i < count; ++i, pos += 6u) {
+            for (uint32_t i = 0; i < count; ++i, pos += stride) {
                 const int64_t index = (int64_t)base + (int16_t)rd16(commands + pos);
                 if (index < 0 || index >= source_count)
                     return -2;
                 PolMeshVertex vertex = sources[index];
-                vertex.u = (int16_t)rd16(commands + pos + 2) * uv_scale;
-                vertex.v = (int16_t)rd16(commands + pos + 4) * uv_scale;
+                if (!mesh.normal_texcoord) {
+                    vertex.u = (int16_t)rd16(commands + pos + 2) * uv_scale;
+                    vertex.v = (int16_t)rd16(commands + pos + 4) * uv_scale;
+                }
                 b->scene.vertices[b->scene.vertex_count++] = vertex;
                 if (i >= 2u) {
                     const uint32_t swap = (i & 1u) ^ (length < 0);

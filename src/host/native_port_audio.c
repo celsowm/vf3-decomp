@@ -9,14 +9,14 @@
 
 typedef enum {
     MUSIC, PUNCH, KICK, THROW, BLOCK, ROUND_START, ROUND_END, RING_OUT,
-    AKIRA, WOLF
+    AKIRA, WOLF, TITLE_MUSIC
 } cue_id;
 
 static const SDL_AudioSpec stereo_spec = { SDL_AUDIO_F32, 2, VF3_PORT_AUDIO_RATE };
 static const char *const wav_names[VF3_PORT_AUDIO_CLIPS] = {
     "FIGHT_MUSIC.WAV", "FIGHT_PUNCH.WAV", "FIGHT_KICK.WAV", "FIGHT_THROW.WAV",
     "FIGHT_BLOCK.WAV", "FIGHT_START.WAV", "FIGHT_END.WAV", "FIGHT_RINGOUT.WAV",
-    "FIGHT_AKIRA.WAV", "FIGHT_WOLF.WAV"
+    "FIGHT_AKIRA.WAV", "FIGHT_WOLF.WAV", "TITLE_MUSIC.WAV"
 };
 
 static void *load_asset(vf3_asset_pack *pack, const char *name, size_t *size)
@@ -80,7 +80,7 @@ static float tone(float cycles)
     return sinf(6.283185307f * cycles);
 }
 
-/* A short original loop for packs without a supplied fight track. */
+/* Fight preview loop for packs without a supplied fight track. */
 static void synthesize_music(vf3_port_audio_clip *clip)
 {
     static const float bass[] = { 110.00f, 130.81f, 98.00f, 146.83f };
@@ -142,6 +142,13 @@ void vf3_port_audio_init(vf3_port_audio *audio, vf3_asset_pack *pack)
     for (unsigned i = 0; i < VF3_PORT_AUDIO_CLIPS; ++i)
         load_wav(pack, wav_names[i], &audio->clips[i]);
     if (!audio->clips[MUSIC].frames) synthesize_music(&audio->clips[MUSIC]);
+    if (!audio->clips[TITLE_MUSIC].frames) {
+        size_t size = 0;
+        void *bank = load_asset(pack, "BGM_VAN.BIN", &size);
+        if (bank && size <= UINT32_MAX)
+            audio->opening = dtpk_player_create(bank, (uint32_t)size, 0xa800, 0, 0);
+        free(bank);
+    }
     for (cue_id cue = PUNCH; cue <= RING_OUT; ++cue)
         if (!audio->clips[cue].frames) synthesize_effect(&audio->clips[cue], cue);
     if (!audio->clips[AKIRA].frames) load_preview_voice(pack, "VO_AKI.BIN", &audio->clips[AKIRA]);
@@ -191,6 +198,18 @@ static void fighter_cues(vf3_port_audio *audio, const vf3_native_fighter *fighte
 
 void vf3_port_audio_tick(vf3_port_audio *audio, const vf3_native_fight *fight)
 {
+    const bool title = fight->phase == VF3_NATIVE_TITLE;
+    if (audio->title_music != title) {
+        audio->title_music = title;
+        audio->music_frame = 0;
+        audio->music_gain = 0.0f;
+        if (title && audio->opening)
+            dtpk_player_reset(audio->opening);
+    }
+    if (title) {
+        audio->music_target = 0.56f;
+        return;
+    }
     audio->music_target = fight->phase == VF3_NATIVE_FIGHT ? 0.56f : 0.20f;
     if (fight->round_started) {
         SDL_zeroa(audio->voices);
@@ -208,7 +227,20 @@ void vf3_port_audio_tick(vf3_port_audio *audio, const vf3_native_fight *fight)
 
 void vf3_port_audio_mix(vf3_port_audio *audio, float *stereo, size_t frames)
 {
-    const vf3_port_audio_clip *music = &audio->clips[MUSIC];
+    if (audio->title_music && audio->opening) {
+        int16_t pcm[512 * 2];
+        while (frames) {
+            const size_t count = frames > 512 ? 512 : frames;
+            dtpk_player_render(audio->opening, pcm, count);
+            for (size_t i = 0; i < count * 2; ++i)
+                stereo[i] = pcm[i] / 32768.0f;
+            audio->music_frame += count;
+            frames -= count;
+            stereo += count * 2;
+        }
+        return;
+    }
+    const vf3_port_audio_clip *music = &audio->clips[audio->title_music ? TITLE_MUSIC : MUSIC];
     for (size_t i = 0; i < frames; ++i) {
         float left = 0.0f, right = 0.0f;
         audio->music_gain += (audio->music_target - audio->music_gain) * 0.00035f;
@@ -244,6 +276,7 @@ void vf3_port_audio_pump(vf3_port_audio *audio)
 void vf3_port_audio_close(vf3_port_audio *audio)
 {
     if (audio->stream) SDL_DestroyAudioStream(audio->stream);
+    dtpk_player_destroy(audio->opening);
     for (unsigned i = 0; i < VF3_PORT_AUDIO_CLIPS; ++i)
         SDL_free(audio->clips[i].samples);
 }

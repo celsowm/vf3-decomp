@@ -27,6 +27,7 @@ typedef struct {
     float color[3];
     uint8_t linked;
     uint8_t attachment;
+    uint8_t normal_texcoord;
 } PolMesh;
 
 /* One node of a fighter's first display pass. A negative strip index can
@@ -40,7 +41,8 @@ typedef struct {
 enum {
     POL_LINK_POP_BEFORE = 1u,
     POL_LINK_PUSH_BEFORE = 2u,
-    POL_LINK_PUSH_AFTER = 4u
+    POL_LINK_PUSH_AFTER = 4u,
+    POL_FIGHTER_LINK_COUNT = 13u
 };
 
 /* One tagged POL slot payload. Keep this boundary after decoding: fighter
@@ -70,6 +72,14 @@ typedef struct {
  * Returns 0 on success, -1 for bad arguments, -2 for malformed data, -3 for
  * allocation failure, and -4 for an unresolved backward vertex reference. */
 int pol_scene_parse(const void *data, uint32_t size, PolScene *out);
+/* Read the indexed body nodes rooted in slot zero of a fighter POL. The
+ * returned offsets can be passed to pol_scene_parse_linked. */
+int pol_fighter_links(const void *data, uint32_t size,
+                      PolLinkNode out[POL_FIGHTER_LINK_COUNT]);
+/* Compute the projected-normal UVs used by index-only fighter strips,
+ * including the truncation to two halves of float32 words. */
+void pol_normal_texcoord(const PolMeshVertex *vertex, const float model_view[16],
+                         float normal_scale, float uv[2]);
 int pol_scene_parse_linked(const void *data, uint32_t size,
                            const PolLinkNode *nodes, uint32_t node_count,
                            PolScene *out);

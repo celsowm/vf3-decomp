@@ -59,6 +59,15 @@ void vf3_frame_events_default_handlers(vf3_frame_events *ev)
     ev->vblank_b = 0x8C062E94u;     /* the second vblank handler */
 }
 
+void vf3_frame_events_start_render(vf3_frame_events *ev, uint64_t start, unsigned words)
+{
+    /* Flycast's Dreamcast SPG schedules 100 cycles per TA byte above a
+     * 450,000-cycle setup, capped at 1,500,000. A missing list takes 4,096. */
+    const unsigned delay = !words ? 4096u :
+                           words >= 2625u ? 1500000u : 450000u + 400u * words;
+    ev->render_due = start + delay;
+}
+
 /* The handlers run with the machine's registers; the interrupt itself does
  * not change them (the handler pushes what it needs), so the caller hands the
  * register file it wants the handler to start with. */
@@ -130,7 +139,11 @@ uint32_t vf3_frame_events_slice(vf3_frame_events *ev, unsigned steps, const uint
         uint32_t list = 0;
         (void)vf3_native_take_maple(&list);
     }
-    for (unsigned n = vf3_native_take_render(); n; --n) vf3_native_raise_asic(ASIC_RENDER_END);
+    (void)vf3_native_take_render();
+    if (ev->render_due && ev->now >= ev->render_due) {
+        ev->render_due = 0;
+        vf3_native_raise_asic(ASIC_RENDER_END);
+    }
 
     if (!ev->asic_first) {
         while (ev->now >= ev->next && (!ev->cap || ev->frames < ev->cap)) {

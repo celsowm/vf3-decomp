@@ -124,8 +124,11 @@ decoder checks the compressed payload size against the companion `.TEX` file.
 `src/media/pol.c` provides bounds-checked `pol_header`, `pol_slots`,
 `pol_slot_spans`, `pol_data_spans`, and `pol_textures` readers.
 `src/media/pol_mesh.c` resolves the tagged geometry into native vertex and
-index arrays. `src/media/pvr_texture.c` decodes square twiddled and VQ
-textures. `tests/pol_asset_tables_replay.c` checks the fighter tables,
+index arrays. `src/media/pvr_texture.c` decodes linear rectangles, twiddled
+rectangles, square twiddled textures, and VQ textures. The rectangle format
+codes are `0x09` and `0x0d`, respectively. [Dreamcast PVR texture format](https://wulinshu.com/wiki/PVR/)
+
+`tests/pol_asset_tables_replay.c` checks the fighter tables,
 aliasing and textures; `tests/pol_mesh_replay.c` checks real models, every
 nonzero fighter slot, and malformed bounds. The decoded `PolScene` retains a
 `PolModel` row for each tagged payload, including its POL slot ID, file span,

@@ -8,6 +8,8 @@
 #define VF3_NATIVE_RING_REAR  0.16f
 #define VF3_NATIVE_RING_FRONT 0.84f
 #define VF3_NATIVE_RING_SCENE_WIDTH 18.0f
+#define VF3_NATIVE_RING_SCENE_DEPTH 15.8f
+#define VF3_NATIVE_PREVIEW_LAUNCH_CYCLE 99u
 
 typedef enum {
     VF3_NATIVE_TITLE = 0,
@@ -30,7 +32,8 @@ typedef enum {
     VF3_NATIVE_ACTION_KICK,
     VF3_NATIVE_ACTION_THROW,
     VF3_NATIVE_HIT,
-    VF3_NATIVE_KNOCKOUT
+    VF3_NATIVE_KNOCKOUT,
+    VF3_NATIVE_LAUNCHED
 } vf3_native_action;
 
 /* Timing used by the preview simulation and its motion player. */
@@ -55,12 +58,14 @@ typedef enum {
     VF3_NATIVE_POSE_HIT,
     VF3_NATIVE_POSE_KNOCKOUT,
     VF3_NATIVE_POSE_RECOVERY,
+    VF3_NATIVE_POSE_LAUNCHED,
     VF3_NATIVE_POSE_COUNT
 } vf3_native_pose_state;
 
 typedef struct {
     float x;                 /* stage position, 0..1 */
     float depth;             /* 0 is rear, 1 is front */
+    float stride_x, stride_depth; /* travel relative to the current step origin */
     int health;
     int rounds;
     int facing;              /* -1 left, +1 right */
@@ -73,6 +78,12 @@ typedef struct {
     uint32_t pose_frame;
 } vf3_native_fighter;
 
+/* Sample the world-space travel of a locomotion clip at a given tick.
+ * Report the number of intervals in its cycle through period. */
+typedef float (*vf3_native_step_distance)(const void *context, uint8_t kind,
+    vf3_native_pose_state pose, uint32_t frame, unsigned *period);
+typedef float (*vf3_native_ground_height)(const void *context, const vf3_native_fighter *fighter);
+
 typedef struct {
     vf3_native_phase phase;
     vf3_native_round_result round_result;
@@ -84,13 +95,19 @@ typedef struct {
     unsigned cpu_think_frames;
     unsigned cpu_move;
     unsigned cpu_depth;
-    unsigned player_attack;
+    uint32_t previous_attack_buttons;
+    vf3_native_action queued_attack;
+    uint32_t previous_direction;
     unsigned start_down;
     unsigned rematch_down;
     vf3_native_contact_event player_contact, cpu_contact;
     int round_started;
     /* Conversion used by the standalone preview capsules and AI ranges. */
     float preview_units_per_ring_unit;
+    vf3_native_step_distance step_distance;
+    const void *step_distance_context;
+    vf3_native_ground_height ground_height;
+    const void *ground_height_context;
 } vf3_native_fight;
 
 enum {

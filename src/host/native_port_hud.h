@@ -6,6 +6,9 @@
 
 SDL_Texture *vf3_port_hud_load(SDL_Renderer *renderer, const void *data, size_t size,
                               bool digits);
+SDL_Texture *vf3_port_title_credits_load(SDL_Renderer *renderer, const void *data, size_t size);
+bool vf3_port_title_overlay(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Texture *wordmark,
+                            SDL_Texture *credits, uint64_t tick, int width, int height);
 void vf3_port_hud_status(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Texture *font,
     const vf3_native_fight *fight, unsigned seconds, int width, int height);
 

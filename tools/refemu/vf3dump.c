@@ -57,6 +57,86 @@
 #include <utility>
 #include <vector>
 
+/* Observe the game at its actual port-A Maple condition requests. A script
+ * supplies inclusive start/exclusive end poll ranges and pressed KOS bits.
+ * The trace records the actor state before this request delivers its input. */
+u32 vf3ArcadePad(u32 buttons)
+{
+    struct Range { unsigned first, end, pressed; };
+    static const auto ranges = [] {
+        std::vector<Range> result;
+        const char *path = getenv("VF3_ARCADE_PAD");
+        if (path == nullptr)
+            return result;
+        FILE *file = fopen(path, "r");
+        if (file == nullptr) {
+            fprintf(stderr, "[vf3arcade] cannot open %s\n", path);
+            return result;
+        }
+        Range range;
+        while (fscanf(file, "%u %u %x", &range.first, &range.end, &range.pressed) == 3) {
+            if (range.first >= range.end || range.pressed > 0xffff ||
+                    (!result.empty() && result.back().end > range.first)) {
+                fprintf(stderr, "[vf3arcade] invalid pad range in %s\n", path);
+                result.clear();
+                break;
+            }
+            result.push_back(range);
+        }
+        fclose(file);
+        return result;
+    }();
+    static FILE *trace = []() -> FILE * {
+        const char *path = getenv("VF3_ARCADE_TRACE");
+        if (path == nullptr)
+            return nullptr;
+        FILE *file = fopen(path, "w");
+        if (file != nullptr)
+            fputs("poll,cycles,game_frame,scene,substate,next_scene,stage,dc_pressed,actor,identity,motion,x_bits,y_bits,z_bits,health,ring_out\n", file);
+        else
+            fprintf(stderr, "[vf3arcade] cannot write %s\n", path);
+        return file;
+    }();
+    if (trace == nullptr && ranges.empty())
+        return buttons;
+
+    static unsigned poll;
+    static size_t rangeIndex;
+    ++poll;
+    if (!ranges.empty()) {
+        while (rangeIndex < ranges.size() && poll >= ranges[rangeIndex].end)
+            ++rangeIndex;
+        buttons = rangeIndex < ranges.size() && poll >= ranges[rangeIndex].first
+            ? (~ranges[rangeIndex].pressed | 0xf901u) : ~0u;
+    }
+    if (trace != nullptr) {
+        const unsigned gameFrame = ReadMem32(0x0c1fd7c8);
+        const unsigned scene = ReadMem32(0x0c29b86c);
+        const unsigned stage = ReadMem8(0x0c29b880) & 15;
+        const unsigned ringOut = (ReadMem32(0x0c29bccc) >> 10) & 1;
+        for (unsigned slot = 0; slot < 2; ++slot) {
+            const u32 actor = ReadMem32(0x0c29bb94 + 4 * slot) & 0x1fffffff;
+            const bool active = actor >= 0x0c000000 && actor < 0x0cfff000 &&
+                (ReadMem32(actor) & 0x01000000);
+            u32 position[3] = {};
+            if (active) {
+                for (unsigned axis = 0; axis < 3; ++axis) {
+                    position[axis] = ReadMem32(actor + 0x10 + axis * 4);
+                }
+            }
+            fprintf(trace, "%u,%llu,%u,%u,%u,%u,%u,%u,%u,%d,%d,%08x,%08x,%08x,%u,%u\n",
+                    poll, (unsigned long long)sh4_sched_now64(), gameFrame, scene & 255,
+                    scene >> 24, (scene >> 16) & 255, stage, ~buttons & 0x06fe,
+                    slot, active ? (int)ReadMem8(actor + 0x60) : -1,
+                    active ? (int)ReadMem16(actor + 0x3c) : -1,
+                    position[0], position[1], position[2],
+                    active ? (unsigned)ReadMem16(actor + 0x46) : 0, ringOut);
+        }
+        fflush(trace);
+    }
+    return buttons;
+}
+
 namespace {
 
 constexpr u32 RAM_BASE = 0x0C000000;
@@ -198,6 +278,17 @@ void vf3DumpTaBlock(const void *block32) {
             return;
         }
     }
+    static const bool yuvSpritesOnly = getenv("VF3_TA_YUV_SPRITES_ONLY") != nullptr;
+    static unsigned pendingSpriteBlocks = 0;
+    if (yuvSpritesOnly && pendingSpriteBlocks == 0) {
+        u32 words[4];
+        memcpy(words, block32, sizeof words);
+        if ((words[0] >> 29) != 5 || !(words[0] & 8) || ((words[3] >> 27) & 7) != 3)
+            return;
+        pendingSpriteBlocks = 3;
+    }
+    if (yuvSpritesOnly)
+        --pendingSpriteBlocks;
     fwrite(block32, 32, 1, taFile);
     ++taBlocks;
     static const bool traceSprites = getenv("VF3_TA_SPRITE_TRACE") != nullptr;
@@ -250,6 +341,48 @@ void vf3DumpRamSq(u32 dest, const void *block32) {
     }
 }
 
+static void dumpTitlePose(u64 cycles) {
+    static const char *path = getenv("VF3_TITLE_POSES");
+    if (path == nullptr || taFrameCount == 0)
+        return;
+    static const char *limit = getenv("VF3_TITLE_POSES_END");
+    static const unsigned end = limit ? strtoul(limit, nullptr, 10) : 0;
+    if (end && taFrameCount > end)
+        return;
+    static FILE *file = fopen(path, "wb");
+    static const char *contextPath = getenv("VF3_TITLE_POSE_CONTEXT");
+    static FILE *context = contextPath ? fopen(contextPath, "wb") : nullptr;
+    if (!file || (contextPath && !context))
+        std::abort();
+    put32(file, taFrameCount - 1);
+    put32(file, (u32)cycles);
+    put32(file, (u32)(cycles >> 32));
+    if (context) {
+        put32(context, taFrameCount - 1);
+        put32(context, (u32)cycles);
+        put32(context, (u32)(cycles >> 32));
+    }
+    /* Keep the post-draw hand angles with the pose that reached the TA. */
+    for (u32 base : {0x0c1fefe4u, 0x0c20138cu}) {
+        const u8 *actor = GetMemPtr(base, 0x22ec);
+        const unsigned fields[][2] = {
+            {0x10, 12}, {0x1e, 2}, {0, 4}, {0x3c, 4}, {0x1d04, 252}, {0x208c, 60},
+            {0x22e4, 2}, {0x22e8, 2}, {0x22ea, 2}, {0x2130, 50}, {0x21e4, 50},
+        };
+        if (!actor)
+            std::abort();
+        for (const auto &field : fields)
+            if (fwrite(actor + field[0], field[1], 1, file) != 1)
+                std::abort();
+        if (context && (fwrite(actor + 0x48, 4, 1, context) != 1 ||
+                        fwrite(actor + 0x22bc, 4, 1, context) != 1 ||
+                        fwrite(actor + 0x1fd4, 8, 1, context) != 1))
+            std::abort();
+    }
+    if (fflush(file) != 0 || (context && fflush(context) != 0))
+        std::abort();
+}
+
 /* The frame boundary.  The marker is a block of its own: the first word is a
  * magic that no TA block carries, the second the frame's number and the
  * next two the SH-4 cycle count at TA_LIST_INIT. */
@@ -268,6 +401,7 @@ void vf3DumpTaFrame() {
     marker[0] = 0xDEADBE01u;
     marker[1] = taFrameCount;
     const u64 cycles = sh4_sched_now64();
+    dumpTitlePose(cycles);
     marker[2] = (u32)cycles;
     marker[3] = (u32)(cycles >> 32);
     const u64 samples = pcmFrames.load(std::memory_order_relaxed);

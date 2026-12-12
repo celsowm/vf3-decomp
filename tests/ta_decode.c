@@ -44,10 +44,41 @@ static int check_modifier_volume(void)
     return !valid;
 }
 
+static int check_float_colour(void)
+{
+    static const uint32_t stream[] = {
+        0x80000010u, 0, 0, 0, 0, 0, 0, 0,
+        /* xyz, then A = 0.5, R = 0.25, G = -1, B = 2. */
+        0xf0000000u, 0, 0, 0x3f800000u, 0x3f000000u, 0x3e800000u, 0xbf800000u, 0x40000000u,
+        0x8000001cu, 0, 0, 0, 0, 0, 0, 0,
+        0xf0000000u, 0, 0, 0x3f800000u, 0, 0, 0, 0,
+        /* The first word of each pair of halves is an alpha component. */
+        0x3e800000u, 0x3f000000u, 0x3f800000u, 0,
+        0x3f800000u, 0, 0x3e800000u, 0x3f000000u,
+        0x8000001du, 0, 0, 0, 0, 0, 0, 0,
+        0xf0000000u, 0, 0, 0x3f800000u, 0x3e803f00u, 0, 0, 0,
+        0x3e800000u, 0x3f000000u, 0x3f800000u, 0,
+        0x3f800000u, 0, 0x3e800000u, 0x3f000000u,
+        0, 0, 0, 0, 0, 0, 0, 0,
+    };
+    vf3_ta_list list;
+    const int result = vf3_ta_decode(stream, sizeof stream / sizeof *stream, &list);
+    const int valid = result == 0 && list.vcount == 3 && list.invalid == 0 &&
+                      list.verts[0].colour == 0x7f3f00ffu &&
+                      list.verts[1].colour == 0x3f7fff00u && list.verts[1].offset_colour == 0xff003f7fu &&
+                      list.verts[2].colour == 0x3f7fff00u && list.verts[2].offset_colour == 0xff003f7fu &&
+                      list.verts[2].u == 0.25f && list.verts[2].v == 0.5f;
+    vf3_ta_free(&list);
+    fprintf(valid ? stdout : stderr, "TA float vertex colour and alpha: %s\n", valid ? "ok" : "failed");
+    return !valid;
+}
+
 int main(int argc, char **argv)
 {
-    if (argc == 2 && !strcmp(argv[1], "--self-test"))
-        return check_modifier_volume();
+    if (argc == 2 && !strcmp(argv[1], "--self-test")) {
+        const int modvol_failed = check_modifier_volume();
+        return check_float_colour() || modvol_failed;
+    }
     if (argc < 2) {
         fprintf(stderr, "usage: %s <ta.bin> [limit [texture-byte-address]] | --self-test\n", argv[0]);
         return 2;
