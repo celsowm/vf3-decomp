@@ -8,12 +8,14 @@
 /* A mesh may explicitly have no texture. The all-ones value is distinct from
  * every valid descriptor index and is passed through to the native renderer. */
 #define POL_TEXTURE_NONE UINT32_MAX
+#define POL_MATERIAL_ALPHA_BILINEAR 0x94002440u
 
 typedef struct {
     float x, y, z;
     float nx, ny, nz;
     float u, v;
     uint8_t attachment;
+    uint16_t source; /* linked vertex index within its chain */
 } PolMeshVertex;
 
 typedef struct {
@@ -28,6 +30,7 @@ typedef struct {
     uint8_t linked;
     uint8_t attachment;
     uint8_t normal_texcoord;
+    uint8_t chain; /* linked chain ordinal, counted from POL_LINK_NEW_CHAIN */
 } PolMesh;
 
 /* One node of a fighter's first display pass. A negative strip index can
@@ -42,6 +45,8 @@ enum {
     POL_LINK_POP_BEFORE = 1u,
     POL_LINK_PUSH_BEFORE = 2u,
     POL_LINK_PUSH_AFTER = 4u,
+    /* Restart vertex and material indexing, as for a separate cloth panel. */
+    POL_LINK_NEW_CHAIN = 8u,
     POL_FIGHTER_LINK_COUNT = 13u
 };
 
@@ -61,6 +66,7 @@ typedef struct {
     uint32_t vertex_count;
     uint32_t *indices;
     uint32_t index_count;
+    uint8_t *triangle_cull; /* one ISP cull mode per triangle */
     PolMesh *meshes;
     uint32_t mesh_count;
     PolModel *models;

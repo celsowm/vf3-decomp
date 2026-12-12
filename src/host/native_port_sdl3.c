@@ -520,7 +520,7 @@ done:
     return loaded;
 }
 
-enum { TITLE_PAIR_COUNT = 6 };
+enum { TITLE_PAIR_COUNT = 6, TITLE_FIRST_TA = 149 };
 
 /* The retail pair packs and costume numbers are independent of the playable
  * fight's character selection. The initial IDs are descriptor halfword 0. */
@@ -554,6 +554,17 @@ typedef struct {
     size_t capacity;
 } title_costume_view;
 
+enum { TITLE_CLOTH_NODES = 8, TITLE_CLOTH_HEADER_BYTES = 8, TITLE_CLOTH_RECORD_BYTES = 84,
+       TITLE_CLOTH_ROW = 1 }; /* attachment row that carries a panel's matrix */
+
+/* The simulated panels of one costume: ROB nodes whose vertex arrays retail
+ * replaces every update. A chain is a node and its successor. */
+typedef struct {
+    vf3_fighter_view view;
+    struct { uint32_t head, node, base, count; uint8_t chain; } nodes[TITLE_CLOTH_NODES];
+    unsigned node_count;
+} title_cloth_view;
+
 typedef struct {
     uint16_t motion, frame, successor, loop_start;
     MtHeadCursor events, initial_events;
@@ -586,10 +597,304 @@ typedef struct {
     vf3_stage_heightmap terrain;
     void *travel_data;
     vf3_title_travel travel;
+    loaded_asset head_parts, cloth_parts, shadows;
+    title_cloth_view cloth[SDL_arraysize(title_costumes)];
     title_actor_state actors[2];
     size_t pair;
     unsigned tick;
 } title_cast;
+
+enum { TITLE_HEAD_HEADER_BYTES = 8, TITLE_HEAD_RECORD_BYTES = 72,
+       TITLE_BODY_SLOT = 0x8000 }; /* the slot is in ROB_*.POL, not MKAO_*.POL */
+
+static uint32_t title_head_word(const unsigned char *record)
+{
+    uint32_t word;
+    memcpy(&word, record, sizeof word);
+    return SDL_Swap32LE(word);
+}
+
+static bool load_title_head_parts(const char *archive, loaded_asset *parts)
+{
+    char *path = NULL;
+    if (SDL_asprintf(&path, "%s.title-head", archive) < 0)
+        return SDL_SetError("cannot allocate opening head attachment track path");
+    FILE *file = fopen(path, "rb");
+    const int open_error = file ? 0 : errno;
+    SDL_free(path);
+    if (open_error == ENOENT) {
+        fprintf(stderr, "vf3port: opening head attachments are in preview mode (track missing)\n");
+        return true;
+    }
+    if (!file)
+        return SDL_SetError("cannot open opening head attachment track: %s", strerror(open_error));
+    const long size = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
+    bool valid = false;
+    if (size > TITLE_HEAD_HEADER_BYTES && size <= 32 * 1024 * 1024 &&
+        (size - TITLE_HEAD_HEADER_BYTES) % TITLE_HEAD_RECORD_BYTES == 0 &&
+        fseek(file, 0, SEEK_SET) == 0) {
+        parts->data = malloc((size_t)size);
+        valid = parts->data && fread(parts->data, 1, (size_t)size, file) == (size_t)size &&
+                memcmp(parts->data, "VF3HEAD1", TITLE_HEAD_HEADER_BYTES) == 0;
+    }
+    if (fclose(file) != 0 || !valid)
+        return SDL_SetError("invalid opening head attachment track");
+
+    const unsigned char *records = parts->data;
+    uint32_t last = TITLE_FIRST_TA;
+    for (size_t offset = TITLE_HEAD_HEADER_BYTES; offset < (size_t)size;
+         offset += TITLE_HEAD_RECORD_BYTES) {
+        const unsigned char *record = records + offset;
+        const uint32_t ta = title_head_word(record);
+        const uint32_t part = title_head_word(record + 4), costume = part >> 16;
+        if (ta < last || costume >= SDL_arraysize(title_costumes) ||
+            !title_costumes[costume].suffix || (part & 0xffffu) < 17)
+            return SDL_SetError("invalid opening head attachment slot");
+        for (unsigned word = 0; word < 16; ++word)
+            if ((title_head_word(record + 8 + word * 4) & 0x7f800000u) == 0x7f800000u)
+                return SDL_SetError("invalid opening head attachment matrix");
+        last = ta;
+    }
+    parts->size = (size_t)size;
+    return true;
+}
+
+/* Validates the record framing; node offsets and vertex counts are checked
+ * against the POL packages when the panel views are built. */
+static bool load_title_cloth_track(const char *archive, loaded_asset *parts)
+{
+    char *path = NULL;
+    if (SDL_asprintf(&path, "%s.title-cloth", archive) < 0)
+        return SDL_SetError("cannot allocate opening cloth track path");
+    FILE *file = fopen(path, "rb");
+    const int open_error = file ? 0 : errno;
+    SDL_free(path);
+    if (open_error == ENOENT) {
+        fprintf(stderr, "vf3port: opening cloth panels are in preview mode (track missing)\n");
+        return true;
+    }
+    if (!file)
+        return SDL_SetError("cannot open opening cloth track: %s", strerror(open_error));
+    const long length = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
+    bool valid = false;
+    if (length > TITLE_CLOTH_HEADER_BYTES && length <= 64 * 1024 * 1024 &&
+        fseek(file, 0, SEEK_SET) == 0) {
+        parts->data = malloc((size_t)length);
+        valid = parts->data && fread(parts->data, 1, (size_t)length, file) == (size_t)length &&
+                memcmp(parts->data, "VF3CLTH1", TITLE_CLOTH_HEADER_BYTES) == 0;
+    }
+    if (fclose(file) != 0 || !valid)
+        return SDL_SetError("invalid opening cloth track");
+    const unsigned char *bytes = parts->data;
+    uint32_t last = TITLE_FIRST_TA;
+    size_t offset = TITLE_CLOTH_HEADER_BYTES;
+    while (offset < (size_t)length) {
+        if ((size_t)length - offset < TITLE_CLOTH_RECORD_BYTES)
+            return SDL_SetError("truncated opening cloth track");
+        const uint32_t ta = title_head_word(bytes + offset);
+        const uint32_t costume = title_head_word(bytes + offset + 4);
+        const uint32_t count = title_head_word(bytes + offset + 16);
+        if (ta < last || costume >= SDL_arraysize(title_costumes) ||
+            !title_costumes[costume].suffix || !count || count > 4096u ||
+            (size_t)length - offset - TITLE_CLOTH_RECORD_BYTES < count * 24u)
+            return SDL_SetError("invalid opening cloth record");
+        const size_t next = offset + TITLE_CLOTH_RECORD_BYTES + count * 24u;
+        for (size_t word = offset + 20; word < next; word += 4)
+            if ((title_head_word(bytes + word) & 0x7f800000u) == 0x7f800000u)
+                return SDL_SetError("invalid opening cloth value");
+        last = ta;
+        offset = next;
+    }
+    parts->size = (size_t)length;
+    return true;
+}
+
+static uint32_t title_cloth_record_bytes(const unsigned char *record)
+{
+    return TITLE_CLOTH_RECORD_BYTES + title_head_word(record + 16) * 24u;
+}
+
+/* Register every node the track draws, chain heads before their successors. */
+static bool collect_title_cloth_nodes(const loaded_asset *parts, unsigned costume,
+                                      title_cloth_view *cloth)
+{
+    const unsigned char *bytes = parts->data;
+    for (unsigned heads = 0; heads < 2; ++heads) {
+        for (size_t offset = TITLE_CLOTH_HEADER_BYTES; offset < parts->size;
+             offset += title_cloth_record_bytes(bytes + offset)) {
+            const unsigned char *record = bytes + offset;
+            const uint32_t head = title_head_word(record + 8), node = title_head_word(record + 12);
+            if (title_head_word(record + 4) != costume || (head == node) != (heads == 0))
+                continue;
+            unsigned at = 0;
+            while (at < cloth->node_count && cloth->nodes[at].node != node)
+                ++at;
+            if (at < cloth->node_count)
+                continue;
+            if (at == TITLE_CLOTH_NODES)
+                return false;
+            cloth->nodes[at].head = head;
+            cloth->nodes[at].node = node;
+            cloth->nodes[at].count = title_head_word(record + 16);
+            ++cloth->node_count;
+        }
+    }
+    return true;
+}
+
+static bool load_title_cloth_view(SDL_Renderer *renderer, const vf3_asset_pack *pack,
+    vf3_fighter_raster *raster, const loaded_asset *parts, unsigned costume,
+    title_cloth_view *cloth)
+{
+    if (!parts->size)
+        return true;
+    if (!collect_title_cloth_nodes(parts, costume, cloth))
+        return SDL_SetError("too many opening cloth nodes");
+    if (!cloth->node_count)
+        return true;
+    PolLinkNode links[TITLE_CLOTH_NODES];
+    unsigned link_count = 0;
+    uint8_t chain = 0;
+    for (unsigned i = 0; i < cloth->node_count; ++i) {
+        if (cloth->nodes[i].head != cloth->nodes[i].node)
+            continue;
+        links[link_count++] = (PolLinkNode){cloth->nodes[i].node, TITLE_CLOTH_ROW,
+                                            POL_LINK_NEW_CHAIN};
+        cloth->nodes[i].chain = chain;
+        for (unsigned j = 0; j < cloth->node_count; ++j) {
+            if (j == i || cloth->nodes[j].head != cloth->nodes[i].node)
+                continue;
+            links[link_count++] = (PolLinkNode){cloth->nodes[j].node, TITLE_CLOTH_ROW, 0};
+            cloth->nodes[j].chain = chain;
+            cloth->nodes[j].base = cloth->nodes[i].count;
+        }
+        ++chain;
+    }
+    if (link_count != cloth->node_count)
+        return SDL_SetError("opening cloth node without its chain head");
+    char pol[16], tex[16];
+    snprintf(pol, sizeof pol, "ROB_%s.POL", title_costumes[costume].suffix);
+    snprintf(tex, sizeof tex, "ROB_%s.TEX", title_costumes[costume].suffix);
+    loaded_asset assets[2] = {{0}};
+    const bool loaded = load_asset(pack, pol, &assets[0]) == 0 &&
+        load_asset(pack, tex, &assets[1]) == 0 && assets[0].size <= UINT32_MAX &&
+        vf3_fighter_view_init_linked(renderer, assets[0].data, (uint32_t)assets[0].size,
+            assets[1].data, assets[1].size, raster, links, link_count, &cloth->view) == 0;
+    release_assets(assets, SDL_arraysize(assets));
+    return loaded || SDL_SetError("cannot load the cloth panels of %s", pol);
+}
+
+enum { TITLE_SHADOW_HEADER_BYTES = 8, TITLE_SHADOW_GROUP_BYTES = 8,
+       TITLE_SHADOW_TRIANGLE_BYTES = 24 };
+
+/* Groups of PVR modifier-volume faces in the retail 640x480 screen. */
+static bool load_title_shadows(const char *archive, loaded_asset *shadows)
+{
+    char *path = NULL;
+    if (SDL_asprintf(&path, "%s.title-shadow", archive) < 0)
+        return SDL_SetError("cannot allocate opening shadow track path");
+    FILE *file = fopen(path, "rb");
+    const int open_error = file ? 0 : errno;
+    SDL_free(path);
+    if (open_error == ENOENT) {
+        fprintf(stderr, "vf3port: opening fighter shadows are in preview mode (track missing)\n");
+        return true;
+    }
+    if (!file)
+        return SDL_SetError("cannot open opening shadow track: %s", strerror(open_error));
+    const long length = fseek(file, 0, SEEK_END) == 0 ? ftell(file) : -1;
+    bool valid = false;
+    if (length > TITLE_SHADOW_HEADER_BYTES && length <= 128 * 1024 * 1024 &&
+        fseek(file, 0, SEEK_SET) == 0) {
+        shadows->data = malloc((size_t)length);
+        valid = shadows->data && fread(shadows->data, 1, (size_t)length, file) == (size_t)length &&
+                memcmp(shadows->data, "VF3SHDW1", TITLE_SHADOW_HEADER_BYTES) == 0;
+    }
+    if (fclose(file) != 0 || !valid)
+        return SDL_SetError("invalid opening shadow track");
+    const unsigned char *bytes = shadows->data;
+    uint32_t last = TITLE_FIRST_TA;
+    size_t offset = TITLE_SHADOW_HEADER_BYTES;
+    while (offset < (size_t)length) {
+        if ((size_t)length - offset < TITLE_SHADOW_GROUP_BYTES)
+            return SDL_SetError("truncated opening shadow track");
+        const uint32_t ta = title_head_word(bytes + offset);
+        const uint32_t group = title_head_word(bytes + offset + 4);
+        const uint32_t mode = group & 0xffu, count = group >> 8;
+        if (ta < last || (mode != 1 && mode != 2) || !count || count >
+            ((size_t)length - offset - TITLE_SHADOW_GROUP_BYTES) / TITLE_SHADOW_TRIANGLE_BYTES)
+            return SDL_SetError("invalid opening shadow group");
+        last = ta;
+        offset += TITLE_SHADOW_GROUP_BYTES + (size_t)count * TITLE_SHADOW_TRIANGLE_BYTES;
+    }
+    shadows->size = (size_t)length;
+    return true;
+}
+
+/* Darken the stage inside this update's volumes; the fighters draw later.
+ * FPU_SHAD_SCALE is 0x180: intensity shadows at 128/256. */
+static bool draw_title_shadows(vf3_fighter_raster *raster, const loaded_asset *shadows,
+                               uint64_t ta)
+{
+    const unsigned char *bytes = shadows->data;
+    const float scale = raster->height / 480.0f;
+    const float left = (raster->width - 640.0f * scale) * 0.5f;
+    bool begun = false;
+    size_t offset = TITLE_SHADOW_HEADER_BYTES;
+    while (offset < shadows->size) {
+        const uint32_t frame = title_head_word(bytes + offset);
+        const uint32_t group = title_head_word(bytes + offset + 4);
+        const uint32_t count = group >> 8;
+        const unsigned char *triangle = bytes + offset + TITLE_SHADOW_GROUP_BYTES;
+        offset += TITLE_SHADOW_GROUP_BYTES + (size_t)count * TITLE_SHADOW_TRIANGLE_BYTES;
+        if (frame > ta)
+            break;
+        if (frame != ta)
+            continue;
+        if (!begun && vf3_fighter_raster_shadow_begin(raster) != 0)
+            return SDL_SetError("cannot allocate the shadow mask");
+        begun = true;
+        for (uint32_t i = 0; i < count; ++i, triangle += TITLE_SHADOW_TRIANGLE_BYTES) {
+            float vertices[3][3];
+            for (unsigned v = 0; v < 3; ++v) {
+                const uint32_t position = title_head_word(triangle + v * 8);
+                const uint32_t depth = title_head_word(triangle + v * 8 + 4);
+                vertices[v][0] = left + (int16_t)(position & 0xffffu) / 16.0f * scale;
+                vertices[v][1] = (int16_t)(position >> 16) / 16.0f * scale;
+                memcpy(&vertices[v][2], &depth, sizeof depth);
+            }
+            vf3_fighter_raster_shadow_triangle(raster, vertices);
+        }
+        vf3_fighter_raster_shadow_close(raster, (group & 0xffu) == 2);
+    }
+    if (begun)
+        vf3_fighter_raster_shadow_apply(raster, 128.0f / 256.0f);
+    return true;
+}
+
+/* VF3_RASTER_DUMP=PREFIX writes the depth and shadow mask that
+ * tools/raster_probe.py reads; the last frame drawn wins. */
+static void dump_raster(const vf3_fighter_raster *raster)
+{
+    const char *prefix = getenv("VF3_RASTER_DUMP");
+    if (!prefix)
+        return;
+    const size_t count = (size_t)raster->width * raster->height;
+    const struct { const char *suffix; const void *data; size_t size; } parts[] = {
+        {"depth", raster->depth, sizeof *raster->depth},
+        {"shadow", raster->shadow, 1},
+    };
+    for (size_t i = 0; i < SDL_arraysize(parts); ++i) {
+        char path[1024];
+        if (!parts[i].data ||
+            snprintf(path, sizeof path, "%s.%s", prefix, parts[i].suffix) >= (int)sizeof path)
+            continue;
+        FILE *file = fopen(path, "wb");
+        const bool written = file && fwrite(parts[i].data, parts[i].size, count, file) == count;
+        if (!written || fclose(file) != 0)
+            fprintf(stderr, "vf3port: cannot write %s\n", path);
+    }
+}
 
 static bool load_title_travel(const char *archive, const vf3_title_data *data, title_cast *cast)
 {
@@ -677,6 +982,9 @@ static bool load_title_cast(SDL_Renderer *renderer, const vf3_asset_pack *pack,
         view->draws = calloc(view->capacity, sizeof *view->draws);
         if (!view->draws)
             return SDL_SetError("cannot allocate opening mesh queue");
+        if (!load_title_cloth_view(renderer, pack, raster, &cast->cloth_parts, (unsigned)i,
+                                   &cast->cloth[i]))
+            return false;
     }
     return true;
 }
@@ -687,10 +995,14 @@ static void free_title_cast(title_cast *cast)
         free(cast->costumes[i].draws);
         vf3_fighter_view_free(&cast->costumes[i].head);
         vf3_fighter_view_free(&cast->costumes[i].body);
+        vf3_fighter_view_free(&cast->cloth[i].view);
     }
     release_assets(cast->motions, SDL_arraysize(cast->motions));
     release_assets(&cast->collision, 1);
     release_assets(&cast->motion_events, 1);
+    release_assets(&cast->head_parts, 1);
+    release_assets(&cast->cloth_parts, 1);
+    release_assets(&cast->shadows, 1);
     free(cast->travel_data);
 }
 
@@ -760,6 +1072,51 @@ static bool draw_title_slot(SDL_Renderer *renderer, vf3_fighter_view *view, uint
     return !required;
 }
 
+static bool draw_title_head_parts(SDL_Renderer *renderer, vf3_fighter_view *view,
+    vf3_fighter_view *body, const loaded_asset *parts, uint64_t ta, unsigned costume, const vf3_native_fighter *fighter,
+    float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], vf3_stage_projection root, bool trace)
+{
+    if (!parts->size)
+        return true;
+    const unsigned char *records = (const unsigned char *)parts->data + TITLE_HEAD_HEADER_BYTES;
+    const size_t count = (parts->size - TITLE_HEAD_HEADER_BYTES) / TITLE_HEAD_RECORD_BYTES;
+    size_t lo = 0, hi = count;
+    while (lo < hi) {
+        const size_t mid = lo + (hi - lo) / 2;
+        if (title_head_word(records + mid * TITLE_HEAD_RECORD_BYTES) < ta)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    float head[16];
+    memcpy(head, matrices[1], sizeof head);
+    bool drawn = true;
+    for (size_t i = lo; i < count && drawn; ++i) {
+        const unsigned char *record = records + i * TITLE_HEAD_RECORD_BYTES;
+        if (title_head_word(record) != ta)
+            break;
+        const uint32_t part = title_head_word(record + 4);
+        if ((part >> 16) != costume)
+            continue;
+        const unsigned slot = part & 0xffffu;
+        for (unsigned word = 0; word < 16; ++word) {
+            const uint32_t bits = title_head_word(record + 8 + word * 4);
+            memcpy(&matrices[1][word], &bits, sizeof bits);
+        }
+        drawn = slot & TITLE_BODY_SLOT
+            ? draw_title_slot(renderer, body, slot & ~TITLE_BODY_SLOT, fighter, matrices, 1, root, true)
+            : draw_title_slot(renderer, view, slot, fighter, matrices, 1, root, true);
+        if (trace) {
+            fprintf(stderr, "title head costume=%u slot=%u", costume, slot);
+            for (unsigned word = 0; word < 16; ++word)
+                fprintf(stderr, " %.9g", matrices[1][word]);
+            fputc('\n', stderr);
+        }
+    }
+    memcpy(matrices[1], head, sizeof head);
+    return drawn;
+}
+
 /* Retail 0x8c08dee6 indexes 0x0c0fa8c8 by costume byte, including alternates. */
 static const float title_eye_socket[SDL_arraysize(title_costumes)][3] = {
     [0]  = {0.0690599903f, -0.0313899964f, 0.136989981f},
@@ -775,6 +1132,73 @@ static const float title_eye_socket[SDL_arraysize(title_costumes)][3] = {
     [20] = {0.0990299881f, -0.0320599936f, 0.175719976f},
     [21] = {0.0931199864f, -0.0309099946f, 0.165449977f},
 };
+
+/* Replace each panel's vertices with this update's simulated ones and draw its
+ * chain under the captured matrix. */
+static bool draw_title_cloth(SDL_Renderer *renderer, title_cloth_view *cloth,
+    const loaded_asset *parts, uint64_t ta, unsigned costume, const vf3_native_fighter *fighter,
+    float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], vf3_stage_projection root)
+{
+    if (!cloth->node_count)
+        return true;
+    const unsigned char *bytes = parts->data;
+    const unsigned char *found[TITLE_CLOTH_NODES] = {0};
+    for (size_t offset = TITLE_CLOTH_HEADER_BYTES; offset < parts->size;
+         offset += title_cloth_record_bytes(bytes + offset)) {
+        const unsigned char *record = bytes + offset;
+        if (title_head_word(record) > ta)
+            break;
+        if (title_head_word(record) != ta || title_head_word(record + 4) != costume)
+            continue;
+        for (unsigned i = 0; i < cloth->node_count; ++i)
+            if (cloth->nodes[i].node == title_head_word(record + 12) &&
+                cloth->nodes[i].count == title_head_word(record + 16))
+                found[i] = record;
+    }
+    float row[16];
+    memcpy(row, matrices[TITLE_CLOTH_ROW], sizeof row);
+    bool drawn = true;
+    for (unsigned i = 0; i < cloth->node_count && drawn; ++i) {
+        const unsigned chain = cloth->nodes[i].chain;
+        if (cloth->nodes[i].head != cloth->nodes[i].node || !found[i])
+            continue;
+        /* A successor's strips also index its head's vertices: update both. */
+        for (uint32_t v = 0; v < cloth->view.scene.mesh_count; ++v) {
+            const PolMesh *mesh = &cloth->view.scene.meshes[v];
+            if (!mesh->linked || mesh->chain != chain)
+                continue;
+            for (uint32_t at = mesh->first_index; at < mesh->first_index + mesh->index_count; ++at) {
+                PolMeshVertex *vertex = &cloth->view.scene.vertices[cloth->view.scene.indices[at]];
+                for (unsigned n = 0; n < cloth->node_count; ++n) {
+                    const uint32_t local = vertex->source - cloth->nodes[n].base;
+                    if (cloth->nodes[n].chain != chain || !found[n] ||
+                        vertex->source < cloth->nodes[n].base || local >= cloth->nodes[n].count)
+                        continue;
+                    float value[6];
+                    for (unsigned word = 0; word < 6; ++word) {
+                        const uint32_t bits = title_head_word(found[n] + TITLE_CLOTH_RECORD_BYTES +
+                                                              local * 24u + word * 4u);
+                        memcpy(&value[word], &bits, sizeof bits);
+                    }
+                    vertex->x = value[0]; vertex->y = value[1]; vertex->z = value[2];
+                    vertex->nx = value[3]; vertex->ny = value[4]; vertex->nz = value[5];
+                }
+            }
+        }
+        for (unsigned word = 0; word < 16; ++word) {
+            const uint32_t bits = title_head_word(found[i] + 20 + word * 4);
+            memcpy(&matrices[TITLE_CLOTH_ROW][word], &bits, sizeof bits);
+        }
+        for (uint32_t m = 0; m < cloth->view.scene.mesh_count && drawn; ++m) {
+            const PolMesh *mesh = &cloth->view.scene.meshes[m];
+            if (mesh->linked && mesh->chain == chain)
+                drawn = vf3_fighter_view_draw_attachment_mesh(renderer, &cloth->view, fighter, m,
+                    matrices, NULL, TITLE_CLOTH_ROW, NULL, root.x, root.y, root.scale) == 0;
+        }
+    }
+    memcpy(matrices[TITLE_CLOTH_ROW], row, sizeof row);
+    return drawn;
+}
 
 static bool draw_title_eyes(SDL_Renderer *renderer, vf3_fighter_view *head,
     const vf3_native_fighter *fighter, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
@@ -1069,7 +1493,7 @@ static bool sample_title_cast(const vf3_title_data *data, title_cast *cast,
 
 static bool draw_title_actor(SDL_Renderer *renderer, vf3_fighter_raster *raster,
     title_cast *cast, vf3_native_pose_workspace *workspace,
-    const vf3_stage_camera *camera, uint16_t time, unsigned actor, bool trace)
+    const vf3_stage_camera *camera, uint16_t time, uint64_t ta, unsigned actor, bool trace)
 {
     const title_actor_state *state = &cast->actors[actor];
     const unsigned costume = state->placement.costume;
@@ -1132,6 +1556,10 @@ static bool draw_title_actor(SDL_Renderer *renderer, vf3_fighter_raster *raster,
         !draw_title_slot(renderer, &view->head, 1, &fighter, matrices, 1, root, false) ||
         (eyes_submitted && !draw_title_eyes(renderer, &view->head, &fighter, matrices, root,
                                            costume, eye_turns)) ||
+        !draw_title_head_parts(renderer, &view->head, &view->body, &cast->head_parts, ta, costume,
+                               &fighter, matrices, root, trace) ||
+        !draw_title_cloth(renderer, &cast->cloth[costume], &cast->cloth_parts, ta, costume,
+                          &fighter, matrices, root) ||
         !draw_title_hands(renderer, &view->body, &fighter, matrices, root, state->hands))
         return SDL_SetError("cannot draw %s opening meshes", title_costumes[costume].suffix);
     return true;
@@ -1221,7 +1649,7 @@ done:
 }
 
 static void draw_sky_sprite(SDL_Renderer *renderer, SDL_Texture *texture,
-                            vf3_stage_sky_sprite sprite)
+                            vf3_stage_sky_sprite sprite, float fog)
 {
     const float scale = HEIGHT / 480.0f;
     const float x = (WIDTH - 640.0f * scale) * 0.5f + sprite.x * scale;
@@ -1249,10 +1677,22 @@ static void draw_sky_sprite(SDL_Renderer *renderer, SDL_Texture *texture,
     SDL_SetTextureScaleMode(texture, sprite.nearest ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
     SDL_RenderGeometry(renderer, texture, vertices, SDL_arraysize(vertices),
                        indices, SDL_arraysize(indices));
+    if (fog > 0.0f) {
+        /* A constant-depth sprite blends toward the fog colour by one factor. */
+        SDL_Vertex veil[SDL_arraysize(vertices)];
+        memcpy(veil, vertices, sizeof veil);
+        for (size_t i = 0; i < SDL_arraysize(veil); ++i)
+            veil[i].color = (SDL_FColor){VF3_FIGHTER_FOG_RED / 255.0f,
+                VF3_FIGHTER_FOG_GREEN / 255.0f, VF3_FIGHTER_FOG_BLUE / 255.0f, fog};
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        SDL_RenderGeometry(renderer, NULL, veil, SDL_arraysize(veil),
+                           indices, SDL_arraysize(indices));
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+    }
 }
 
 static void draw_stage_sky(SDL_Renderer *renderer, SDL_Texture *const textures[2],
-                           const vf3_camera_filter *camera, uint8_t stage)
+                           const vf3_camera_filter *camera, uint8_t stage, float fog)
 {
     vf3_stage_sky_sprite sprites[VF3_STAGE_SKY_MAX_SPRITES];
     const float left_edge = (640.0f - WIDTH * 480.0f / HEIGHT) * 0.5f;
@@ -1265,9 +1705,9 @@ static void draw_stage_sky(SDL_Renderer *renderer, SDL_Texture *const textures[2
             sprites[i].x > left_edge)) {
             vf3_stage_sky_sprite extra = sprites[i];
             extra.x -= extra.width;
-            draw_sky_sprite(renderer, texture, extra);
+            draw_sky_sprite(renderer, texture, extra, fog);
         }
-        draw_sky_sprite(renderer, texture, sprites[i]);
+        draw_sky_sprite(renderer, texture, sprites[i], fog);
     }
 }
 
@@ -1527,6 +1967,9 @@ int main(int argc, char **argv)
         }
         if (opening.pair_count &&
             (!load_title_travel(assets, &opening, &cast) ||
+             !load_title_head_parts(assets, &cast.head_parts) ||
+             !load_title_cloth_track(assets, &cast.cloth_parts) ||
+             !load_title_shadows(assets, &cast.shadows) ||
              !load_title_cast(renderer, &pack, &fighter_raster, &opening, &cast))) {
             fprintf(stderr, "vf3port: cannot load the opening cast: %s\n", SDL_GetError());
             goto done_sdl;
@@ -1783,10 +2226,18 @@ int main(int argc, char **argv)
         if (arena->raster || draw_fighters)
             vf3_fighter_raster_clear(&fighter_raster);
         SDL_Texture **sky = separate_stage ? title_sky : stage_sky;
+        fighter_raster.fog = opening_view;
+        /* The retail sky sprites sit at 1/w 0.003322 (TA 277). */
         if (sky[0])
-            draw_stage_sky(renderer, sky, &render_camera.filter, separate_stage ? 0x0c : stage);
+            draw_stage_sky(renderer, sky, &render_camera.filter, separate_stage ? 0x0c : stage,
+                           opening_view ? vf3_fighter_fog(0.003322259f) : 0.0f);
         vf3_stage_view_draw(renderer, environment, render_camera);
         vf3_stage_view_draw(renderer, arena, render_camera);
+        if (opening_view && !draw_title_shadows(&fighter_raster, &cast.shadows,
+                                                TITLE_FIRST_TA + fight_ticks / 3u)) {
+            fprintf(stderr, "vf3port: cannot draw opening shadows: %s\n", SDL_GetError());
+            goto done_sdl;
+        }
         if (opening_view) {
             /* TA 149 uses camera time 1 and starts actor time 0. */
             vf3_title_pair_offsets offsets;
@@ -1802,7 +2253,8 @@ int main(int argc, char **argv)
             }
             for (unsigned actor = 0; actor < 2; ++actor) {
                 if (!draw_title_actor(renderer, &fighter_raster, &cast, pose_workspace,
-                                      &render_camera, opening_time, actor, title_pose_trace)) {
+                                      &render_camera, opening_time, TITLE_FIRST_TA + fight_ticks / 3u,
+                                      actor, title_pose_trace)) {
                     fprintf(stderr, "vf3port: cannot draw opening pair %zu actor %u: %s\n",
                             opening_pair + 1, actor, SDL_GetError());
                     goto done_sdl;
@@ -1848,6 +2300,7 @@ int main(int argc, char **argv)
                 goto done_sdl;
             }
         }
+        dump_raster(&fighter_raster);
         if ((arena->raster || draw_fighters) && !vf3_fighter_raster_present(renderer, &fighter_raster)) {
             fprintf(stderr, "vf3port: cannot draw the scene: %s\n", SDL_GetError());
             goto done_sdl;

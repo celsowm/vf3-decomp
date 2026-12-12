@@ -11,6 +11,7 @@
 #include "title_records.h"
 
 typedef struct vf3_stage_camera vf3_stage_camera;
+typedef struct vf3_fighter_translucent_triangle vf3_fighter_translucent_triangle;
 
 typedef struct {
     SDL_Texture *texture;
@@ -19,6 +20,10 @@ typedef struct {
     int width, height;
     float actor_depth, actor_scale;
     const vf3_stage_camera *camera;
+    vf3_fighter_translucent_triangle *translucent;
+    size_t translucent_count, translucent_capacity;
+    bool fog;          /* apply the Great Wall's PVR table fog */
+    uint8_t *shadow;   /* modifier-volume bits, one byte per pixel */
 } vf3_fighter_raster;
 
 typedef struct {
@@ -59,6 +64,17 @@ int vf3_fighter_view_init_linked(SDL_Renderer *renderer,
 int vf3_fighter_raster_init(SDL_Renderer *renderer, int width, int height,
                             vf3_fighter_raster *raster);
 void vf3_fighter_raster_clear(vf3_fighter_raster *raster);
+/* Table-fog coefficient for a surface at this reciprocal view depth, and the
+ * fog colour it blends toward. */
+float vf3_fighter_fog(float inverse_depth);
+enum { VF3_FIGHTER_FOG_RED = 0xc0, VF3_FIGHTER_FOG_GREEN = 0x00, VF3_FIGHTER_FOG_BLUE = 0x40 };
+/* PVR opaque modifier volumes over what the raster holds so far. Triangles are
+ * {x, y, 1/w} in raster pixels. Submit a volume's faces, then close it as an
+ * inclusion or exclusion group; apply darkens the resulting area. */
+int vf3_fighter_raster_shadow_begin(vf3_fighter_raster *raster);
+void vf3_fighter_raster_shadow_triangle(vf3_fighter_raster *raster, const float vertices[3][3]);
+void vf3_fighter_raster_shadow_close(vf3_fighter_raster *raster, bool exclude);
+void vf3_fighter_raster_shadow_apply(vf3_fighter_raster *raster, float factor);
 bool vf3_fighter_raster_present(SDL_Renderer *renderer, vf3_fighter_raster *raster);
 void vf3_fighter_raster_free(vf3_fighter_raster *raster);
 bool vf3_save_preview_png(SDL_Surface *surface, const char *path);

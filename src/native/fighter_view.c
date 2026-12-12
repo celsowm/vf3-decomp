@@ -5,6 +5,7 @@
 
 #include "pol.h"
 #include "pvr_texture.h"
+#include "render/pvr_filter.h"
 
 #include <fenv.h>
 #include <limits.h>
@@ -19,6 +20,16 @@ static const float stage_focal_x = 831.0015f;
 static const float stage_focal_y = 805.0326f;
 static const float stage_near = 0.0039615f;
 static const float radians_per_turn_unit = 6.28318530717958647692f / 65536.0f;
+
+struct vf3_fighter_translucent_triangle {
+    SDL_Vertex vertices[3];
+    float depth[3];
+    const vf3_fighter_texture *texture;
+    float far_depth;
+    size_t order;
+};
+
+static void draw_translucent_triangles(vf3_fighter_raster *raster);
 
 static void stage_view_vector(float x, float y, float z, float view[3])
 {
@@ -326,7 +337,107 @@ void vf3_fighter_raster_free(vf3_fighter_raster *raster)
     if (raster->texture) SDL_DestroyTexture(raster->texture);
     free(raster->pixels);
     free(raster->depth);
+    free(raster->translucent);
+    free(raster->shadow);
     *raster = (vf3_fighter_raster){0};
+}
+
+/* FOG_TABLE at TA 277: entry i interpolates from point i to i + 1. The table,
+ * FOG_DENSITY 0x890d and FOG_COL_RAM 0xffc00040 are unchanged in every
+ * opening checkpoint from TA 150 to 4150. */
+float vf3_fighter_fog(float inverse_depth)
+{
+    static const uint8_t table[129] = {
+        0xfe, 0xfd, 0xfb, 0xf9, 0xf7, 0xf6, 0xf4, 0xf2, 0xf0, 0xee, 0xed, 0xeb,
+        0xe9, 0xe7, 0xe5, 0xe4, 0xe2, 0xe0, 0xde, 0xdc, 0xdb, 0xd9, 0xd7, 0xd5,
+        0xd3, 0xd2, 0xd0, 0xce, 0xcc, 0xcb, 0xc9, 0xc7, 0xc5, 0xc3, 0xc2, 0xc0,
+        0xbe, 0xbc, 0xba, 0xb9, 0xb7, 0xb5, 0xb3, 0xb1, 0xb0, 0xae, 0xac, 0xaa,
+        0xa8, 0xa7, 0xa5, 0xa3, 0xa1, 0x9f, 0x9e, 0x9c, 0x9a, 0x98, 0x97, 0x95,
+        0x93, 0x91, 0x8f, 0x8e, 0x8c, 0x8a, 0x88, 0x86, 0x85, 0x83, 0x81, 0x7f,
+        0x7d, 0x7c, 0x7a, 0x78, 0x76, 0x74, 0x73, 0x71, 0x6f, 0x6d, 0x6b, 0x6a,
+        0x68, 0x66, 0x64, 0x63, 0x61, 0x5f, 0x5d, 0x5b, 0x5a, 0x58, 0x56, 0x54,
+        0x52, 0x51, 0x4f, 0x4d, 0x4b, 0x49, 0x48, 0x46, 0x44, 0x42, 0x40, 0x3f,
+        0x3d, 0x3b, 0x39, 0x37, 0x36, 0x34, 0x32, 0x30, 0x2f, 0x2d, 0x2b, 0x29,
+        0x27, 0x26, 0x24, 0x22, 0x20, 0x1e, 0x1d, 0x1b, 0x1b
+    };
+    const float density = (float)0x89 / 128.0f * 8192.0f;
+    const float z = fminf(255.99998f, fmaxf(1.0f, inverse_depth * density));
+    int exponent;
+    const float mantissa = frexpf(z, &exponent) * 32.0f - 16.0f;
+    const int index = (exponent - 1) * 16 + (int)mantissa;
+    const float fraction = mantissa - floorf(mantissa);
+    return (table[index] + (table[index + 1] - table[index]) * fraction) / 255.0f;
+}
+
+enum { SHADOW_AREA = 1, SHADOW_VOLUME = 2 };
+
+int vf3_fighter_raster_shadow_begin(vf3_fighter_raster *raster)
+{
+    const size_t count = (size_t)raster->width * raster->height;
+    if (!raster->shadow && !(raster->shadow = malloc(count)))
+        return -1;
+    memset(raster->shadow, 0, count);
+    return 0;
+}
+
+void vf3_fighter_raster_shadow_triangle(vf3_fighter_raster *raster, const float v[3][3])
+{
+    const float area = (v[1][0] - v[0][0]) * (v[2][1] - v[0][1]) -
+                       (v[1][1] - v[0][1]) * (v[2][0] - v[0][0]);
+    if (fabsf(area) < 0.001f) return;
+    const int x0 = (int)fmaxf(0.0f, floorf(fminf(v[0][0], fminf(v[1][0], v[2][0]))));
+    const int y0 = (int)fmaxf(0.0f, floorf(fminf(v[0][1], fminf(v[1][1], v[2][1]))));
+    const int x1 = (int)fminf(raster->width, ceilf(fmaxf(v[0][0], fmaxf(v[1][0], v[2][0]))));
+    const int y1 = (int)fminf(raster->height, ceilf(fmaxf(v[0][1], fmaxf(v[1][1], v[2][1]))));
+    /* Shared edges of a volume must toggle a pixel once: give an edge to the
+     * triangle for which it is top or left. */
+    bool owns[3];
+    const float winding = area > 0.0f ? 1.0f : -1.0f;
+    for (unsigned i = 0; i < 3; ++i) {
+        const float dx = v[(i + 2) % 3][0] - v[(i + 1) % 3][0];
+        const float dy = v[(i + 2) % 3][1] - v[(i + 1) % 3][1];
+        owns[i] = dy * winding < 0.0f || (dy == 0.0f && dx * winding > 0.0f);
+    }
+    for (int y = y0; y < y1; ++y) {
+        for (int x = x0; x < x1; ++x) {
+            float w[3];
+            bool inside = true;
+            for (unsigned i = 0; i < 3 && inside; ++i) {
+                const float *a = v[(i + 1) % 3], *b = v[(i + 2) % 3];
+                const float edge = (b[0] - a[0]) * (y + 0.5f - a[1]) -
+                                   (b[1] - a[1]) * (x + 0.5f - a[0]);
+                w[i] = edge / area;
+                inside = w[i] > 0.0f || (w[i] == 0.0f && owns[i]);
+            }
+            const size_t pixel = (size_t)y * raster->width + x;
+            if (inside && (w[0] * v[0][2] + w[1] * v[1][2] + w[2] * v[2][2]) *
+                          raster->depth[pixel] > 1.0f)
+                raster->shadow[pixel] ^= SHADOW_VOLUME;
+        }
+    }
+}
+
+void vf3_fighter_raster_shadow_close(vf3_fighter_raster *raster, bool exclude)
+{
+    const size_t count = (size_t)raster->width * raster->height;
+    for (size_t i = 0; i < count; ++i) {
+        uint8_t *mask = &raster->shadow[i];
+        if (!(*mask & SHADOW_VOLUME)) continue;
+        *mask = exclude ? 0 : SHADOW_AREA;
+    }
+}
+
+void vf3_fighter_raster_shadow_apply(vf3_fighter_raster *raster, float factor)
+{
+    const size_t count = (size_t)raster->width * raster->height;
+    for (size_t i = 0; i < count; ++i) {
+        if (!(raster->shadow[i] & SHADOW_AREA)) continue;
+        const uint32_t color = raster->pixels[i];
+        uint32_t shaded = color & 0xff000000u;
+        for (unsigned shift = 0; shift < 24; shift += 8)
+            shaded |= (uint32_t)((color >> shift & 255u) * factor) << shift;
+        raster->pixels[i] = shaded;
+    }
 }
 
 int vf3_fighter_raster_init(SDL_Renderer *renderer, int width, int height,
@@ -353,6 +464,7 @@ int vf3_fighter_raster_init(SDL_Renderer *renderer, int width, int height,
 
 void vf3_fighter_raster_clear(vf3_fighter_raster *raster)
 {
+    raster->translucent_count = 0;
     const size_t count = (size_t)raster->width * raster->height;
     memset(raster->pixels, 0, count * sizeof *raster->pixels);
     for (size_t i = 0; i < count; ++i) raster->depth[i] = INFINITY;
@@ -360,6 +472,7 @@ void vf3_fighter_raster_clear(vf3_fighter_raster *raster)
 
 bool vf3_fighter_raster_present(SDL_Renderer *renderer, vf3_fighter_raster *raster)
 {
+    draw_translucent_triangles(raster);
     return SDL_UpdateTexture(raster->texture, NULL, raster->pixels,
                               raster->width * (int)sizeof *raster->pixels) &&
            SDL_RenderTexture(renderer, raster->texture, NULL, NULL);
@@ -684,8 +797,31 @@ static uint32_t blend_fighter_pixel(uint32_t src, uint32_t dst)
     return pixel;
 }
 
+static uint32_t sample_translucent_texture(const vf3_fighter_texture *texture, float u, float v)
+{
+    const float x = (u - floorf(u)) * texture->width - 0.5f;
+    const float y = (v - floorf(v)) * texture->height - 0.5f;
+    const int x0 = (int)floorf(x), y0 = (int)floorf(y);
+    unsigned weights[4];
+    vf3_pvr_filter_weights((unsigned)((x - x0) * 256.0f + 0.5f),
+                           (unsigned)((y - y0) * 256.0f + 0.5f), weights);
+    const uint32_t mask_x = texture->width - 1u, mask_y = texture->height - 1u;
+    const uint32_t *top = texture->pixels + ((uint32_t)y0 & mask_y) * texture->width;
+    const uint32_t *bottom = texture->pixels + ((uint32_t)(y0 + 1) & mask_y) * texture->width;
+    const uint32_t left = (uint32_t)x0 & mask_x, right = (uint32_t)(x0 + 1) & mask_x;
+    const uint32_t texels[4] = {top[left], top[right], bottom[left], bottom[right]};
+    uint32_t color = 0;
+    for (unsigned shift = 0; shift < 32; shift += 8) {
+        unsigned sum = 0;
+        for (unsigned i = 0; i < 4; ++i)
+            sum += ((texels[i] >> shift) & 255u) * weights[i];
+        color |= ((sum + 128u) >> 8) << shift;
+    }
+    return color;
+}
+
 static void raster_triangle(vf3_fighter_raster *raster, const vf3_fighter_texture *texture,
-    bool ignore_texture_alpha, const SDL_Vertex *a, const SDL_Vertex *b,
+    bool ignore_texture_alpha, bool translucent, const SDL_Vertex *a, const SDL_Vertex *b,
     const SDL_Vertex *c, float za, float zb, float zc)
 {
     const SDL_FPoint pa = a->position, pb = b->position, pc = c->position;
@@ -706,26 +842,80 @@ static void raster_triangle(vf3_fighter_raster *raster, const vf3_fighter_textur
             const size_t pixel = (size_t)y * raster->width + x;
             const float qa = wa * inv_za, qb = wb * inv_zb, qc = wc * inv_zc;
             const float depth = 1.0f / (qa + qb + qc);
-            if (depth >= raster->depth[pixel]) continue;
+            if (depth > raster->depth[pixel] ||
+                (!translucent && depth == raster->depth[pixel])) continue;
             uint32_t color = 0xffffffffu;
             if (texture) {
                 const float u = (qa * a->tex_coord.x + qb * b->tex_coord.x + qc * c->tex_coord.x) * depth;
                 const float v = (qa * a->tex_coord.y + qb * b->tex_coord.y + qc * c->tex_coord.y) * depth;
                 const uint32_t tx = (uint32_t)((u - floorf(u)) * texture->width) % texture->width;
                 const uint32_t ty = (uint32_t)((v - floorf(v)) * texture->height) % texture->height;
-                color = texture->pixels[(size_t)ty * texture->width + tx];
+                color = translucent ? sample_translucent_texture(texture, u, v) :
+                        texture->pixels[(size_t)ty * texture->width + tx];
                 if (ignore_texture_alpha) color |= 0xff000000u;
                 if (!(color >> 24)) continue;
             }
             const float light = (qa * a->color.r + qb * b->color.r + qc * c->color.r) * depth;
-            const uint32_t r = (uint32_t)((color >> 16 & 255u) * light);
-            const uint32_t g = (uint32_t)((color >> 8 & 255u) * light);
-            const uint32_t blue = (uint32_t)((color & 255u) * light);
-            raster->depth[pixel] = depth;
+            uint32_t r = (uint32_t)((color >> 16 & 255u) * light);
+            uint32_t g = (uint32_t)((color >> 8 & 255u) * light);
+            uint32_t blue = (uint32_t)((color & 255u) * light);
+            if (raster->fog) {
+                const float fog = vf3_fighter_fog(1.0f / depth);
+                r = (uint32_t)(r + ((float)VF3_FIGHTER_FOG_RED - r) * fog);
+                g = (uint32_t)(g + ((float)VF3_FIGHTER_FOG_GREEN - g) * fog);
+                blue = (uint32_t)(blue + ((float)VF3_FIGHTER_FOG_BLUE - blue) * fog);
+            }
+            if (!translucent)
+                raster->depth[pixel] = depth;
             const uint32_t shaded = (color & 0xff000000u) | (r << 16) | (g << 8) | blue;
             raster->pixels[pixel] = blend_fighter_pixel(shaded, raster->pixels[pixel]);
         }
     }
+}
+
+static bool queue_translucent_triangle(vf3_fighter_raster *raster,
+    const vf3_fighter_texture *texture, const SDL_Vertex *a, const SDL_Vertex *b,
+    const SDL_Vertex *c, float za, float zb, float zc)
+{
+    if (raster->translucent_count == raster->translucent_capacity) {
+        const size_t capacity = raster->translucent_capacity ?
+                                2 * raster->translucent_capacity : 128;
+        if (capacity > SIZE_MAX / sizeof *raster->translucent)
+            return false;
+        void *entries = realloc(raster->translucent, capacity * sizeof *raster->translucent);
+        if (!entries)
+            return false;
+        raster->translucent = entries;
+        raster->translucent_capacity = capacity;
+    }
+    const size_t index = raster->translucent_count++;
+    raster->translucent[index] = (vf3_fighter_translucent_triangle){
+        .vertices = {*a, *b, *c}, .depth = {za, zb, zc}, .texture = texture,
+        .far_depth = fmaxf(za, fmaxf(zb, zc)), .order = index
+    };
+    return true;
+}
+
+static int compare_translucent_triangle(const void *left, const void *right)
+{
+    const vf3_fighter_translucent_triangle *a = left, *b = right;
+    if (a->far_depth > b->far_depth) return -1;
+    if (a->far_depth < b->far_depth) return 1;
+    return (a->order > b->order) - (a->order < b->order);
+}
+
+static void draw_translucent_triangles(vf3_fighter_raster *raster)
+{
+    if (raster->translucent_count > 1)
+        qsort(raster->translucent, raster->translucent_count, sizeof *raster->translucent,
+              compare_translucent_triangle);
+    for (size_t i = 0; i < raster->translucent_count; ++i) {
+        const vf3_fighter_translucent_triangle *item = &raster->translucent[i];
+        raster_triangle(raster, item->texture, false, true,
+            &item->vertices[0], &item->vertices[1], &item->vertices[2],
+            item->depth[0], item->depth[1], item->depth[2]);
+    }
+    raster->translucent_count = 0;
 }
 
 int vf3_fighter_view_draw_attachment_mesh(
@@ -849,12 +1039,28 @@ int vf3_fighter_view_draw_attachment_mesh(
         const bool ignore_texture_alpha = (mesh->flags & (1u << 19)) != 0;
         const vf3_fighter_texture *texture = mesh->texture_index == POL_TEXTURE_NONE
             ? NULL : &view->cpu_textures[mesh->texture_index];
+        /* 0x94002440 is the bilinear source-alpha material used by the hair. */
+        const bool translucent = texture && (mesh->flags & ~63u) == POL_MATERIAL_ALPHA_BILINEAR;
         for (uint32_t i = 0; i + 2 < mesh->index_count; i += 3) {
             const uint32_t *triangle = view->scene.indices + mesh->first_index + i;
             const uint32_t a = triangle[0], b = triangle[1], c = triangle[2];
-            raster_triangle(view->raster, texture, ignore_texture_alpha,
-                &view->vertices[a], &view->vertices[b],
-                &view->vertices[c], view->vertex_depth[a], view->vertex_depth[b], view->vertex_depth[c]);
+            if (translucent) {
+                const unsigned cull = view->scene.triangle_cull ?
+                    view->scene.triangle_cull[(mesh->first_index + i) / 3u] : 0;
+                const SDL_FPoint end = view->vertices[c].position;
+                const float area = triangle_edge(view->vertices[a].position,
+                                                 view->vertices[b].position, end.x, end.y);
+                if ((cull == 2 && area < 0.0f) || (cull == 3 && area > 0.0f))
+                    continue;
+                if (!queue_translucent_triangle(view->raster, texture, &view->vertices[a],
+                        &view->vertices[b], &view->vertices[c],
+                        view->vertex_depth[a], view->vertex_depth[b], view->vertex_depth[c]))
+                    return -2;
+            } else {
+                raster_triangle(view->raster, texture, ignore_texture_alpha, false,
+                    &view->vertices[a], &view->vertices[b], &view->vertices[c],
+                    view->vertex_depth[a], view->vertex_depth[b], view->vertex_depth[c]);
+            }
         }
         return 0;
     }
@@ -1135,7 +1341,7 @@ static void draw_stage_mesh(SDL_Renderer *renderer, vf3_fighter_view *view,
         }
         if (front == 3) {
             if (view->raster) {
-                raster_triangle(view->raster, cpu_texture, ignore_texture_alpha,
+                raster_triangle(view->raster, cpu_texture, ignore_texture_alpha, false,
                     &view->vertices[triangle[0]], &view->vertices[triangle[1]],
                     &view->vertices[triangle[2]], depth[0], depth[1], depth[2]);
                 continue;
@@ -1166,7 +1372,7 @@ static void draw_stage_mesh(SDL_Renderer *renderer, vf3_fighter_view *view,
             }
             if (view->raster) {
                 for (int v = 1; v + 1 < vertices; ++v)
-                    raster_triangle(view->raster, cpu_texture, ignore_texture_alpha,
+                    raster_triangle(view->raster, cpu_texture, ignore_texture_alpha, false,
                         &clipped[0], &clipped[v], &clipped[v + 1],
                         clipped_depth[0], clipped_depth[v], clipped_depth[v + 1]);
             } else {

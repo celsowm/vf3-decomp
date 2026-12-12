@@ -1038,6 +1038,94 @@ at the address held by the actor.
 Re-run the seven checkpoint pairs above with `--verify-title-parts
 build/vf3_assets.vfa` in place of `--verify-native build/vf3_assets.vfa`.
 
+### Head attachments: hair, hats, masks
+
+The opening draws the scalp on attachment 1 and submits further head pieces
+(braids, hats, masks, crowns, Jacky's 25 hair pieces) as separate draws.
+The observer logs every call to `0x0c0a7662` from TA 150 on whose model lies
+after an actor's head model. `tools/title_head_parts.py` keeps those that
+resolve to a tagged slot of 17 or more in the costume's `MKAO_*.POL` and
+writes `vf3_assets.vfa.title-head`. The SDL opening submits the pieces with
+the captured world matrices and the current title camera. Without the local
+reference track it previews the head models alone. The native hair and hat
+simulation is still outside this opening playback path.
+
+Body attachments live in the costume's `ROB_*.POL`, slots 63 and up, and
+go through the same submitter. Each player's ROB file loads at a fixed
+address (`0x0c350000`, `0x0c3d0800`) that can overlap the head file's window,
+so the observer writes a second record with bit 31 set and the exporter keeps
+only the ones that land on a tagged slot (track slot bit `0x8000`). The
+opening uses them for AKI 63-65, WO2 63, SA2 63/64/66-69 and SU2 63-65.
+
+Scanouts at TA 250, 277, 400, 1193, 1856, 2420, 3168, 3210, 4104 and 4150
+show Wolf's hat (also in flight at TA 400), Kage's mask, Sarah's braid,
+Pai's crown and braid, Akira's sash tails and Shun's gourd where the
+Dreamcast draws them. The scanout lags the TA marker by about two updates.
+
+### Cloth panels
+
+The gi flaps, coat tails, skirt, apron and vest flap are not slot draws.
+`0x8c072b50` walks the player's panel records, and for each one swaps the
+vertex array of one or two linked-format `ROB_*.POL` nodes (node `+4` record,
+record `+4`) for the simulated array, loads the panel matrix and submits them
+through `0x0c0a76ec` (not `0x0c0a7662`, which is why the model log missed
+them). Their polygons reach the TA from `0x0c055e3e`. The second node is the
+first one's `+0x2c` successor and its strips reuse the first node's vertices.
+The strips use record word `0x00100003` as well as `0x00100002`.
+
+`--reference-title-hair` also writes `reference_title_cloth.bin` (TA, costume,
+node, XF and the 24-byte position/normal vertices, read at `0x8c072ca0` and
+`0x8c072caa`). `title_head_parts.py --cloth` turns it into
+`vf3_assets.vfa.title-cloth`, and the SDL opening draws those nodes with the
+captured vertices. Panels appear for AKI, LAU, AIK, RIK, PA2 and SU2.
+The cloth simulation itself is not running: this is a replay for the opening.
+Scanouts at TA 277, 1193, 1856, 2420 and 3210 show the panels where the
+Dreamcast draws them (visual comparison, not a numeric audit).
+
+To find which code emitted a polygon, `--reference-draw-tas` also writes
+`reference_draws.txt.ta` (every TA block with its PC, PR and stack):
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 285 --timeout 120 `
+    --reference-draw-tas 277 --out extract/analysis/intro_ta_geom
+python tools/ta_draw_geom.py extract/analysis/intro_ta_geom/reference_draws.txt.ta 277 `
+    --box 150 180 300 330
+```
+
+The same material uses texture 0 at VRAM `0x6c9080` in the captured fight.
+Its TA texture word is `0x100d9210`, and all 8,192 bytes match
+`MKAO_JAC.TEX`. For the scalp in the slot-14 replay, the vertex counts
+and cull modes of all 46 submitted strips match the asset's 29 strip
+records and 17 individual triangles. The translucent list uses the
+material's bilinear filter and source-alpha blend, with the PVR region's
+automatic back-to-front sort and the completed opaque depth buffer. The
+independent SDL captures at TA 2418 and 2419 each submit all 25 pieces.
+The maximum matrix element error measured from the trace text is below
+`5e-8`.
+
+```powershell
+$ref = 'tools/emu/flycast-ref-build/flycast.exe'
+python tools/flycast_capture.py --emulator $ref --hle-bios --reference-metadata `
+    --reference-frame 4590 --reference-title-hair --timeout 275 `
+    --out extract/analysis/intro_all_head_parts
+cmake --build build --target vf3port
+python tools/flycast_capture.py --emulator $ref `
+    --state extract/analysis/st01_oracle_view_v1/data/vf3_14.state `
+    --reference-frame 38 --reference-title --reference-state-ta 34 `
+    --reference-state-pc-series 0x0c0a7662:1:0:1 --timeout 9 `
+    --out extract/analysis/intro_jacky_hair_draw
+$env:SDL_VIDEODRIVER = 'dummy'
+$env:SDL_AUDIODRIVER = 'dummy'
+$env:VF3_TITLE_POSE_TRACE = '1'
+foreach ($ta in 2418,2419) {
+    .\build\vf3port.exe --title-field (($ta - 149) * 3) `
+        --capture "build/jacky-$ta-after.png" 2> "build/jacky-$ta-after.log"
+}
+python tools/title_hair_audit.py extract/analysis/intro_jacky_hair_draw `
+    build/jacky-2418-after.log build/jacky-2419-after.log
+```
+
 ### Articulated hand matrices
 
 The plain C hand evaluator takes a wrist matrix, five finger origins, two
@@ -1696,6 +1784,25 @@ at field 120. The `VF3_REAL_IO=1` control loads the first `COIN.BIN` request
 after the same firmware startup but follows a different disc-read sequence.
 It is a diagnostic control. See `docs/re/arm7_audio_conclusion.md` for the
 earlier firmware, voice FIFO and mixer investigation.
+
+### Table fog and fighter shadows
+
+The pink sky and red mountains are PVR table fog. FOG_COL_RAM is `0xffc00040`,
+FOG_DENSITY `0x890d`, and the 128-entry table is the same in every captured
+opening checkpoint (TA 150 to 4150). The formula is the one in
+`src/render/pvr2.c`. SDL's view depth is retail W (of eight TA 277 ground
+vertices, five match 1/invW within 0.4%; in the other three SDL's pixel holds a
+nearer surface), so the raster applies the coefficient per fragment; the
+sky sprites, drawn at 1/w 0.003322, blend toward the fog colour by one factor.
+
+The fighters' shadows are opaque PVR modifier volumes (TA list 1) with
+FPU_SHAD_SCALE `0x180`: the area inside is scaled by 128/256. The game builds
+them at `0x8C040010` from a model's shadow mesh (node +24). The SDL port does
+not run that routine: it replays the retail volume triangles, captured with
+`VF3_TITLE_SHADOW` and packed by `tools/title_head_parts.py --shadow`, and
+runs the parity test against its own stage depth. They are darkened before the
+fighters are drawn, so fighters never receive a shadow, and every stage surface
+is treated as a receiver.
 
 ## Reproduction
 
@@ -2695,3 +2802,16 @@ reference cycle / native sample in the first differing write report while
 comparing the semantic write tuple independently of time. The corresponding
 SDL and ARM captures are local under `extract/analysis/` and can be regenerated
 with the boot and AICA capture commands above.
+
+### Inspection tools
+
+- `tools/title_compare.py`: DC | SDL sheet for a list of TA frames.
+- `tools/ta_draw_geom.py`: a frame's TA polygons by writer (`--group`), box,
+  shadow receivers (`--shadowed`) or drawn over a scanout (`--overlay`).
+- `tools/draw_log_models.py`: POL models behind the submissions in a draw log.
+- `tools/pvr_fog_regs.py`: fog and shadow registers of PVR checkpoints.
+- `tools/title_track_info.py`: the shadow track, cloth capture and dropped
+  attachments.
+- `tools/raster_probe.py`: the port's depth and shadow mask
+  (`VF3_RASTER_DUMP`) against retail screen points.
+- `tools/codex_session.py`: the tail of a Codex session log.

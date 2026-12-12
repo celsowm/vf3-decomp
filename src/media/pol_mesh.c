@@ -21,6 +21,7 @@ typedef struct {
     uint32_t source_capacity;
     uint32_t vertex_capacity;
     uint32_t index_capacity;
+    uint32_t cull_capacity;
     uint32_t mesh_capacity;
     uint32_t model_capacity;
 } PolBuild;
@@ -172,26 +173,25 @@ static int append_reference(PolBuild *b, const uint8_t *data,
     return 0;
 }
 
-static int append_index(PolBuild *b, uint32_t index)
+static int append_triangle(PolBuild *b, uint32_t a, uint32_t c, uint32_t d, uint8_t cull)
 {
-    if (index >= b->scene.vertex_count || b->scene.index_count == UINT32_MAX ||
-        !grow_array((void **)&b->scene.indices, &b->index_capacity,
-                    b->scene.index_count + 1u, sizeof *b->scene.indices))
-        return index >= b->scene.vertex_count ? -2 : -3;
-    b->scene.indices[b->scene.index_count++] = index;
-    return 0;
-}
-
-static int append_triangle(PolBuild *b, uint32_t a, uint32_t c, uint32_t d)
-{
-    int rc;
     if (a == c || c == d || a == d)
         return 0;
-    rc = append_index(b, a);
-    if (rc != 0) return rc;
-    rc = append_index(b, c);
-    if (rc != 0) return rc;
-    return append_index(b, d);
+    if (a >= b->scene.vertex_count || c >= b->scene.vertex_count || d >= b->scene.vertex_count)
+        return -2;
+    const uint32_t start = b->scene.index_count;
+    if (start > UINT32_MAX - 3u ||
+        !grow_array((void **)&b->scene.indices, &b->index_capacity, start + 3u,
+                    sizeof *b->scene.indices) ||
+        !grow_array((void **)&b->scene.triangle_cull, &b->cull_capacity, start / 3u + 1u,
+                    sizeof *b->scene.triangle_cull))
+        return -3;
+    b->scene.indices[start] = a;
+    b->scene.indices[start + 1u] = c;
+    b->scene.indices[start + 2u] = d;
+    b->scene.triangle_cull[start / 3u] = cull;
+    b->scene.index_count += 3u;
+    return 0;
 }
 
 static int append_mesh(PolBuild *b, const uint8_t *header,
@@ -246,6 +246,9 @@ static int parse_mesh_data(PolBuild *b, const uint8_t *data, uint32_t size,
             return -2;
         const uint32_t type = rd32(data + pos);
         const uint32_t count = rd32(data + pos + 4u);
+        /* The hair packets use ISP cull mode 2 or 3 according to polygon bit 0. */
+        const uint8_t cull = (b->scene.meshes[mesh_index].flags & ~63u) ==
+            POL_MATERIAL_ALPHA_BILINEAR ? (uint8_t)(2u | (type & 1u)) : 0;
         const uint64_t vertex_count64 = (uint64_t)count *
                                          ((type & 8u) ? 3u : 1u);
         uint32_t *polygon_vertices;
@@ -293,7 +296,7 @@ static int parse_mesh_data(PolBuild *b, const uint8_t *data, uint32_t size,
             for (uint32_t i = 0; i < vertex_count; i += 3u) {
                 rc = append_triangle(b, polygon_vertices[i],
                                      polygon_vertices[i + 1u],
-                                     polygon_vertices[i + 2u]);
+                                     polygon_vertices[i + 2u], cull);
                 if (rc != 0) {
                     free(polygon_vertices);
                     return rc;
@@ -305,7 +308,7 @@ static int parse_mesh_data(PolBuild *b, const uint8_t *data, uint32_t size,
                                             : polygon_vertices[i - 2u];
                 const uint32_t c = (i & 1u) ? polygon_vertices[i - 2u]
                                             : polygon_vertices[i - 1u];
-                rc = append_triangle(b, a, c, polygon_vertices[i]);
+                rc = append_triangle(b, a, c, polygon_vertices[i], cull);
                 if (rc != 0) {
                     free(polygon_vertices);
                     return rc;
@@ -377,6 +380,7 @@ void pol_scene_free(PolScene *scene)
         return;
     free(scene->vertices);
     free(scene->indices);
+    free(scene->triangle_cull);
     free(scene->meshes);
     free(scene->models);
     memset(scene, 0, sizeof *scene);
@@ -471,7 +475,8 @@ static int parse_link_strips(PolBuild *b, const uint8_t *commands,
             pos += 4u + (uint32_t)payload;
             continue;
         }
-        if (bytes - pos < 30u || rd32(commands + pos) != 0x00100002u ||
+        /* 0x00100003 opens the cloth panels' strips; same record layout. */
+        if (bytes - pos < 30u || (rd32(commands + pos) & ~1u) != 0x00100002u ||
             rd16(commands + pos + 20) != 9)
             return -2;
         const uint32_t material = rd16(commands + pos + 22);
@@ -517,6 +522,7 @@ static int parse_link_strips(PolBuild *b, const uint8_t *commands,
                 if (index < 0 || index >= source_count)
                     return -2;
                 PolMeshVertex vertex = sources[index];
+                vertex.source = (uint16_t)index;
                 if (!mesh.normal_texcoord) {
                     vertex.u = (int16_t)rd16(commands + pos + 2) * uv_scale;
                     vertex.v = (int16_t)rd16(commands + pos + 4) * uv_scale;
@@ -525,7 +531,7 @@ static int parse_link_strips(PolBuild *b, const uint8_t *commands,
                 if (i >= 2u) {
                     const uint32_t swap = (i & 1u) ^ (length < 0);
                     const int rc = append_triangle(b, first + i - 2u + swap,
-                                                  first + i - 1u - swap, first + i);
+                                                  first + i - 1u - swap, first + i, 0);
                     if (rc != 0)
                         return rc;
                 }
@@ -546,7 +552,7 @@ static int parse_link_strips(PolBuild *b, const uint8_t *commands,
 static int parse_link_node(PolBuild *b, const uint8_t *data, uint32_t size,
     uint32_t texture_count, const PolLinkNode *node, PolMeshVertex **sources,
     uint32_t *count, uint32_t *capacity, const uint8_t **materials,
-    uint32_t *material_count)
+    uint32_t *material_count, uint8_t chain)
 {
     if (node->node_offset > size || size - node->node_offset < 8u)
         return -2;
@@ -588,6 +594,7 @@ static int parse_link_node(PolBuild *b, const uint8_t *data, uint32_t size,
                    rdf32(data + record + 24)},
         .linked = 1,
         .attachment = node->attachment,
+        .chain = chain,
     };
     return parse_link_strips(b, data + commands, vertices - commands,
                              base, *sources, *count, *materials, *material_count,
@@ -637,8 +644,13 @@ int pol_scene_parse_linked(const void *vdata, uint32_t size,
     unsigned queue_depth = 0;
     uint32_t material_count = 0;
     const uint8_t *materials = NULL;
+    uint8_t chain = 0;
     for (uint32_t i = 0; rc == 0 && i < node_count; ++i) {
         const unsigned flags = nodes[i].queue_flags;
+        if (flags & POL_LINK_NEW_CHAIN) {
+            chain = (uint8_t)(i ? chain + 1u : 0u);
+            link_count = 0;
+        }
         if (flags & POL_LINK_POP_BEFORE) {
             if (!queue_depth) {
                 rc = -2;
@@ -655,7 +667,7 @@ int pol_scene_parse_linked(const void *vdata, uint32_t size,
         }
         rc = parse_link_node(&build, data, size, header.texture_count, &nodes[i],
                              &link_sources, &link_count, &link_capacity, &materials,
-                             &material_count);
+                             &material_count, chain);
         if (rc == 0 && (flags & POL_LINK_PUSH_AFTER)) {
             if (queue_depth == sizeof queue_stack / sizeof queue_stack[0]) {
                 rc = -2;

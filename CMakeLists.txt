@@ -7756,6 +7756,42 @@ if (VF3_NATIVE_PORT)
         add_dependencies(vf3nativeaudiotest vf3_asset_bundle)
         add_dependencies(vf3nativeattachmentpreview vf3_asset_bundle)
         add_dependencies(vf3nativemotionpreview vf3_asset_bundle)
+        file(GLOB VF3_TITLE_HEAD_CAPTURE CONFIGURE_DEPENDS
+            "${CMAKE_SOURCE_DIR}/extract/analysis/intro_all_head_parts/reference_title_hair.bin")
+        if (VF3_TITLE_HEAD_CAPTURE)
+            file(GLOB VF3_TITLE_HEAD_ASSETS CONFIGURE_DEPENDS
+                "${VF3_EXTRACTED_ASSETS}/MKAO_*.POL" "${VF3_EXTRACTED_ASSETS}/ROB_*.POL")
+            set(VF3_TITLE_HEAD_OUTPUTS "${VF3_ASSET_ARCHIVE}.title-head")
+            set(VF3_TITLE_CLOTH_ARGUMENTS)
+            file(GLOB VF3_TITLE_CLOTH_CAPTURE CONFIGURE_DEPENDS
+                "${CMAKE_SOURCE_DIR}/extract/analysis/intro_all_head_parts/reference_title_cloth.bin")
+            if (VF3_TITLE_CLOTH_CAPTURE)
+                list(APPEND VF3_TITLE_HEAD_OUTPUTS "${VF3_ASSET_ARCHIVE}.title-cloth")
+                set(VF3_TITLE_CLOTH_ARGUMENTS --cloth "${VF3_TITLE_CLOTH_CAPTURE}"
+                    "${VF3_ASSET_ARCHIVE}.title-cloth")
+            endif()
+            set(VF3_TITLE_SHADOW_ARGUMENTS)
+            file(GLOB VF3_TITLE_SHADOW_CAPTURE CONFIGURE_DEPENDS
+                "${CMAKE_SOURCE_DIR}/extract/analysis/intro_all_head_parts/reference_title_shadow.bin")
+            if (VF3_TITLE_SHADOW_CAPTURE)
+                list(APPEND VF3_TITLE_HEAD_OUTPUTS "${VF3_ASSET_ARCHIVE}.title-shadow")
+                set(VF3_TITLE_SHADOW_ARGUMENTS --shadow "${VF3_TITLE_SHADOW_CAPTURE}"
+                    "${VF3_ASSET_ARCHIVE}.title-shadow")
+            endif()
+            add_custom_command(OUTPUT ${VF3_TITLE_HEAD_OUTPUTS}
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/title_head_parts.py"
+                    "${VF3_TITLE_HEAD_CAPTURE}" "${VF3_ASSET_ARCHIVE}.title-head"
+                    --assets "${VF3_EXTRACTED_ASSETS}" ${VF3_TITLE_CLOTH_ARGUMENTS}
+                    ${VF3_TITLE_SHADOW_ARGUMENTS}
+                DEPENDS "${VF3_TITLE_HEAD_CAPTURE}" ${VF3_TITLE_CLOTH_CAPTURE}
+                    ${VF3_TITLE_SHADOW_CAPTURE} ${VF3_TITLE_HEAD_ASSETS}
+                    "${CMAKE_SOURCE_DIR}/tools/title_head_parts.py"
+                    "${CMAKE_SOURCE_DIR}/tools/pol_model_inventory.py"
+                COMMENT "Building the opening head attachment track"
+                VERBATIM)
+            add_custom_target(vf3_title_head DEPENDS ${VF3_TITLE_HEAD_OUTPUTS})
+            add_dependencies(vf3port vf3_title_head)
+        endif()
         set(VF3_TITLE_TRAVEL_CLOCK "${CMAKE_SOURCE_DIR}/extract/analysis/intro_travel_clock/run.log")
         set(VF3_TITLE_TRAVEL_A "${CMAKE_SOURCE_DIR}/extract/analysis/intro_travel_actor0/run.log")
         set(VF3_TITLE_TRAVEL_B "${CMAKE_SOURCE_DIR}/extract/analysis/intro_travel_actor1/run.log")
