@@ -39,9 +39,11 @@ submitted head model. Wolf changes from slot 2 to 14 at TA 284 and to
 same native stage, camera and poses.
 
 The native motion test reads the actual MOTHEAD records for both knockouts.
+A render check projects both alternate faces through the fighter assembly.
 A standard SDL fight driven by forward and periodic kicks also reached
 both expressions. The physics trace reads slot 14 on Wolf at tick 269
-and Akira at tick 850.
+and Akira at tick 850. This run completed all 1,200 ticks with a median
+presentation interval of 16.66 ms and a 95th percentile of 18.20 ms.
 
 ## Reproduction
 

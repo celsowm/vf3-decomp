@@ -1,6 +1,6 @@
 #include "akira_parts.h"
 
-enum { AKIRA_MESH_CAPACITY = 48 };
+enum { AKIRA_MESH_CAPACITY = 64 };
 
 /* Pair the eight vertices of each sleeve rim with the torso opening. */
 static const vf3_fighter_seam_point akira_shoulder[] = {
