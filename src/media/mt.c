@@ -99,8 +99,8 @@ int mt_head_open(const void *data, size_t size, unsigned motion_id, MtHeadCursor
         return MT_HEAD_INVALID;
     static const uint8_t init_sizes[] = {
         /* 0x0c0ad7d4 records the successor and continues at the next opcode. */
-        [0x01] = 3, [0x02] = 7, [0x04] = 15, [0x05] = 8, [0x06] = 9,
-        [0x0a] = 6, [0x0b] = 11, [0x14] = 11, [0x16] = 2,
+        [0x01] = 3, [0x02] = 7, [0x03] = 22, [0x04] = 15, [0x05] = 8, [0x06] = 9,
+        [0x07] = 3, [0x0a] = 6, [0x0b] = 11, [0x0c] = 4, [0x14] = 11, [0x16] = 2,
     };
     for (size_t pos = start; pos < end;) {
         const uint8_t opcode = file[pos];

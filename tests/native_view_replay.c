@@ -33,6 +33,8 @@ int main(int argc, char **argv)
         return check_hand_event();
     if (argc >= 2 && strcmp(argv[1], "--fight-contacts") == 0)
         return check_fight_contacts(argc > 2 ? argv[2] : "build/vf3_assets.vfa");
+    if (argc >= 2 && strcmp(argv[1], "--fight-faces") == 0)
+        return check_fight_faces(argc > 2 ? argv[2] : "build/vf3_assets.vfa");
     if (argc >= 3 && strcmp(argv[1], "--motion-clock") == 0) {
         uint32_t id;
         if (parse_u32(argv[2], &id) != 0)

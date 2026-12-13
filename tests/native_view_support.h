@@ -73,6 +73,7 @@ int check_fighter_links(const char *asset, const char *archive, bool parse_meshe
 int check_fight_contacts(const char *archive);
 
 int check_motion_clock(const char *archive, unsigned motion_id);
+int check_fight_faces(const char *archive);
 int check_hand_event(void);
 int check_hand_turns(void);
 int check_hand_matrices(void);

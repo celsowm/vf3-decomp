@@ -544,6 +544,21 @@ bool vf3_title_draw_actor(SDL_Renderer *renderer, vf3_fighter_raster *raster,
             &view->body, &view->head, title_costumes[costume].body_start, matrices, NULL) != 0)
         return SDL_SetError("cannot assemble %s opening meshes", title_costumes[costume].suffix);
     const vf3_native_fighter fighter = { .fighter_kind = kind, .facing = 1, .action = VF3_NATIVE_IDLE };
+    unsigned face_slot = 1;
+    if (cast->faces.size && ta >= TITLE_FIRST_TA) {
+        const size_t rows = (cast->faces.size - TITLE_FACE_HEADER_BYTES) / TITLE_FACE_ROW_BYTES;
+        const uint64_t tick = ta - TITLE_FIRST_TA;
+        if (tick < rows) {
+            const unsigned char *faces = cast->faces.data;
+            const size_t at = TITLE_FACE_HEADER_BYTES + (size_t)tick * TITLE_FACE_ROW_BYTES + actor * 2u;
+            if (faces[at] == costume)
+                face_slot = faces[at + 1];
+        }
+    }
+    view->head.face_slot = (uint8_t)face_slot;
+    if (trace)
+        fprintf(stderr, "title face TA=%u actor=%u costume=%u slot=%u\n",
+                (unsigned)ta, actor, costume, face_slot);
     uint16_t eye_turns[2][2] = {{0}};
     bool eyes_submitted = true;
     if (!vf3_title_travel_eye_turns(&cast->travel, cast->pair, time, actor, eye_turns,
@@ -555,8 +570,13 @@ bool vf3_title_draw_actor(SDL_Renderer *renderer, vf3_fighter_raster *raster,
     raster->actor_scale = 1.0f;
     raster->actor_depth = root.depth;
     if (vf3_fighter_view_draw_queued(renderer, view->draws, count, &fighter,
+            matrices, NULL, NULL, root.x, root.y, root.scale) != 0)
+        return SDL_SetError("cannot draw %s opening meshes", title_costumes[costume].suffix);
+    count = 0;
+    if (vf3_fighter_view_queue_face(view->draws, &count, view->capacity, &view->head,
+            matrices, NULL) != 0 ||
+        vf3_fighter_view_draw_queued(renderer, view->draws, count, &fighter,
             matrices, NULL, NULL, root.x, root.y, root.scale) != 0 ||
-        !draw_title_slot(renderer, &view->head, 1, &fighter, matrices, 1, root, false) ||
         (eyes_submitted && !draw_title_eyes(renderer, &view->head, &fighter, matrices, root,
                                            costume, eye_turns)) ||
         !draw_title_head_parts(renderer, &view->head, &view->body, &cast->head_parts, ta, costume,

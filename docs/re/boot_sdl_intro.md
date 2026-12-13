@@ -1542,9 +1542,9 @@ remaining 65 ticks are cut tails where the draw routine makes no eye
 submission for the left actor. The four displayed halfwords match both
 actors in saves 5, 10, 12, 15, 18 and 22. The SDL build plays those recorded
 turns, including differences between the two eyes. Archives with the
-earlier track version use a fixed gaze preview. Facial animation such as
-blinks, and the runtime gaze controller for interactive fights, are still
-pending.
+earlier track version use a fixed gaze preview. The
+[facial animation notes](native_facial_animation.md) describe the separate
+face mesh changes and the behaviors still pending.
 
 ```powershell
 $ref = 'tools/emu/flycast-ref-build/flycast.exe'

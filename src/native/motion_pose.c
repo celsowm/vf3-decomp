@@ -649,6 +649,27 @@ static void blend_motion_channels(const float from[VF3_NATIVE_MOTION_CHANNELS],
     }
 }
 
+static void step_fight_face(vf3_native_motion_player *player, const vf3_native_motion_bank *bank,
+                            uint16_t motion, uint16_t frame)
+{
+    if (!bank->mothead)
+        return;
+    if (!player->initialized || motion != player->motion_id || frame < player->face_frame) {
+        player->face_events = (MtHeadCursor){0};
+        mt_head_open(bank->mothead, bank->mothead_size, motion, &player->face_events);
+    }
+    player->face_frame = frame;
+    MtHeadCommand command;
+    while (mt_head_next(&player->face_events, frame, &command) == MT_HEAD_COMMAND) {
+        if (command.data[0] != 0x11u)
+            continue;
+        /* 0x0c0aea5c selects from the costume descriptor. The Akira and Wolf
+         * rows resolve to the same POL slots in their respective packages. */
+        const unsigned mode = command.data[3];
+        player->face_slot = mode == 8u ? 14u : mode >= 10u && mode <= 13u ? mode - 6u : 1u;
+    }
+}
+
 int vf3_native_motion_player_step(vf3_native_motion_player *player,
     const vf3_native_motion_bank *bank, const vf3_native_fighter *fighter)
 {
@@ -669,7 +690,9 @@ int vf3_native_motion_player_step(vf3_native_motion_player *player,
     for (unsigned i = 0; i < VF3_NATIVE_MOTION_CHANNELS; ++i)
         if (!isfinite(target[i]))
             return -2;
-    player->motion_id = (uint16_t)bank->views[clip].motion_id;
+    const uint16_t motion = (uint16_t)bank->views[clip].motion_id;
+    step_fight_face(player, bank, motion, (uint16_t)frame);
+    player->motion_id = motion;
 
     /* The simulation already moves the fighter around the ring. Keep the
      * clip's local joint motion and only a small amount of its root travel. */

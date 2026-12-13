@@ -12,6 +12,7 @@ enum { TITLE_PAIR_COUNT = 6, TITLE_FIRST_TA = 149, TITLE_COSTUME_COUNT = 22 };
 enum { TITLE_CLOTH_NODES = 8, TITLE_CLOTH_HEADER_BYTES = 8, TITLE_CLOTH_RECORD_BYTES = 84,
        TITLE_CLOTH_ROW = 1 };
 enum { TITLE_HEAD_HEADER_BYTES = 8, TITLE_HEAD_RECORD_BYTES = 72, TITLE_BODY_SLOT = 0x8000 };
+enum { TITLE_FACE_HEADER_BYTES = 8, TITLE_FACE_ROW_BYTES = 4 };
 
 typedef struct {
     const char *suffix;
@@ -64,7 +65,7 @@ typedef struct {
     vf3_stage_heightmap terrain;
     void *travel_data;
     vf3_title_travel travel;
-    loaded_asset head_parts, cloth_parts, shadows;
+    loaded_asset head_parts, cloth_parts, shadows, faces;
     title_cloth_view cloth[TITLE_COSTUME_COUNT];
     title_actor_state actors[2];
     size_t pair;
