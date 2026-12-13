@@ -26,15 +26,15 @@
  */
 #include <SDL3/SDL.h>
 
-#include <errno.h>
-#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "fight/matrix_family.h"
 #include "fight/native_tick.h"
+#include "host/sdl3_audio.h"
 #include "host/sdl3_input.h"
+#include "host/sdl3_options.h"
 #include "render/pvr2.h"
 #include "render/ta.h"
 #include "render/ta_stream.h"
@@ -46,9 +46,6 @@
 #include "host/irq_host.h"
 #endif
 
-#define DEFAULT_GBR 0x0C16B880u        /* the fight tasks' global-state block */
-#define DEFAULT_FPS 60                 /* the NTSC field rate the DC ran at */
-#define DEFAULT_SLICE 200000u          /* guest steps between two event slices */
 #define TCNT0_SAMPLE 0x0C1981C8u       /* where the game keeps the TMU sample */
 #define STARTRENDER 0x0014u            /* PVR2 register offset */
 #define TA_ITP_CURRENT 0x0138u
@@ -78,111 +75,7 @@ static int write_ppm(const char *path, const uint32_t *scanout, size_t stride,
     return 0;
 }
 
-/* ---- audio: the AICA's stereo frame, to the speakers and/or to a WAV ---- */
-
-#define AUDIO_RATE   44100u
-#define AUDIO_FRAMES_PER_FIELD (AUDIO_RATE / DEFAULT_FPS)   /* 735 */
-#define AICA_SAMPLE_CYCLES 4535u /* Flycast aica.cpp AICA_TICK on the SH-4 clock */
-
-static SDL_AudioStream *g_audio;
-static FILE *g_wav;
-static uint64_t g_wav_frames;
-static int g_clocked_audio;
 static int g_aica_bus_accessed;
-static uint64_t g_aica_samples;
-static unsigned g_aica_pending;
-static int16_t g_aica_pcm[AUDIO_FRAMES_PER_FIELD * 2];
-
-/* A 44-byte RIFF header, written before the samples and patched when the run
- * ends (the length is only known then). */
-static void put_le32(unsigned char *p, uint32_t v)
-{
-    p[0] = (unsigned char)(v & 0xFF); p[1] = (unsigned char)((v >> 8) & 0xFF);
-    p[2] = (unsigned char)((v >> 16) & 0xFF); p[3] = (unsigned char)((v >> 24) & 0xFF);
-}
-
-static int wav_open(const char *path)
-{
-    unsigned char h[44];
-    g_wav = fopen(path, "wb");
-    if (!g_wav) { fprintf(stderr, "vf3sdl: cannot write %s\n", path); return 1; }
-    memset(h, 0, sizeof h);
-    memcpy(h + 0, "RIFF", 4);
-    put_le32(h + 4, 36u);             /* patched at close */
-    memcpy(h + 8, "WAVEfmt ", 8);
-    put_le32(h + 16, 16u);            /* fmt chunk size */
-    h[20] = 1;                        /* PCM */
-    h[21] = 0;
-    h[22] = 2;                        /* stereo */
-    h[23] = 0;
-    put_le32(h + 24, AUDIO_RATE);
-    put_le32(h + 28, AUDIO_RATE * 4u); /* byte rate */
-    h[32] = 4;                        /* block align */
-    h[33] = 0;
-    h[34] = 16;                       /* bits per sample */
-    h[35] = 0;
-    memcpy(h + 36, "data", 4);
-    put_le32(h + 40, 0u);             /* patched at close */
-    fwrite(h, 1, sizeof h, g_wav);
-    return 0;
-}
-
-static void wav_close(void)
-{
-    unsigned char h[4];
-    long size;
-    if (!g_wav) return;
-    size = ftell(g_wav);
-    if (size >= 44) {
-        const uint32_t data = (uint32_t)(size - 44);
-        const uint32_t riff = data + 36;
-        fseek(g_wav, 4, SEEK_SET);
-        h[0] = (unsigned char)(riff); h[1] = (unsigned char)(riff >> 8);
-        h[2] = (unsigned char)(riff >> 16); h[3] = (unsigned char)(riff >> 24);
-        fwrite(h, 1, 4, g_wav);
-        fseek(g_wav, 40, SEEK_SET);
-        h[0] = (unsigned char)(data); h[1] = (unsigned char)(data >> 8);
-        h[2] = (unsigned char)(data >> 16); h[3] = (unsigned char)(data >> 24);
-        fwrite(h, 1, 4, g_wav);
-    }
-    fclose(g_wav);
-    g_wav = NULL;
-}
-
-/* One field's worth of the chip, out to the stream and the tape. */
-static void write_audio(const int16_t *pcm, unsigned frames)
-{
-    if (!frames) return;
-    if (g_audio) SDL_PutAudioStreamData(g_audio, pcm, (int)(2u * frames * sizeof pcm[0]));
-    if (g_wav && fwrite(pcm, sizeof pcm[0], 2u * frames, g_wav) == 2u * frames)
-        g_wav_frames += frames;
-}
-
-static void audio_field(void)
-{
-    if (!g_clocked_audio) {
-        vf3_native_aica_mix(g_aica_pcm, AUDIO_FRAMES_PER_FIELD);
-        g_aica_pending = AUDIO_FRAMES_PER_FIELD;
-    }
-    write_audio(g_aica_pcm, g_aica_pending);
-    g_aica_pending = 0;
-}
-
-static void usage(void)
-{
-    fprintf(stderr,
-            "usage: vf3sdl [--assets DIR] [--state FILE] [--pair N] [--frames N]\n"
-            "              [--gbr ADDR] [--entry ADDR] [--gdi DISC] [--gd-state FILE]\n"
-            "              [--dump-frame FILE.ppm] [--wav-out FILE.wav] [--dump-aram FILE] [--headless] [--fps N]\n"
-            "              [--dump-pvr FILE]\n"
-            "              [--slice STEPS] [--ta-out FILE]\n"
-            "              [--show-on-logo]\n"
-            "       vf3sdl --preview-pvr FILE [--frames N] [--dump-frame FILE.ppm]\n"
-            "\n"
-            "With no --state, the native bundle in --assets, $VF3_ASSETS, next to\n"
-            "the executable or in build/vf3_assets is loaded (boot.state + disc.vf3).\n"
-            "Windowed runs continue until closed unless --frames sets a limit.\n");
-}
 
 /* ---------------------------------------------------------------- the frame loop */
 
@@ -295,8 +188,8 @@ static void host_lmmode(uint32_t mode0, uint32_t mode1)
     if (g_pvr2) vf3_pvr2_set_lmmode(g_pvr2, mode0, mode1);
 }
 static FILE *g_ta_file;                 /* the display commands, as they arrive */
-static unsigned g_slice = DEFAULT_SLICE; /* guest steps per event slice */
-static unsigned g_budget_out = DEFAULT_SLICE; /* the budget the hook handed out */
+static unsigned g_slice;      /* guest steps per event slice */
+static unsigned g_budget_out; /* the budget the hook handed out */
 static uint64_t g_skipped;   /* the guest steps the idle skip did not execute */
 static unsigned g_vblanks;             /* the fields the host has closed */
 static uint64_t g_frame_insns;
@@ -609,7 +502,7 @@ static void frame_boundary(void)
 {
     const unsigned vblanks = g_vblanks;
     /* the sound chip's own frame: one field of 44.1 kHz stereo */
-    audio_field();
+    vf3_sdl3_audio_field();
     fp_frame(vblanks);
     const vf3_pvr2_stats *stats = &g_pvr2->stats;
     fprintf(stderr, "vf3sdl: frame %u: %u TA words", vblanks, stats->words);
@@ -624,21 +517,6 @@ static void frame_boundary(void)
     present_field();
     poll_window();
     publish_pad(vblanks);
-}
-
-static void advance_audio(uint64_t cycles)
-{
-    const uint64_t cap = (uint64_t)g_events.cap * VF3_CYCLES_PER_FRAME;
-    const uint64_t until = (cap && cycles > cap ? cap : cycles) / AICA_SAMPLE_CYCLES;
-    while (g_aica_samples < until) {
-        if (g_aica_pending == AUDIO_FRAMES_PER_FIELD) audio_field();
-        const unsigned room = AUDIO_FRAMES_PER_FIELD - g_aica_pending;
-        const uint64_t remaining = until - g_aica_samples;
-        const unsigned count = remaining < room ? (unsigned)remaining : room;
-        vf3_native_aica_mix(g_aica_pcm + 2u * g_aica_pending, count);
-        g_aica_pending += count;
-        g_aica_samples += count;
-    }
 }
 
 static uint64_t guest_cycle(uint32_t budget_left)
@@ -670,13 +548,15 @@ static uint32_t sample_spg_status(uint32_t budget_left)
 static void sync_sound_bus(uint32_t budget_left)
 {
     g_aica_bus_accessed = 1;
-    if (budget_left <= g_budget_out) advance_audio(guest_cycle(budget_left));
+    if (budget_left <= g_budget_out)
+        vf3_sdl3_audio_advance(guest_cycle(budget_left), g_events.cap);
 }
 
 static void advance_device_clocks(void *ctx, uint32_t cycles)
 {
     if (ctx) vf3_gd_advance_cycles(ctx, cycles);
-    if (g_clocked_audio) advance_audio(g_events.now);
+    if (vf3_sdl3_audio_clocked())
+        vf3_sdl3_audio_advance(g_events.now, g_events.cap);
 }
 
 static uint32_t slice_hook(vf3_matrix_state *s)
@@ -753,111 +633,30 @@ static uint32_t rd32(const uint8_t *ram, uint32_t a)
 
 int main(int argc, char **argv)
 {
-    const char *state = NULL, *vram_out = NULL, *bios_path = NULL, *gdi_path = NULL, *gd_state = NULL, *dump = NULL, *ta_out = NULL, *ram_out = NULL;
-    const char *aram_out = NULL;
-    const char *pvr_state = NULL;
-    const char *preview = NULL;
-    const char *pvr_out = NULL;
-    const char *wav_out = NULL;
-    const char *assets_dir = NULL;
-    vf3_native_assets assets;
-    int have_assets = 0;
-    unsigned pair = 0, frames = 0, fps = DEFAULT_FPS;
-    int frames_given = 0;
-    uint32_t gbr = DEFAULT_GBR;
-    uint32_t entry = VF3_NATIVE_SCHED_ENTRY;
-    int entry_given = 0;
-    int headless = 0;
-    bool show_on_logo = false;
+    vf3_sdl3_options options;
+    if (vf3_sdl3_options_parse(argc, argv, &options))
+        return 2;
+    if (options.preview)
+        return preview_pvr(options.preview, options.frames, options.dump);
+    if (options.headless && !options.frames_given)
+        options.frames = 1;
+    const int cold_boot = options.state == NULL;
+    if (vf3_sdl3_options_open_assets(&options))
+        return 2;
 
-    for (int i = 1; i < argc; ++i) {
-        if (!strcmp(argv[i], "--state") && i + 1 < argc) state = argv[++i];
-        else if (!strcmp(argv[i], "--assets") && i + 1 < argc) assets_dir = argv[++i];
-        else if (!strcmp(argv[i], "--pair") && i + 1 < argc) pair = (unsigned)strtoul(argv[++i], NULL, 0);
-        else if (!strcmp(argv[i], "--frames") && i + 1 < argc) {
-            const char *arg = argv[++i];
-            char *end;
-            errno = 0;
-            const unsigned long limit = strtoul(arg, &end, 0);
-            if (arg[0] < '0' || arg[0] > '9' || *end || errno || limit > UINT_MAX) {
-                fprintf(stderr, "vf3sdl: invalid frame count: %s\n", arg);
-                return 2;
-            }
-            frames = (unsigned)limit;
-            frames_given = 1;
-        }
-        else if (!strcmp(argv[i], "--gbr") && i + 1 < argc) gbr = (uint32_t)strtoul(argv[++i], NULL, 0);
-        else if (!strcmp(argv[i], "--entry") && i + 1 < argc) { entry = (uint32_t)strtoul(argv[++i], NULL, 0); entry_given = 1; }
-        else if (!strcmp(argv[i], "--dump-vram") && i + 1 < argc) vram_out = argv[++i];
-        else if (!strcmp(argv[i], "--gdi") && i + 1 < argc) gdi_path = argv[++i];
-        else if (!strcmp(argv[i], "--bios") && i + 1 < argc) bios_path = argv[++i];
-        else if (!strcmp(argv[i], "--gd-state") && i + 1 < argc) gd_state = argv[++i];
-        else if (!strcmp(argv[i], "--dump-frame") && i + 1 < argc) dump = argv[++i];
-        else if (!strcmp(argv[i], "--pvr-state") && i + 1 < argc) pvr_state = argv[++i];
-        else if (!strcmp(argv[i], "--preview-pvr") && i + 1 < argc) preview = argv[++i];
-        else if (!strcmp(argv[i], "--dump-pvr") && i + 1 < argc) pvr_out = argv[++i];
-        else if (!strcmp(argv[i], "--ta-out") && i + 1 < argc) ta_out = argv[++i];
-        else if (!strcmp(argv[i], "--dump-ram") && i + 1 < argc) ram_out = argv[++i];
-        else if (!strcmp(argv[i], "--dump-aram") && i + 1 < argc) aram_out = argv[++i];
-        else if (!strcmp(argv[i], "--fps") && i + 1 < argc) fps = (unsigned)strtoul(argv[++i], NULL, 0);
-        else if (!strcmp(argv[i], "--slice") && i + 1 < argc) g_slice = (unsigned)strtoul(argv[++i], NULL, 0);
-        else if (!strcmp(argv[i], "--wav-out") && i + 1 < argc) wav_out = argv[++i];
-        else if (!strcmp(argv[i], "--headless")) headless = 1;
-        else if (!strcmp(argv[i], "--show-on-logo")) show_on_logo = true;
-        else { usage(); return 2; }
-    }
-    if (preview)
-        return preview_pvr(preview, frames, dump);
-    if (headless && !frames_given)
-        frames = 1;
-    /* The native bundle: with no --state the host boots from its own assets.
-     * The search order is an explicit --assets, $VF3_ASSETS, the directory
-     * next to the executable, then build/vf3_assets under the working
-     * directory (running from the repo root).  None of these files is a
-     * Dreamcast artefact: boot.state and disc.vf3 are this port's own. */
-    if (assets_dir) {
-        if (vf3_native_assets_open(&assets, assets_dir) != 0) {
-            fprintf(stderr, "vf3sdl: cannot open the native bundle %s\n", assets_dir);
-            return 2;
-        }
-        have_assets = 1;
-    }
-    const int cold_boot = state == NULL;
-    if (cold_boot) {
-        if (!have_assets) {
-            char exe_cand[600] = "", cwd_cand[600] = "", build_cand[600] = "";
-            const char *cands[4];
-            int ncand = 0;
-            const char *env = getenv("VF3_ASSETS");
-            const char *base = SDL_GetBasePath();
-            if (env && *env) cands[ncand++] = env;
-            if (base && *base) {
-                snprintf(exe_cand, sizeof exe_cand, "%svf3_assets", base);
-                cands[ncand++] = exe_cand;
-            }
-            snprintf(cwd_cand, sizeof cwd_cand, "vf3_assets");
-            cands[ncand++] = cwd_cand;
-            snprintf(build_cand, sizeof build_cand, "build/vf3_assets");
-            cands[ncand++] = build_cand;
-            for (int i = 0; i < ncand; ++i) {
-                if (vf3_native_assets_open(&assets, cands[i]) == 0) {
-                    have_assets = 1;
-                    assets_dir = cands[i];
-                    break;
-                }
-            }
-        }
-        if (!have_assets) {
-            fprintf(stderr, "vf3sdl: no --state and no native asset bundle; build one with\n"
-                            "  python tools/make_native_assets.py\n");
-            usage();
-            return 2;
-        }
-        state = vf3_native_assets_boot_state(&assets);
-        if (!entry_given) entry = 0x8C004000u;   /* the bundle's boot entry */
-        fprintf(stderr, "vf3sdl: native bundle %s (%u sectors from LBA %u)\n",
-                assets.dir, assets.nsectors, assets.first_lba);
-    }
+    const char *state = options.state, *vram_out = options.vram_out;
+    const char *bios_path = options.bios_path, *gdi_path = options.gdi_path;
+    const char *gd_state = options.gd_state, *dump = options.dump;
+    const char *ta_out = options.ta_out, *ram_out = options.ram_out;
+    const char *aram_out = options.aram_out, *pvr_state = options.pvr_state;
+    const char *pvr_out = options.pvr_out, *wav_out = options.wav_out;
+    vf3_native_assets assets = options.assets;
+    const int have_assets = options.have_assets;
+    const unsigned pair = options.pair, frames = options.frames, fps = options.fps;
+    const uint32_t gbr = options.gbr, entry = options.entry;
+    const int headless = options.headless;
+    const bool show_on_logo = options.show_on_logo;
+    g_slice = g_budget_out = options.slice;
 
     uint32_t regs[37];
     uint8_t *ram = NULL;
@@ -947,13 +746,7 @@ int main(int argc, char **argv)
     /* Audio: the AICA's stereo frame, 44.1 kHz.  The stream plays the mix the
      * channel model produces; `--wav-out` also writes it to a file, which is
      * how a headless run's audio is checked. */
-    if (!headless) {
-        const SDL_AudioSpec spec = { .format = SDL_AUDIO_S16, .channels = 2, .freq = AUDIO_RATE };
-        g_audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
-        if (!g_audio) fprintf(stderr, "vf3sdl: no audio device: %s\n", SDL_GetError());
-        else SDL_ResumeAudioStreamDevice(g_audio);
-    }
-    if (wav_out && wav_open(wav_out)) wav_out = NULL;
+    vf3_sdl3_audio_open(headless, wav_out);
 
     vf3_pvr2 pvr2;
     vf3_pvr2_init(&pvr2);
@@ -990,8 +783,9 @@ int main(int argc, char **argv)
     }
     /* A cold boot loads and starts its own sound driver. RAM snapshots do
      * not include the ARM7 and AICA state needed to resume that clock. */
-    g_clocked_audio = getenv("VF3_AICA_CLOCK") ? vf3_flag_on("VF3_AICA_CLOCK") : cold_boot;
-    if (g_clocked_audio) vf3_native_aica_set_sync(sync_sound_bus);
+    vf3_sdl3_audio_set_clocked(getenv("VF3_AICA_CLOCK") ?
+        vf3_flag_on("VF3_AICA_CLOCK") : cold_boot);
+    if (vf3_sdl3_audio_clocked()) vf3_native_aica_set_sync(sync_sound_bus);
     if (have_assets || gdi_path) {
         gd.cycle_clock = 1;
         g_events.clock_ctx = &gd;
@@ -1193,13 +987,7 @@ int main(int argc, char **argv)
         if (write_ppm(dump, g_scanout, VF3_PVR2_WIDTH, w, h)) status = 1;
         else fprintf(stderr, "vf3sdl: wrote %s\n", dump);
     }
-    if (g_wav) {
-        if (g_clocked_audio) audio_field();
-        wav_close();
-        fprintf(stderr, "vf3sdl: wrote %s (%llu frames)\n", wav_out ? wav_out : "?",
-                (unsigned long long)g_wav_frames);
-    }
-    if (g_audio) { SDL_DestroyAudioStream(g_audio); g_audio = NULL; }
+    vf3_sdl3_audio_close(wav_out);
     vf3_pvr2_free(&pvr2);
     vf3_sdl3_input_close();
     if (texture) SDL_DestroyTexture(texture);

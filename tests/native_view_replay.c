@@ -80,8 +80,10 @@ static int check_title_overlay(const char *path)
     const SDL_Rect prompt_box = {206, 397, 239, 31};
     const SDL_Rect credits_box = {10, 427, 177, 31};
     const SDL_Rect wordmark_box = {454, 367, 166, 91};
-    const unsigned ticks[] = {0, 71, 72, 95, 96};
-    const bool visible[] = {true, true, false, false, true};
+    /* TA 149..151 hidden, 152..175 visible; TA 397 visible, 400..407 hidden. */
+    const unsigned ticks[] = {0, 8, 9, 80, 81, 104, 105, 744, 752, 753, 776, 777};
+    const bool visible[] = {false, false, true, true, false, false, true,
+                            true, true, false, false, true};
     for (size_t i = 0; i < SDL_arraysize(ticks); ++i) {
         if (!SDL_RenderClear(renderer) ||
             !vf3_port_title_overlay(renderer, atlas, wordmark, credits, ticks[i], 640, 480) ||
@@ -697,6 +699,53 @@ static int check_stage_depth(SDL_Renderer *renderer)
         passed = passed && raster.pixels[center] == brick &&
                  fabsf(raster.depth[center] - 2.0f) < 1e-6f;
     }
+    vf3_fighter_raster_free(&raster);
+    return passed;
+}
+
+static int check_wall_blending(SDL_Renderer *renderer)
+{
+    enum { WIDTH = 960, HEIGHT = 540 };
+    const size_t center = (size_t)(HEIGHT / 2) * WIDTH + WIDTH / 2;
+    PolMeshVertex points[] = {
+        {.x = -1, .y = -1, .z = -2, .ny = 1}, {.x = 1, .y = -1, .z = -2, .ny = 1},
+        {.y = 1, .z = -2, .ny = 1}, {.x = -2, .y = -2, .z = -4, .ny = 1},
+        {.x = 2, .y = -2, .z = -4, .ny = 1}, {.y = 2, .z = -4, .ny = 1}
+    };
+    SDL_Vertex vertices[6];
+    float depths[6];
+    uint32_t scene_indices[] = {0, 1, 2, 3, 4, 5};
+    int indices[] = {0, 1, 2, 3, 4, 5};
+    PolMesh meshes[] = {{.index_count = 3, .texture_index = 0},
+                        {.first_index = 3, .index_count = 3, .texture_index = 1}};
+    PolModel models[34] = {0};
+    for (unsigned i = 0; i < 34; ++i) models[i].slot_index = i;
+    models[0].mesh_count = 1;
+    uint32_t white = 0xffffffffu, black = 0xff000000u;
+    vf3_fighter_texture textures[] = {{&white, 1, 1}, {&black, 1, 1}};
+    vf3_fighter_raster raster = {0};
+    if (vf3_fighter_raster_init(renderer, WIDTH, HEIGHT, &raster) != 0)
+        return 0;
+    vf3_fighter_view view = {
+        .scene = {.vertices = points, .vertex_count = 6, .indices = scene_indices,
+                  .meshes = meshes, .mesh_count = 2, .models = models, .model_count = 34},
+        .vertices = vertices, .vertex_depth = depths, .indices = indices,
+        .raster = &raster, .cpu_textures = textures
+    };
+    vf3_stage_camera camera = {
+        .view = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1},
+        .tracking = true, .lens_scale = 1
+    };
+    const float alpha[] = {0.5f, 1.0f};
+    vf3_fighter_raster_clear(&raster);
+    int passed = vf3_stage_view_draw_flags(renderer, &view, &camera, 277, alpha);
+    /* Submit the opaque background after the wall: the translucent list must
+     * wait for it, depth-test against it, and blend without writing depth. */
+    view.scene.meshes = &meshes[1];
+    view.scene.mesh_count = 1;
+    vf3_stage_view_draw(renderer, &view, camera);
+    passed = passed && vf3_fighter_raster_present(renderer, &raster) &&
+             raster.pixels[center] == 0xff7f7f7fu && fabsf(raster.depth[center] - 4.0f) < 1e-6f;
     vf3_fighter_raster_free(&raster);
     return passed;
 }
@@ -1580,6 +1629,43 @@ static int check_hand_matrices(void)
     return largest > 0.000005f;
 }
 
+static int check_wall_alpha(void)
+{
+    /* TA 150 capture: the camera is outside wall 1, which was drawn at
+     * 0.8, then updated to 0.64 and 0.512 over the following two draws. */
+    float alpha[2] = {1.0f, 0x1.999998p-1f};
+    uint32_t bits;
+    vf3_st0c_wall_alpha_step(alpha, -23.184f);
+    memcpy(&bits, &alpha[1], sizeof bits);
+    if (alpha[0] != 1.0f || bits != 0x3f23d708u)
+        return 1;
+    vf3_st0c_wall_alpha_step(alpha, -23.184f);
+    memcpy(&bits, &alpha[1], sizeof bits);
+    if (alpha[0] != 1.0f || bits != 0x3f03126cu)
+        return 1;
+    for (unsigned i = 0; i < 5; ++i)
+        vf3_st0c_wall_alpha_step(alpha, -23.184f);
+    memcpy(&bits, &alpha[1], sizeof bits);
+    if (bits != 0x3e2bcc6eu) /* captured at TA 173 */
+        return 1;
+    const float old = alpha[1];
+    vf3_st0c_wall_alpha_step(alpha, 0.0f);
+    if (fabsf(alpha[1] - old * 0x1.333332p+0f) > 0.000001f)
+        return 1;
+    vf3_st0c_wall_alpha_step(alpha, 7.0f);
+    if (!(alpha[0] < 1.0f && alpha[1] > old))
+        return 1;
+    SDL_Surface *surface = SDL_CreateSurface(960, 540, SDL_PIXELFORMAT_ARGB8888);
+    SDL_Renderer *renderer = surface ? SDL_CreateSoftwareRenderer(surface) : NULL;
+    const int blended = renderer && check_wall_blending(renderer);
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroySurface(surface);
+    if (!blended)
+        return 1;
+    puts("ST0C walls: captured fade, recovery and translucent depth agree");
+    return 0;
+}
+
 static int check_normal_uv(void)
 {
     float model_view[16] = {0}, scale;
@@ -1611,6 +1697,8 @@ static int check_normal_uv(void)
 
 int main(int argc, char **argv)
 {
+    if (argc >= 2 && strcmp(argv[1], "--wall-alpha") == 0)
+        return check_wall_alpha();
     if (argc >= 2 && strcmp(argv[1], "--title-camera") == 0)
         return check_title_camera(argc > 2 ? argv[2] : "build/vf3_assets.vfa");
     if (argc >= 2 && strcmp(argv[1], "--title-overlay") == 0)

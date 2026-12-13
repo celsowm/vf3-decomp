@@ -246,9 +246,9 @@ static int parse_mesh_data(PolBuild *b, const uint8_t *data, uint32_t size,
             return -2;
         const uint32_t type = rd32(data + pos);
         const uint32_t count = rd32(data + pos + 4u);
-        /* The hair packets use ISP cull mode 2 or 3 according to polygon bit 0. */
-        const uint8_t cull = (b->scene.meshes[mesh_index].flags & ~63u) ==
-            POL_MATERIAL_ALPHA_BILINEAR ? (uint8_t)(2u | (type & 1u)) : 0;
+        /* Retail submits every 3D polygon with ISP cull mode 2 or 3, chosen by
+         * polygon bit 0 (TA words 0x93... and 0x9b...). */
+        const uint8_t cull = (uint8_t)(2u | (type & 1u));
         const uint64_t vertex_count64 = (uint64_t)count *
                                          ((type & 8u) ? 3u : 1u);
         uint32_t *polygon_vertices;
@@ -530,8 +530,10 @@ static int parse_link_strips(PolBuild *b, const uint8_t *commands,
                 b->scene.vertices[b->scene.vertex_count++] = vertex;
                 if (i >= 2u) {
                     const uint32_t swap = (i & 1u) ^ (length < 0);
+                    /* Retail culls linked strips on the CPU (0x0C056962..0x0C056A0C);
+                     * with this winding the back faces are those of ISP mode 3. */
                     const int rc = append_triangle(b, first + i - 2u + swap,
-                                                  first + i - 1u - swap, first + i, 0);
+                                                  first + i - 1u - swap, first + i, 3);
                     if (rc != 0)
                         return rc;
                 }

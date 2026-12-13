@@ -11,5 +11,7 @@ bool vf3_port_title_overlay(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Text
                             SDL_Texture *credits, uint64_t tick, int width, int height);
 void vf3_port_hud_status(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Texture *font,
     const vf3_native_fight *fight, unsigned seconds, int width, int height);
+void vf3_port_draw_ui(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Texture *font,
+    const vf3_native_fight *fight, unsigned fps, int width, int height);
 
 #endif

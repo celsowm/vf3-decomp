@@ -20,7 +20,7 @@ def polygons(path, frame):
     with path.open() as stream:
         for line in stream:
             fields = line.split()
-            if int(fields[0]) != frame:
+            if len(fields) < 11 or int(fields[0]) != frame:
                 continue
             if skip:  # second half of a 64-byte TA parameter
                 skip -= 1
