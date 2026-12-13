@@ -50,6 +50,12 @@ int vf3_native_matrix_unit_triple(const float base[16], const float triple[3],
                                   float out[16], float *xz_length,
                                   float *inverse_length);
 
+/* Retail eyes use signed 16-bit turns about Y and -Z. */
+void vf3_native_eye_matrix(const float head[16], unsigned costume, unsigned side,
+                            const uint16_t turns[2], float out[16]);
+void vf3_native_eye_gaze_step(const float head[16], const float target[3],
+                              unsigned costume, bool neutral, uint16_t turns[2][2]);
+
 enum { VF3_NATIVE_HAND_FINGERS = 5, VF3_NATIVE_HAND_LINKS = 3,
        VF3_NATIVE_HAND_PARTS = 1 + VF3_NATIVE_HAND_FINGERS * VF3_NATIVE_HAND_LINKS,
        VF3_NATIVE_HAND_TURN_COUNT = 26 };

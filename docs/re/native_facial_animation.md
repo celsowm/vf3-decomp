@@ -16,8 +16,8 @@ port, mode 8 reads the selector at costume descriptor `+0x28` (slot
 `+0x22` (slot 1). The native preview uses the authored facial events of
 its active clips. Akira's motion `0x56a` and Wolf's `0x7c6` both install
 slot 14 on the first authored frame of their knockout clips. The
-interactive gaze controller and any independently timed eyelid behavior
-remain to be recovered.
+interactive controller now uses the original eye meshes and eyelid
+geometry described below.
 
 The opening also has scene commands that write the selector directly.
 Its native player reads a local `vf3_assets.vfa.title-face` alongside the
@@ -44,6 +44,49 @@ A standard SDL fight driven by forward and periodic kicks also reached
 both expressions. The physics trace reads slot 14 on Wolf at tick 269
 and Akira at tick 850. This run completed all 1,200 ticks with a median
 presentation interval of 16.66 ms and a 95th percentile of 18.20 ms.
+
+## Eyes and eyelids in the fight
+
+The opponent-tracking path at `0x0c08daf4` reads the other actor's head
+position from `+0x1f0`. Helper `0x0c08ddd0` projects it into the inverse
+head basis and derives the eye turns from the local X and Y deltas and
+the world-space difference in head height. Under the observed scene
+flag, Akira's Y turn stays zero. The two eyes have different Z limits
+and each advances by at most 1,600 16-bit turn units per update.
+`0x0c08dee6` draws both from the mirrored costume sockets under the head
+joint. The native fight applies those operators to its own two poses
+every simulation tick. It uses the neutral return path for the preview's
+knockout state. The use of host `atan2f` leaves a small rounding difference
+from the retail lookup table.
+
+The linked face slots 4 through 7 close the eyelids in stages. The
+opening's selector writes at TA 3709–3716 for Pai and 4090–4097 for
+Taka-Arashi give the same sequence `4 5 6 7 6 5 4 4`, followed by slot
+1. Akira and Wolf have those same four slots in their own head
+packages. The interactive preview reuses the captured sequence. Its
+first triggers are round ticks 95 and 141, recurring every 240 ticks.
+The interactive retail trigger remains unresolved. Authored nondefault
+expressions take priority, including slot 14 during knockout.
+
+The Dreamcast comparison replays the tracking math over 24 updates
+from Akira and Wolf in Flycast state 47. It compares all four displayed
+halfwords per update with a one-unit tolerance. The standalone
+assembly check covers both eyes and all four eyelid slots for both
+fighters. The scripted ST01 run reaches both knockouts, records four
+complete blinks for each actor, and finishes 1,200 ticks. The opening
+capture at field 408 is pixel-identical to the previous native render.
+
+```powershell
+$ref = 'tools/emu/flycast-ref-build/flycast.exe'
+$out = 'extract/analysis'
+python tools/flycast_capture.py --emulator $ref `
+    --state tools/emu/flycast-build/data/vf3_47.state --reference-frame 8 `
+    --reference-state-ta 0 --reference-state-pc-series 0x0c08deca:1:0 `
+    --reference-state-pc-series 0x0c08dfec:1:0 --timeout 10 `
+    --out "$out/fight-eyes-oracle-points-v2"
+python tools/fight_eye_samples.py "$out/fight-eyes-oracle-points-v2" "$out/fight-gaze.txt"
+.\build\vf3nativeviewtest.exe --fight-gaze "$out/fight-gaze.txt"
+```
 
 ## Reproduction
 

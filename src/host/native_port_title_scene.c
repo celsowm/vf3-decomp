@@ -121,21 +121,6 @@ static bool draw_title_head_parts(SDL_Renderer *renderer, vf3_fighter_view *view
 }
 
 /* Retail 0x8c08dee6 indexes 0x0c0fa8c8 by costume byte, including alternates. */
-static const float title_eye_socket[SDL_arraysize(title_costumes)][3] = {
-    [0]  = {0.0690599903f, -0.0313899964f, 0.136989981f},
-    [1]  = {0.0704699904f, -0.0297899973f, 0.136329979f},
-    [4]  = {0.0965399891f, -0.0284499954f, 0.14827998f},
-    [10] = {0.0685499907f, -0.0277899951f, 0.127139986f},
-    [11] = {0.085999988f, -0.0269999951f, 0.105509989f},
-    [12] = {0.112060033f, -0.0301395953f, 0.146599069f},
-    [15] = {0.0745199919f, -0.0291399956f, 0.152779981f},
-    [16] = {0.0933999866f, -0.0312499981f, 0.15229997f},
-    [18] = {0.0961199924f, -0.0318599977f, 0.170319974f},
-    [19] = {0.0714799836f, -0.028459996f, 0.126379982f},
-    [20] = {0.0990299881f, -0.0320599936f, 0.175719976f},
-    [21] = {0.0931199864f, -0.0309099946f, 0.165449977f},
-};
-
 /* Replace each panel's vertices with this update's simulated ones and draw its
  * chain under the captured matrix. */
 static bool draw_title_cloth(SDL_Renderer *renderer, title_cloth_view *cloth,
@@ -200,31 +185,6 @@ static bool draw_title_cloth(SDL_Renderer *renderer, title_cloth_view *cloth,
         }
     }
     memcpy(matrices[TITLE_CLOTH_ROW], row, sizeof row);
-    return drawn;
-}
-
-static bool draw_title_eyes(SDL_Renderer *renderer, vf3_fighter_view *head,
-    const vf3_native_fighter *fighter, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
-    vf3_stage_projection root, unsigned costume, const uint16_t turns[2][2])
-{
-    enum { HEAD_ATTACHMENT = 1, EYE_SLOT = 16 };
-    float socket[3], head_matrix[16];
-    memcpy(socket, title_eye_socket[costume], sizeof socket);
-    memcpy(head_matrix, matrices[HEAD_ATTACHMENT], sizeof head_matrix);
-    bool drawn = true;
-    for (unsigned side = 0; side < 2 && drawn; ++side) {
-        float translated[16], yaw[16], pitch[16], eye[16];
-        /* 0x8c08df84 and 0x8c08df8e apply Y, then negate and apply Z. */
-        vf3_native_matrix_translate_local(head_matrix, socket, translated);
-        vf3_native_matrix_euler_z_y_x(0, turns[side][0], 0, yaw);
-        vf3_native_matrix_euler_z_y_x((uint16_t)-turns[side][1], 0, 0, pitch);
-        vf3_native_matrix_multiply(translated, yaw, eye);
-        vf3_native_matrix_multiply(eye, pitch, matrices[HEAD_ATTACHMENT]);
-        drawn = draw_title_slot(renderer, head, EYE_SLOT, fighter, matrices,
-                                HEAD_ATTACHMENT, root, true);
-        socket[1] = -socket[1];
-    }
-    memcpy(matrices[HEAD_ATTACHMENT], head_matrix, sizeof head_matrix);
     return drawn;
 }
 
@@ -577,8 +537,8 @@ bool vf3_title_draw_actor(SDL_Renderer *renderer, vf3_fighter_raster *raster,
             matrices, NULL) != 0 ||
         vf3_fighter_view_draw_queued(renderer, view->draws, count, &fighter,
             matrices, NULL, NULL, root.x, root.y, root.scale) != 0 ||
-        (eyes_submitted && !draw_title_eyes(renderer, &view->head, &fighter, matrices, root,
-                                           costume, eye_turns)) ||
+        (eyes_submitted && vf3_fighter_view_draw_eyes(renderer, &view->head, &fighter, matrices, NULL,
+                                           costume, eye_turns, root.x, root.y, root.scale) != 0) ||
         !draw_title_head_parts(renderer, &view->head, &view->body, &cast->head_parts, ta, costume,
                                &fighter, matrices, root, trace) ||
         !draw_title_cloth(renderer, &cast->cloth[costume], &cast->cloth_parts, ta, costume,

@@ -142,6 +142,10 @@ typedef struct {
     int initialized;
 } vf3_native_motion_player;
 
+/* Select the authored face, with a blink preview during an active round. */
+uint8_t vf3_native_fight_face_slot(const vf3_native_motion_player *player,
+                                   unsigned round_tick, unsigned actor, bool active);
+
 int vf3_native_motion_bank_load(vf3_native_motion_bank *bank, const MtFile *file,
                                 uint8_t kind);
 float vf3_native_motion_step_distance(const void *banks, uint8_t kind,

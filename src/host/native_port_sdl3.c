@@ -16,6 +16,7 @@
 #include "fight.h"
 #include "wolf_parts.h"
 #include "motion_pose.h"
+#include "matrix.h"
 #include "pol.h"
 #include "pose_data.h"
 #include "pvr_texture.h"
@@ -288,13 +289,15 @@ static int fight_pose_contact(void *context, const vf3_native_fighter *attacker,
     return result.overlap_pairs != 0;
 }
 
-static int update_fight_camera(vf3_stage_camera *camera, const vf3_stage_heightmap *terrain,
-    vf3_native_pose_workspace *workspace, const vf3_native_motion_player players[2],
-    const vf3_native_fight *fight, bool reset)
+static int update_fight_camera_and_gaze(vf3_stage_camera *camera,
+    const vf3_stage_heightmap *terrain, vf3_native_pose_workspace *workspace,
+    const vf3_native_motion_player players[2], const vf3_native_fight *fight,
+    uint16_t gaze[2][2][2], bool reset)
 {
     const vf3_native_fighter *fighters[] = {&fight->player, &fight->cpu};
     const uint8_t kinds[] = {fighters[0]->fighter_kind, fighters[1]->fighter_kind};
     vf3_camera_actor actors[2];
+    float heads[2][16];
     for (unsigned i = 0; i < 2; ++i) {
         float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], height;
         const vf3_native_fighter *fighter = fighters[i];
@@ -302,6 +305,14 @@ static int update_fight_camera(vf3_stage_camera *camera, const vf3_stage_heightm
                                          &height, matrices, &actors[i]) != 0)
             return -1;
         vf3_stage_fighter_position(terrain, fighter, actors[i].position);
+        /* Use the same world basis and root-relative offsets as the fight
+         * renderer. The world X reflection applies to the head basis too. */
+        memcpy(heads[i], matrices[1], sizeof heads[i]);
+        for (unsigned column = 0; column < 4; ++column)
+            heads[i][4 * column] *= (float)fighter->facing;
+        heads[i][12] += actors[i].position[0] - matrices[0][12] * fighter->facing;
+        heads[i][13] += actors[i].position[1];
+        heads[i][14] += actors[i].position[2] - matrices[0][14];
         actors[i].attachment_1[0] *= (float)fighter->facing;
         actors[i].attachment_10[0] *= (float)fighter->facing;
         for (unsigned axis = 0; axis < 3; ++axis) {
@@ -309,6 +320,11 @@ static int update_fight_camera(vf3_stage_camera *camera, const vf3_stage_heightm
             actors[i].attachment_10[axis] += actors[i].position[axis];
         }
     }
+    if (reset)
+        memset(gaze, 0, sizeof(uint16_t[2][2][2]));
+    for (unsigned i = 0; i < 2; ++i)
+        vf3_native_eye_gaze_step(heads[i], &heads[i ^ 1u][12], i ? 20u : 0u,
+                                fighters[i]->action == VF3_NATIVE_KNOCKOUT, gaze[i]);
     float anchors[2][3];
     vf3_native_camera_anchors(actors, 0, anchors);
     *camera = vf3_stage_camera_track(*camera, terrain, anchors, kinds, reset);
@@ -318,7 +334,7 @@ static int update_fight_camera(vf3_stage_camera *camera, const vf3_stage_heightm
 static bool write_physics_tick(FILE *trace, uint64_t tick, uint8_t stage, uint32_t input,
     const vf3_native_fight *fight, const vf3_stage_heightmap *terrain,
     vf3_native_pose_workspace *workspace,
-    const vf3_native_motion_player motion[2])
+    const vf3_native_motion_player motion[2], unsigned round_tick, const uint16_t gaze[2][2][2])
 {
     const vf3_native_fighter *fighters[] = { &fight->player, &fight->cpu };
     const vf3_native_contact_event contacts[] = { fight->player_contact, fight->cpu_contact };
@@ -334,7 +350,7 @@ static bool write_physics_tick(FILE *trace, uint64_t tick, uint8_t stage, uint32
                                           &height, matrices, NULL) != 0)
             return false;
         if (fprintf(trace, "%llu,%u,%u,%u,%u,%u,%.9g,%.9g,%.9g,%.9g,%u,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,"
-                           "%.9g,%.9g,%.9g,%u\n",
+                           "%.9g,%.9g,%.9g,%u,%d,%d,%d,%d\n",
                     (unsigned long long)tick, actor, (unsigned)stage, (unsigned)input,
                     (unsigned)fighter->fighter_kind, actor == 0 ? 0u : 20u,
                     position[0], position[1], position[2], height,
@@ -345,7 +361,10 @@ static bool write_physics_tick(FILE *trace, uint64_t tick, uint8_t stage, uint32
                     (int)fight->phase, (int)fight->round_result,
                     fight->round_result == VF3_NATIVE_RESULT_RING_OUT,
                     effective[0], effective[1], effective[2],
-                    motion[actor].face_slot ? (unsigned)motion[actor].face_slot : 1u) < 0)
+                    (unsigned)vf3_native_fight_face_slot(&motion[actor], round_tick, actor,
+                        fight->phase == VF3_NATIVE_FIGHT),
+                    (int16_t)gaze[actor][0][0], (int16_t)gaze[actor][0][1],
+                    (int16_t)gaze[actor][1][0], (int16_t)gaze[actor][1][1]) < 0)
             return false;
     }
     return true;
@@ -462,6 +481,8 @@ int main(int argc, char **argv)
     MtFile motions;
     vf3_native_motion_bank motion_banks[2];
     vf3_native_motion_player motion_players[2] = {{0}};
+    uint16_t gaze[2][2][2] = {{{0}}};
+    unsigned round_tick = 0;
     if (motion_asset->size > UINT32_MAX ||
         mt_parse(motion_asset->data, (uint32_t)motion_asset->size, &motions) != 0 ||
         vf3_native_motion_bank_load(&motion_banks[0], &motions, 0) != 0 ||
@@ -606,7 +627,8 @@ int main(int argc, char **argv)
     if (!opening.pair_count) {
         if (vf3_native_motion_player_step(&motion_players[0], &motion_banks[0], &fight.player) != 0 ||
             vf3_native_motion_player_step(&motion_players[1], &motion_banks[1], &fight.cpu) != 0 ||
-            update_fight_camera(&camera, &terrain, pose_workspace, motion_players, &fight, true) != 0) {
+            update_fight_camera_and_gaze(&camera, &terrain, pose_workspace,
+                                         motion_players, &fight, gaze, true) != 0) {
             fprintf(stderr, "vf3port: cannot initialize fighter animation and camera anchors\n");
             goto done_sdl;
         }
@@ -621,10 +643,11 @@ int main(int argc, char **argv)
         physics_trace = fopen(physics_path, "w");
         if (!physics_trace || fputs("tick,actor,stage,input,pose_kind,identity,x,y,z,pose_y,motion,pose_frame,"
                                     "health,facing,guarding,action,action_frame,contact,blocked,phase,result,ring_out,"
-                                    "effective_x,effective_y,effective_z,face_slot\n",
+                                    "effective_x,effective_y,effective_z,face_slot,"
+                                    "eye0_y,eye0_z,eye1_y,eye1_z\n",
                                     physics_trace) == EOF ||
             !write_physics_tick(physics_trace, 0, stage, 0, &fight, &terrain, pose_workspace,
-                                motion_players)) {
+                                motion_players, round_tick, gaze)) {
             fprintf(stderr, "vf3port: cannot initialize physics trace %s\n", physics_path);
             goto done_sdl;
         }
@@ -707,7 +730,10 @@ int main(int argc, char **argv)
             }
             if (was_title && fight.phase != VF3_NATIVE_TITLE)
                 SDL_SetWindowTitle(window, "VF3tb Native C Port");
+            if (fight.phase == VF3_NATIVE_FIGHT)
+                ++round_tick;
             if (fight.round_started) {
+                round_tick = 0;
                 previous_player = fight.player;
                 previous_cpu = fight.cpu;
                 SDL_zeroa(motion_players);
@@ -715,8 +741,8 @@ int main(int argc, char **argv)
             if (fight.phase != VF3_NATIVE_TITLE || !opening.pair_count) {
                 if (vf3_native_motion_player_step(&motion_players[0], &motion_banks[0], &fight.player) != 0 ||
                     vf3_native_motion_player_step(&motion_players[1], &motion_banks[1], &fight.cpu) != 0 ||
-                    update_fight_camera(&camera, &terrain, pose_workspace, motion_players,
-                                         &fight, fight.round_started != 0) != 0) {
+                    update_fight_camera_and_gaze(&camera, &terrain, pose_workspace, motion_players,
+                                                 &fight, gaze, fight.round_started != 0) != 0) {
                     fprintf(stderr, "vf3port: cannot advance fighter animation and camera anchors\n");
                     goto done_sdl;
                 }
@@ -727,7 +753,7 @@ int main(int argc, char **argv)
                 vf3_st0c_wall_alpha_step(fight_wall_alpha, camera.filter.eye[0]);
             ++fight_ticks;
             if (physics_trace && !write_physics_tick(physics_trace, fight_ticks, stage, tick_input,
-                    &fight, &terrain, pose_workspace, motion_players)) {
+                    &fight, &terrain, pose_workspace, motion_players, round_tick, gaze)) {
                 fprintf(stderr, "vf3port: cannot write physics trace %s\n", physics_path);
                 goto done_sdl;
             }
@@ -877,18 +903,23 @@ int main(int argc, char **argv)
             fighter_raster.camera = &render_camera;
             fighter_raster.actor_scale = 1.0f;
             fighter_raster.actor_depth = player.depth;
-            fighter_views[0].face_slot = motion_players[0].face_slot;
-            fighter_views[1].face_slot = motion_players[1].face_slot;
+            for (unsigned actor = 0; actor < 2; ++actor)
+                fighter_views[actor].face_slot = vf3_native_fight_face_slot(&motion_players[actor],
+                    round_tick, actor, fight.phase == VF3_NATIVE_FIGHT);
             const int player_draw = vf3_native_akira_draw(renderer, &fighter_views[0],
                 player_body, &render_player, player_matrices, NULL,
                 player.x, player.y, player.scale);
+            const int player_eyes = vf3_fighter_view_draw_eyes(renderer, &fighter_views[0],
+                &render_player, player_matrices, NULL, 0, gaze[0], player.x, player.y, player.scale);
             fighter_raster.actor_depth = cpu.depth;
             const int cpu_draw = vf3_native_wolf_draw(renderer, &fighter_views[1],
                 cpu_body, &render_cpu, cpu_matrices, NULL,
                 cpu.x, cpu.y, cpu.scale);
-            if (player_draw != 0 || cpu_draw != 0) {
-                fprintf(stderr, "vf3port: cannot assemble fighter meshes (%d, %d)\n",
-                        player_draw, cpu_draw);
+            const int cpu_eyes = vf3_fighter_view_draw_eyes(renderer, &fighter_views[1],
+                &render_cpu, cpu_matrices, NULL, 20, gaze[1], cpu.x, cpu.y, cpu.scale);
+            if (player_draw != 0 || cpu_draw != 0 || player_eyes != 0 || cpu_eyes != 0) {
+                fprintf(stderr, "vf3port: cannot assemble fighters (Akira %d/%d, Wolf %d/%d)\n",
+                        player_draw, player_eyes, cpu_draw, cpu_eyes);
                 goto done_sdl;
             }
         }

@@ -306,3 +306,83 @@ int vf3_native_matrix_unit_triple(const float base[16], const float triple[3],
     *inverse_length = inverse_total;
     return 0;
 }
+
+
+/* Socket positions at 0x0c0fa8c8, indexed by costume. */
+static const float eye_socket[22][3] = {
+    [0]  = {0.0690599903f, -0.0313899964f, 0.136989981f},
+    [1]  = {0.0704699904f, -0.0297899973f, 0.136329979f},
+    [4]  = {0.0965399891f, -0.0284499954f, 0.14827998f},
+    [10] = {0.0685499907f, -0.0277899951f, 0.127139986f},
+    [11] = {0.085999988f, -0.0269999951f, 0.105509989f},
+    [12] = {0.112060033f, -0.0301395953f, 0.146599069f},
+    [15] = {0.0745199919f, -0.0291399956f, 0.152779981f},
+    [16] = {0.0933999866f, -0.0312499981f, 0.15229997f},
+    [18] = {0.0961199924f, -0.0318599977f, 0.170319974f},
+    [19] = {0.0714799836f, -0.028459996f, 0.126379982f},
+    [20] = {0.0990299881f, -0.0320599936f, 0.175719976f},
+    [21] = {0.0931199864f, -0.0309099946f, 0.165449977f},
+};
+
+
+void vf3_native_eye_matrix(const float head[16], unsigned costume, unsigned side,
+                            const uint16_t turns[2], float out[16])
+{
+    float socket[3], translated[16], yaw[16], pitch[16];
+    memcpy(socket, eye_socket[costume], sizeof socket);
+    if (side)
+        socket[1] = -socket[1];
+    vf3_native_matrix_translate_local(head, socket, translated);
+    vf3_native_matrix_euler_z_y_x(0, turns[0], 0, yaw);
+    vf3_native_matrix_euler_z_y_x((uint16_t)-turns[1], 0, 0, pitch);
+    vf3_native_matrix_multiply(translated, yaw, out);
+    vf3_native_matrix_multiply(out, pitch, out);
+}
+
+static int eye_turn(float y, float x)
+{
+    return (int)(atan2f(y, x) * (65536.0f / 6.283185307179586f));
+}
+
+static int eye_limit(int value, int low, int high)
+{
+    return value < low ? low : value > high ? high : value;
+}
+
+void vf3_native_eye_gaze_step(const float head[16], const float target[3],
+                              unsigned costume, bool neutral, uint16_t turns[2][2])
+{
+    int yaw = 0, pitch = 0;
+    if (!neutral) {
+        /* 0x0c08ddd0 projects the other actor's head into the inverse head
+         * basis. It uses the midpoint of the eye sockets and the two heads'
+         * world-space height difference. */
+        float local[2] = {0};
+        for (unsigned axis = 0; axis < 2; ++axis)
+            for (unsigned i = 0; i < 3; ++i)
+                local[axis] += head[axis * 4 + i] * (target[i] - head[12 + i]);
+        const float x = local[0] - eye_socket[costume][0];
+        const float y = -local[1];
+        pitch = eye_turn(y, x);
+        if (costume != 0)
+            yaw = eye_turn(head[13] - target[1], sqrtf(x * x + y * y)) + 0x06f4;
+    }
+
+    /* 0x0c08dcb0 clamps the two sides separately. 0x0c08dd5c caps the
+     * length of each combined step, so a diagonal turn has the same speed. */
+    const int desired_yaw = eye_limit(yaw, -0x0800, 0x1200);
+    const int desired_pitch[2] = {eye_limit(pitch, -0x0f00, 0x2000),
+                                   eye_limit(pitch, -0x2000, 0x0f00)};
+    for (unsigned side = 0; side < 2; ++side) {
+        const int yaw_now = (int16_t)turns[side][0];
+        const int pitch_now = (int16_t)turns[side][1];
+        const int dy = desired_yaw - yaw_now;
+        const int dp = desired_pitch[side] - pitch_now;
+        const int limit = 1600;
+        const float length_squared = (float)(dy * dy + dp * dp);
+        const float fraction = length_squared > limit * limit
+            ? limit / sqrtf(length_squared) : 1.0f;
+        turns[side][0] = (uint16_t)(yaw_now + (int)(dy * fraction));
+        turns[side][1] = (uint16_t)(pitch_now + (int)(dp * fraction));
+    }
+}

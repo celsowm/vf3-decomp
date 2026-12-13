@@ -550,6 +550,36 @@ int vf3_fighter_view_draw_queued(SDL_Renderer *renderer, const vf3_fighter_mesh_
     return 0;
 }
 
+int vf3_fighter_view_draw_eyes(SDL_Renderer *renderer, vf3_fighter_view *view,
+    const vf3_native_fighter *fighter, const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
+    const float scene_matrix[16], unsigned costume, const uint16_t turns[2][2],
+    float center_x, float ground_y, float scale)
+{
+    enum { HEAD = 1, EYE_SLOT = 16 };
+    const PolModel *eye = NULL;
+    for (uint32_t i = 0; i < view->scene.model_count; ++i) {
+        if (view->scene.models[i].slot_index == EYE_SLOT) {
+            eye = &view->scene.models[i];
+            break;
+        }
+    }
+    if (!eye || !eye->mesh_count || eye->first_mesh >= view->scene.mesh_count ||
+        eye->mesh_count > view->scene.mesh_count - eye->first_mesh)
+        return -1;
+
+    float joints[VF3_NATIVE_ATTACHMENT_COUNT][16];
+    memcpy(joints, matrices, sizeof joints);
+    for (unsigned side = 0; side < 2; ++side) {
+        vf3_native_eye_matrix(matrices[HEAD], costume, side, turns[side], joints[HEAD]);
+        for (uint32_t mesh = 0; mesh < eye->mesh_count; ++mesh)
+            if (vf3_fighter_view_draw_attachment_mesh(renderer, view, fighter,
+                    eye->first_mesh + mesh, joints, scene_matrix, HEAD, NULL,
+                    center_x, ground_y, scale) != 0)
+                return -1;
+    }
+    return 0;
+}
+
 int vf3_fighter_view_draw_attachment_mesh(
     SDL_Renderer *renderer, vf3_fighter_view *view,
     const vf3_native_fighter *fighter, uint32_t mesh_index,
