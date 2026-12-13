@@ -203,7 +203,7 @@ int check_fighter_assembly(SDL_Renderer *renderer, vf3_asset_pack *pack)
 {
     vf3_fighter_view head = {0}, body = {0};
     vf3_fighter_raster raster = {0};
-    blob motion_asset = {0};
+    blob motion_asset = {0}, motion_events = {0};
     MtFile motions;
     vf3_native_pose_workspace *workspace;
     int passed = 0;
@@ -211,6 +211,7 @@ int check_fighter_assembly(SDL_Renderer *renderer, vf3_asset_pack *pack)
         return 0;
     workspace = vf3_native_pose_workspace_create();
     if (!workspace || load(pack, "MTAKIWOL.BIN", &motion_asset) != 0 ||
+        load(pack, "MOTHEAD.BIN", &motion_events) != 0 ||
         motion_asset.size > UINT32_MAX ||
         mt_parse(motion_asset.data, (uint32_t)motion_asset.size, &motions) != 0)
         goto done;
@@ -230,6 +231,8 @@ int check_fighter_assembly(SDL_Renderer *renderer, vf3_asset_pack *pack)
         vf3_native_motion_player animation = {0};
         if (vf3_native_motion_bank_load(&bank, &motions, fighter.fighter_kind) != 0)
             goto done;
+        bank.mothead = motion_events.data;
+        bank.mothead_size = motion_events.size;
         const vf3_native_action actions[VF3_NATIVE_POSE_COUNT] = {
             [VF3_NATIVE_POSE_PUNCH] = VF3_NATIVE_ACTION_PUNCH,
             [VF3_NATIVE_POSE_KICK] = VF3_NATIVE_ACTION_KICK,
@@ -273,20 +276,23 @@ int check_fighter_assembly(SDL_Renderer *renderer, vf3_asset_pack *pack)
                         if (fabsf(wrist[axis] - along * arm[axis]) > 0.0001f)
                             goto done;
                 }
-                if ((pose == VF3_NATIVE_POSE_GUARD || pose == VF3_NATIVE_POSE_PUNCH) &&
+                const bool knockout = pose == VF3_NATIVE_POSE_KNOCKOUT;
+                if ((knockout || pose == VF3_NATIVE_POSE_GUARD || pose == VF3_NATIVE_POSE_PUNCH) &&
                     tick == 8u) {
                     vf3_fighter_raster_clear(&raster);
                     for (uint32_t i = 0; i < head.scene.vertex_count; ++i)
                         head.vertex_depth[i] = NAN;
                     for (uint32_t i = 0; i < body.scene.vertex_count; ++i)
                         body.vertex_depth[i] = NAN;
+                    head.face_slot = animation.face_slot;
                     const int result = wolf
                         ? vf3_native_wolf_draw(renderer, &head, &body, &fighter, matrices,
                                                 NULL, 480.0f, 310.0f, 180.0f)
                         : vf3_native_akira_draw(renderer, &head, &body, &fighter, matrices,
                                                 NULL, 480.0f, 310.0f, 180.0f);
-                    if (result != 0 || (!wolf && !akira_shoulders_meet_torso(&body))) {
-                        fprintf(stderr, "shoulder seam opened for kind %u pose %u\n",
+                    if (result != 0 || (!wolf && !akira_shoulders_meet_torso(&body)) ||
+                        !slot_was_projected(&head, knockout ? 14u : 1u)) {
+                        fprintf(stderr, "face or shoulder projection failed for kind %u pose %u\n",
                                 fighter.fighter_kind, pose);
                         goto done;
                     }
@@ -298,8 +304,7 @@ int check_fighter_assembly(SDL_Renderer *renderer, vf3_asset_pack *pack)
                 }
             }
         }
-        if (!slot_was_projected(&head, 1u) ||
-            !slot_was_projected(&body, wolf ? 33u : 34u))
+        if (!slot_was_projected(&body, wolf ? 33u : 34u))
             goto done;
         vf3_fighter_view_free(&body);
         vf3_fighter_view_free(&head);
@@ -308,6 +313,7 @@ int check_fighter_assembly(SDL_Renderer *renderer, vf3_asset_pack *pack)
 done:
     vf3_native_pose_workspace_destroy(workspace);
     release(&motion_asset);
+    release(&motion_events);
     vf3_fighter_view_free(&body);
     vf3_fighter_view_free(&head);
     vf3_fighter_raster_free(&raster);
