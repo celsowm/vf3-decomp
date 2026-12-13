@@ -142,7 +142,8 @@ typedef struct {
     int initialized;
 } vf3_native_motion_player;
 
-/* Select the authored face, with a blink preview during an active round. */
+/* Select the authored face; the retail opening's scripted blinks are not a
+ * periodic fight timer. The clock arguments remain part of the caller API. */
 uint8_t vf3_native_fight_face_slot(const vf3_native_motion_player *player,
                                    unsigned round_tick, unsigned actor, bool active);
 

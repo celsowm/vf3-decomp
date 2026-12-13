@@ -60,21 +60,36 @@ knockout state. The use of host `atan2f` leaves a small rounding difference
 from the retail lookup table.
 
 The linked face slots 4 through 7 close the eyelids in stages. The
-opening's selector writes at TA 3709–3716 for Pai and 4090–4097 for
-Taka-Arashi give the same sequence `4 5 6 7 6 5 4 4`, followed by slot
-1. Akira and Wolf have those same four slots in their own head
-packages. The interactive preview reuses the captured sequence. Its
-first triggers are round ticks 95 and 141, recurring every 240 ticks.
-The interactive retail trigger remains unresolved. Authored nondefault
-expressions take priority, including slot 14 during knockout.
+opening's selector writes give the sequence `4 5 6 7 6 5 4 4`, followed
+by slot 1. Akira and Wolf have those same four slots in their own head
+packages.
+
+The trigger is now recovered. The opening director at `0x8c0673a8`
+walks six-byte records `{u16 due, u8 opcode, u8 actor, u16 mode}` and
+opcode 10 reaches the face store at `0x8c06829a`. The retail image holds
+the actor-1 records at `0x8c115a36` with due times 617 through 624, and
+the actor-0 records at `0x8c115acc` with due times 277 through 284.
+Their modes are `10 11 12 13 12 11 10 10`; a mode-0 record restores the
+default face on the following tick. Observer RAM dumps at every eyelid
+store resolve all 16 writes to those exact record addresses. An
+interleaved opcode-5 command at maximum closure does not write the face.
+`tools/face_stream_evidence.py` scans the image and checks the dumps.
+
+These are authored opening events, not a periodic fight blink. The
+26,000-frame reference poll has no other eyelid closures, and no retail
+idle-fight interval has been observed. The native fight therefore keeps
+the neutral face unless a MOTHEAD event authors another one; it no longer
+inserts the old 95/141-tick, 240-tick preview sequence. Authored
+nondefault expressions take priority, including slot 14 during knockout.
 
 The Dreamcast comparison replays the tracking math over 24 updates
 from Akira and Wolf in Flycast state 47. It compares all four displayed
 halfwords per update with a one-unit tolerance. The standalone
 assembly check covers both eyes and all four eyelid slots for both
-fighters. The scripted ST01 run reaches both knockouts, records four
-complete blinks for each actor, and finishes 1,200 ticks. The opening
-capture at field 408 is pixel-identical to the previous native render.
+fighters. A fresh scripted ST01 run finishes 1,200 ticks with only
+face slots 1 and 14 in its 2,402 trace rows; the old timer-driven blinks
+are gone. The opening capture at field 408 is pixel-identical to the
+previous native render.
 
 ```powershell
 $ref = 'tools/emu/flycast-ref-build/flycast.exe'
@@ -91,6 +106,9 @@ python tools/fight_eye_samples.py "$out/fight-eyes-oracle-points-v2" "$out/fight
 ## Reproduction
 
 ```powershell
+python tools/face_stream_evidence.py extract/exe/1ST_READ.unsc.bin `
+    --states extract/analysis/fight_face_states_v1
+
 $ref = 'tools/emu/flycast-ref-build/flycast.exe'
 $out = 'extract/analysis'
 python tools/flycast_capture.py --emulator $ref --hle-bios --reference-metadata `
