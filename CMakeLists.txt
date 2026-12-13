@@ -7030,6 +7030,18 @@ if (VF3_NATIVE_PORT)
 else()
     target_link_libraries(vf3nativeview PUBLIC vf3nativegame SDL3::SDL3)
 endif()
+if (WIN32)
+    set(vf3_compute_shader "${CMAKE_CURRENT_SOURCE_DIR}/src/native/fighter_raster_d3d11.hlsl")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${vf3_compute_shader}")
+    file(READ "${vf3_compute_shader}" vf3_compute_shader_hex HEX)
+    string(REGEX REPLACE "(..)" "0x\\1," vf3_compute_shader_bytes "${vf3_compute_shader_hex}")
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/vf3_compute_shader.inc"
+        CONTENT "${vf3_compute_shader_bytes}\n")
+    target_sources(vf3nativeview PRIVATE src/native/fighter_raster_d3d11.c)
+    set_property(SOURCE src/native/fighter_raster_d3d11.c APPEND PROPERTY
+        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(vf3nativeview PRIVATE d3dcompiler)
+endif()
 add_executable(vf3nativeviewtest tests/native_view_replay.c tests/native_view_support.c
     tests/native_view_title.c tests/native_view_stage.c tests/native_view_fighter.c
     tests/native_view_motion.c src/host/native_port_hud.c)

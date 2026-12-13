@@ -1,5 +1,8 @@
 /* Fighter and stage software rasterization and shadow volumes. */
 #include "fighter_view_internal.h"
+#ifdef _WIN32
+#include "fighter_raster_d3d11.h"
+#endif
 #include "render/pvr_filter.h"
 #include <limits.h>
 #include <math.h>
@@ -19,6 +22,9 @@ static void draw_translucent_triangles(vf3_fighter_raster *raster);
 
 void vf3_fighter_raster_free(vf3_fighter_raster *raster)
 {
+#ifdef _WIN32
+    vf3_d3d11_raster_destroy(raster->gpu);
+#endif
     if (raster->texture) SDL_DestroyTexture(raster->texture);
     free(raster->pixels);
     free(raster->depth);
@@ -31,9 +37,7 @@ void vf3_fighter_raster_free(vf3_fighter_raster *raster)
 /* FOG_TABLE at TA 277: entry i interpolates from point i to i + 1. The table,
  * FOG_DENSITY 0x890d and FOG_COL_RAM 0xffc00040 are unchanged in every
  * opening checkpoint from TA 150 to 4150. */
-float vf3_fighter_fog(float inverse_depth)
-{
-    static const uint8_t table[129] = {
+static const vf3_fighter_fog_state OPENING_FOG = { 0xc00040u, 0x890du, {
         0xfe, 0xfd, 0xfb, 0xf9, 0xf7, 0xf6, 0xf4, 0xf2, 0xf0, 0xee, 0xed, 0xeb,
         0xe9, 0xe7, 0xe5, 0xe4, 0xe2, 0xe0, 0xde, 0xdc, 0xdb, 0xd9, 0xd7, 0xd5,
         0xd3, 0xd2, 0xd0, 0xce, 0xcc, 0xcb, 0xc9, 0xc7, 0xc5, 0xc3, 0xc2, 0xc0,
@@ -45,8 +49,15 @@ float vf3_fighter_fog(float inverse_depth)
         0x52, 0x51, 0x4f, 0x4d, 0x4b, 0x49, 0x48, 0x46, 0x44, 0x42, 0x40, 0x3f,
         0x3d, 0x3b, 0x39, 0x37, 0x36, 0x34, 0x32, 0x30, 0x2f, 0x2d, 0x2b, 0x29,
         0x27, 0x26, 0x24, 0x22, 0x20, 0x1e, 0x1d, 0x1b, 0x1b
-    };
-    const float density = (float)0x89 / 128.0f * 8192.0f;
+} };
+
+float vf3_fighter_fog(float inverse_depth)
+{
+    const vf3_fighter_fog_state *state = &OPENING_FOG;
+    const uint8_t *table = state->table;
+    /* FOG_DENSITY: unsigned mantissa over 128, signed eight-bit exponent. */
+    const float density = ldexpf((float)(state->density >> 8) / 128.0f,
+                                 (int8_t)(state->density & 0xffu));
     const float z = fminf(255.99998f, fmaxf(1.0f, inverse_depth * density));
     int exponent;
     const float mantissa = frexpf(z, &exponent) * 32.0f - 16.0f;
@@ -59,6 +70,12 @@ enum { SHADOW_AREA = 1, SHADOW_VOLUME = 2 };
 
 int vf3_fighter_raster_shadow_begin(vf3_fighter_raster *raster)
 {
+#ifdef _WIN32
+    if (raster->gpu) {
+        vf3_d3d11_raster_shadow_begin(raster->gpu);
+        return 0;
+    }
+#endif
     const size_t count = (size_t)raster->width * raster->height;
     if (!raster->shadow && !(raster->shadow = malloc(count)))
         return -1;
@@ -68,6 +85,12 @@ int vf3_fighter_raster_shadow_begin(vf3_fighter_raster *raster)
 
 void vf3_fighter_raster_shadow_triangle(vf3_fighter_raster *raster, const float v[3][3])
 {
+#ifdef _WIN32
+    if (raster->gpu) {
+        vf3_d3d11_raster_shadow_triangle(raster->gpu, v);
+        return;
+    }
+#endif
     const float area = (v[1][0] - v[0][0]) * (v[2][1] - v[0][1]) -
                        (v[1][1] - v[0][1]) * (v[2][0] - v[0][0]);
     if (fabsf(area) < 0.001f) return;
@@ -105,6 +128,12 @@ void vf3_fighter_raster_shadow_triangle(vf3_fighter_raster *raster, const float 
 
 void vf3_fighter_raster_shadow_close(vf3_fighter_raster *raster, bool exclude)
 {
+#ifdef _WIN32
+    if (raster->gpu) {
+        vf3_d3d11_raster_shadow_close(raster->gpu, exclude);
+        return;
+    }
+#endif
     const size_t count = (size_t)raster->width * raster->height;
     for (size_t i = 0; i < count; ++i) {
         uint8_t *mask = &raster->shadow[i];
@@ -115,6 +144,12 @@ void vf3_fighter_raster_shadow_close(vf3_fighter_raster *raster, bool exclude)
 
 void vf3_fighter_raster_shadow_apply(vf3_fighter_raster *raster, float factor)
 {
+#ifdef _WIN32
+    if (raster->gpu) {
+        vf3_d3d11_raster_shadow_apply(raster->gpu, factor);
+        return;
+    }
+#endif
     const size_t count = (size_t)raster->width * raster->height;
     for (size_t i = 0; i < count; ++i) {
         if (!(raster->shadow[i] & SHADOW_AREA) || !raster->receiver[i]) continue;
@@ -149,9 +184,28 @@ int vf3_fighter_raster_init(SDL_Renderer *renderer, int width, int height,
     return 0;
 }
 
+bool vf3_fighter_raster_enable_gpu(SDL_Renderer *renderer, vf3_fighter_raster *raster)
+{
+#ifdef _WIN32
+    if (!raster->gpu)
+        raster->gpu = vf3_d3d11_raster_create(renderer, raster->width, raster->height);
+    return raster->gpu != NULL;
+#else
+    (void)renderer;
+    (void)raster;
+    return false;
+#endif
+}
+
 void vf3_fighter_raster_clear(vf3_fighter_raster *raster)
 {
     raster->translucent_count = 0;
+#ifdef _WIN32
+    if (raster->gpu) {
+        vf3_d3d11_raster_clear(raster->gpu);
+        return;
+    }
+#endif
     const size_t count = (size_t)raster->width * raster->height;
     memset(raster->pixels, 0, count * sizeof *raster->pixels);
     memset(raster->receiver, 0, count);
@@ -161,6 +215,11 @@ void vf3_fighter_raster_clear(vf3_fighter_raster *raster)
 bool vf3_fighter_raster_present(SDL_Renderer *renderer, vf3_fighter_raster *raster)
 {
     draw_translucent_triangles(raster);
+#ifdef _WIN32
+    if (raster->gpu)
+        return vf3_d3d11_raster_draw(raster->gpu, renderer,
+            raster->fog ? &OPENING_FOG : NULL);
+#endif
     return SDL_UpdateTexture(raster->texture, NULL, raster->pixels,
                               raster->width * (int)sizeof *raster->pixels) &&
            SDL_RenderTexture(renderer, raster->texture, NULL, NULL);
@@ -226,6 +285,15 @@ void vf3_view_raster_triangle(vf3_fighter_raster *raster, const vf3_fighter_text
     bool ignore_texture_alpha, bool translucent, const SDL_Vertex *a, const SDL_Vertex *b,
     const SDL_Vertex *c, float za, float zb, float zc)
 {
+#ifdef _WIN32
+    if (raster->gpu) {
+        const SDL_Vertex vertices[3] = {*a, *b, *c};
+        const float depth[3] = {za, zb, zc};
+        vf3_d3d11_raster_triangle(raster->gpu, vertices, depth, texture,
+                                 ignore_texture_alpha, translucent, raster->receiving);
+        return;
+    }
+#endif
     const SDL_FPoint pa = a->position, pb = b->position, pc = c->position;
     const float area = triangle_edge(pa, pb, pc.x, pc.y);
     if (fabsf(area) < 0.001f) return;
