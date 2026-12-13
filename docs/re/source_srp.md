@@ -55,6 +55,30 @@ keeps the vertex pipeline, blending, depth and draw lists. Evidence: the seven
 312,429 triangles) is byte-identical to the pre-split binary's PPM
 (SHA-256 `DD765F6CBDD1CD6BC56B8CAC22091822CEC3591FCACD66CA3CE1DA28557D75EE`).
 
+The 2,379-line `fight/matrix_family.c` is now 874 lines: the dispatch chain
+and its public entry points. The guest's memory view (the identity image, the
+store queues and the register-bank load/store/move) moved to
+`matrix_family_memory.c` (159 lines), the register-bank macros and the small
+stack/FPU helpers live in `matrix_family_internal.h`, and the 1,327 lines of
+per-entry prototypes became `matrix_family_chain.h` (1,337 lines with its
+guard). Every moved block is
+byte-identical to the text it came from; the full 396-target build passes, and
+the chain still serves the readable and generated entries (`recordkindoracle`
+8/8, `stateflagoracle` 341/341, `nativeviewtest`, `vf3pvr --self-test` and
+`vf3sdlinput` all pass).
+
+The 1,482-line `fight/native_tick.c` is now 850 lines. The AICA side - the
+register file, sound RAM, ARM7 boot and the stereo mixer the host feeds its
+stream and `--wav-out` tape from - moved to `native_aica.c` (499 lines), and
+the entry tracer (`VF3_TRACE_ENTRIES` / `VF3_TRACE_ONLY`) to
+`native_tick_trace.c` (88 lines); the machine struct, AICA macros and the
+cross-module externs are in `native_tick_internal.h`. The moved bodies are
+unchanged apart from losing file-local linkage. Evidence: the AICA model
+replay, ARM7 replay, mixer replay (14,446 frames sample for sample), native
+audio replay and the live-ARM7 diagnostic all pass. The one-tick replay
+(`build/vf3 <golden_tickx>`) cannot run in this workspace because the
+`golden_tickx_*` corpora are not part of the evidence bundle.
+
 Generated adapter files cannot safely be divided at arbitrary C line numbers:
 their labels, switch dispatch, ownership/claim arrays and chain order are
 part of the guest execution model. `tools/oracle/translate_adapters.py`
@@ -63,9 +87,8 @@ line-limited generator needs to account for emitted declarations and router
 overhead, retain claim semantics and prove coverage/replay for each family.
 Do not regenerate `vf3_c95_adapter.c` until its documented alias issue is
 resolved. The 1,000-line target remains open for generated files and for the
-remaining hand-written ones: `src/fight/matrix_family.c` (the router chain),
-`src/fight/native_tick.c` (the machine around the tick), and the large
-hand-written fight modules (`fight26_mod.c`, `g782ea.c`, `f076c00.c`,
-`c678e.c`). `clip_strip_writers.c` looks like a split candidate by name but is
+remaining hand-written ones: the large fight modules (`fight26_mod.c`,
+`g782ea.c`, `f076c00.c`, `c678e.c`) and `tests/native_view_replay.c`.
+`clip_strip_writers.c` looks like a split candidate by name but is
 a generated adapter ("Generated with tools/oracle/translate_adapters.py"), so
 it falls under the rule above.

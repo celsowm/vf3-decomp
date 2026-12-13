@@ -52,6 +52,7 @@ add_library(vf3core STATIC
     src/fight/sh4_matrix.c
     src/fight/sh4_fpu.c
     src/fight/matrix_family.c
+    src/fight/matrix_family_memory.c
     src/fight/readable.c
     src/fight/task_sched.c
     src/fight/geom_readable.c
@@ -209,6 +210,8 @@ add_library(vf3core STATIC
     src/fight/strip_light.c
     src/fight/quad_strip.c
     src/fight/native_tick.c
+    src/fight/native_aica.c
+    src/fight/native_tick_trace.c
     src/sys/asic_irq.c
     src/sys/sh4_irq.c
     src/sys/sh4_sr.c
