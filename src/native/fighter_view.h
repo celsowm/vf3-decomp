@@ -12,9 +12,19 @@
 
 typedef struct vf3_stage_camera vf3_stage_camera;
 typedef struct vf3_fighter_translucent_triangle vf3_fighter_translucent_triangle;
+typedef struct vf3_d3d11_raster vf3_d3d11_raster;
+
+/* The PVR fog registers of one TA list: FOG_COL_RAM, FOG_DENSITY and the 129
+ * points of FOG_TABLE. */
+typedef struct {
+    uint32_t colour;
+    uint16_t density;
+    uint8_t table[129];
+} vf3_fighter_fog_state;
 
 typedef struct {
     SDL_Texture *texture;
+    vf3_d3d11_raster *gpu;
     uint32_t *pixels;
     float *depth;
     int width, height;
@@ -70,6 +80,7 @@ int vf3_fighter_view_init_linked(SDL_Renderer *renderer,
     vf3_fighter_view *out);
 int vf3_fighter_raster_init(SDL_Renderer *renderer, int width, int height,
                             vf3_fighter_raster *raster);
+bool vf3_fighter_raster_enable_gpu(SDL_Renderer *renderer, vf3_fighter_raster *raster);
 void vf3_fighter_raster_clear(vf3_fighter_raster *raster);
 /* Table-fog coefficient for a surface at this reciprocal view depth, and the
  * fog colour it blends toward. */

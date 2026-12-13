@@ -473,6 +473,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "vf3port: cannot initialize the scene rasterizer: %s\n", SDL_GetError());
         goto done_sdl;
     }
+    const bool gpu_raster = !SDL_getenv("VF3_CPU_RASTER") && !SDL_getenv("VF3_RASTER_DUMP") &&
+                            vf3_fighter_raster_enable_gpu(renderer, &fighter_raster);
     hud = vf3_port_hud_load(renderer, fight_assets[ASSET_HUD].data, fight_assets[ASSET_HUD].size, false);
     hud_font = vf3_port_hud_load(renderer, fight_assets[ASSET_HUD_FONT].data,
                                  fight_assets[ASSET_HUD_FONT].size, true);
@@ -618,10 +620,17 @@ int main(int argc, char **argv)
     }
     if (trace_path) {
         trace = fopen(trace_path, "w");
-        if (!trace || fputs("tick,present_ms,eye_x,eye_y,eye_z,yaw,pitch,lens\n", trace) == EOF) {
+        if (!trace || fputs("tick,present_ms,eye_x,eye_y,eye_z,yaw,pitch,lens,"
+                            "update_ms,draw_ms,stage_ms,sdl_present_ms\n", trace) == EOF) {
             fprintf(stderr, "vf3port: cannot write camera trace %s\n", trace_path);
             goto done_sdl;
         }
+        const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+        int vsync = 0;
+        SDL_GetRenderVSync(renderer, &vsync);
+        fprintf(stderr, "vf3port: renderer=%s vsync=%d display_hz=%.3f raster=%s\n",
+                SDL_GetRendererName(renderer), vsync, mode ? mode->refresh_rate : 0.0f,
+                gpu_raster ? "gpu" : "cpu");
     }
     const uint64_t clock_frequency = SDL_GetPerformanceFrequency();
     if (!clock_frequency) {
@@ -631,6 +640,7 @@ int main(int argc, char **argv)
     uint64_t previous_counter = SDL_GetPerformanceCounter();
     const uint64_t first_counter = previous_counter;
     uint64_t tick_accumulator = 0;
+    bool first_gpu_frame = gpu_raster;
     uint64_t fight_ticks = title_capture ? title_field : 0;
     float title_wall_alpha[2] = {1.0f, 1.0f};
     float fight_wall_alpha[2] = {1.0f, 1.0f};
@@ -654,7 +664,7 @@ int main(int argc, char **argv)
         const uint32_t input = vf3_port_input_read();
         pending_edges |= input & edge_mask;
         const uint64_t now = SDL_GetPerformanceCounter();
-        uint64_t elapsed = now - previous_counter;
+        uint64_t elapsed = first_gpu_frame ? 0 : now - previous_counter;
         previous_counter = now;
         /* A debugger pause or window switch should not force the fight to
          * simulate minutes of unseen frames when the window resumes. */
@@ -720,6 +730,7 @@ int main(int argc, char **argv)
             }
         }
         vf3_port_audio_pump(&audio);
+        const uint64_t draw_start = trace ? SDL_GetPerformanceCounter() : 0;
         vf3_native_fighter render_player = fight.player;
         vf3_native_fighter render_cpu = fight.cpu;
         const bool final_frame = title_capture || (frame_limit && fight_ticks == frame_limit);
@@ -788,6 +799,7 @@ int main(int argc, char **argv)
         if (sky[0])
             vf3_port_draw_stage_sky(renderer, sky, &render_camera.filter, separate_stage ? 0x0c : stage,
                            opening_view ? vf3_fighter_fog(0.003322259f) : 0.0f);
+        const uint64_t stage_start = trace ? SDL_GetPerformanceCounter() : 0;
         /* The opening's ST0C_E has two walls and eight animated flags. */
         if (!separate_stage && stage != 0x0c) {
             vf3_stage_view_draw(renderer, environment, render_camera);
@@ -799,6 +811,7 @@ int main(int argc, char **argv)
             goto done_sdl;
         }
         vf3_stage_view_draw(renderer, arena, render_camera);
+        const uint64_t stage_end = trace ? SDL_GetPerformanceCounter() : 0;
         if (opening_view && !vf3_title_draw_shadows(&fighter_raster, &cast.shadows,
                                                 TITLE_FIRST_TA + fight_ticks / 3u)) {
             fprintf(stderr, "vf3port: cannot draw opening shadows: %s\n", SDL_GetError());
@@ -900,23 +913,35 @@ int main(int argc, char **argv)
             }
             running = 0;
         }
+        const uint64_t present_start = trace ? SDL_GetPerformanceCounter() : 0;
         if (!SDL_RenderPresent(renderer)) {
             fprintf(stderr, "vf3port: cannot present frame: %s\n", SDL_GetError());
             goto done_sdl;
         }
+        const uint64_t present_end = trace || first_gpu_frame ? SDL_GetPerformanceCounter() : 0;
         if (trace) {
             const vf3_camera_filter *filter = &render_camera.filter;
-            const double present_ms =
-                1000.0 * (SDL_GetPerformanceCounter() - first_counter) / clock_frequency;
-            if (fprintf(trace, "%llu,%.6f,%.9g,%.9g,%.9g,%d,%d,%u\n",
-                (unsigned long long)fight_ticks, present_ms, filter->eye[0], filter->eye[1],
-                filter->eye[2], filter->yaw, filter->pitch, (unsigned)filter->lens) < 0) {
+            const double ms_per_count = 1000.0 / clock_frequency;
+            if (fprintf(trace, "%llu,%.6f,%.9g,%.9g,%.9g,%d,%d,%u,%.6f,%.6f,%.6f,%.6f\n",
+                (unsigned long long)fight_ticks, (present_end - first_counter) * ms_per_count,
+                filter->eye[0], filter->eye[1], filter->eye[2],
+                filter->yaw, filter->pitch, (unsigned)filter->lens,
+                (draw_start - now) * ms_per_count, (present_start - draw_start) * ms_per_count,
+                (stage_end - stage_start) * ms_per_count,
+                (present_end - present_start) * ms_per_count) < 0) {
                 fprintf(stderr, "vf3port: cannot write camera trace %s\n", trace_path);
                 goto done_sdl;
             }
         }
+        if (first_gpu_frame) {
+            /* First submission can compile the device program and upload the
+             * atlas. Start the game clock on its completed presentation. */
+            previous_counter = present_end;
+            tick_accumulator = 0;
+            first_gpu_frame = false;
+        }
         if (running)
-            wait_for_next_tick(now, tick_accumulator, clock_frequency);
+            wait_for_next_tick(previous_counter, tick_accumulator, clock_frequency);
     }
     result = 0;
 done_sdl:
