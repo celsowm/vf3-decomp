@@ -466,6 +466,12 @@ static int parse_link_strips(PolBuild *b, const uint8_t *commands,
             pos += 2u;
             continue;
         }
+        /* Shun's face resets polygon-list state before the next strip batch. */
+        if (opcode == 0x0eu && bytes - pos >= 16u &&
+            rd32(commands + pos) == 0x0008000eu) {
+            pos += 16u;
+            continue;
+        }
         if (opcode == 0x1bu) {
             if (bytes - pos < 4u)
                 return -2;

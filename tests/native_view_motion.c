@@ -2,6 +2,48 @@
  * (event decode, turn blend and wrist matrices). */
 #include "native_view_support.h"
 
+int check_fight_faces(const char *archive)
+{
+    vf3_asset_pack pack;
+    if (vf3_asset_pack_open(&pack, archive) != 0)
+        return 1;
+    blob head = {0}, motions = {0};
+    MtFile mt = {0};
+    int result = 1;
+    if (load(&pack, "MOTHEAD.BIN", &head) || load(&pack, "MTAKIWOL.BIN", &motions) ||
+        motions.size > UINT32_MAX || mt_parse(motions.data, (uint32_t)motions.size, &mt) != 0)
+        goto done;
+    static const uint8_t kinds[] = {0, 7};
+    static const uint16_t knockout[] = {0x56a, 0x7c6};
+    for (unsigned i = 0; i < SDL_arraysize(kinds); ++i) {
+        vf3_native_motion_bank bank;
+        vf3_native_motion_player player = {0};
+        vf3_native_fighter fighter = {.fighter_kind = kinds[i], .pose = VF3_NATIVE_POSE_IDLE};
+        if (vf3_native_motion_bank_load(&bank, &mt, kinds[i]) != 0)
+            goto done;
+        bank.mothead = head.data;
+        bank.mothead_size = head.size;
+        if (vf3_native_motion_player_step(&player, &bank, &fighter) != 0 || player.face_slot)
+            goto done;
+        fighter.pose = VF3_NATIVE_POSE_KNOCKOUT;
+        if (vf3_native_motion_player_step(&player, &bank, &fighter) != 0 ||
+            player.motion_id != knockout[i] || player.face_frame != 1 || player.face_slot != 14)
+            goto done;
+        fighter.pose_frame = 16;
+        if (vf3_native_motion_player_step(&player, &bank, &fighter) != 0 || player.face_slot != 14)
+            goto done;
+    }
+    puts("Akira and Wolf: their MOTHEAD knockout events select face slot 14 at frame 1.");
+    result = 0;
+done:
+    if (result)
+        fprintf(stderr, "fight faces: knockout face event mismatch\n");
+    release(&head);
+    release(&motions);
+    vf3_asset_pack_close(&pack);
+    return result;
+}
+
 int check_motion_clock(const char *archive, unsigned motion_id)
 {
     vf3_asset_pack pack;

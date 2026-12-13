@@ -124,6 +124,8 @@ typedef struct {
     MtMotionView views[VF3_NATIVE_POSE_COUNT];
     vf3_native_motion_stream streams[VF3_NATIVE_POSE_COUNT];
     uint8_t strike_keys[VF3_NATIVE_POSE_COUNT];
+    const void *mothead;
+    size_t mothead_size;
 } vf3_native_motion_bank;
 
 typedef struct {
@@ -133,6 +135,9 @@ typedef struct {
     vf3_native_pose_state pose;
     uint32_t pose_frame;
     uint16_t motion_id;
+    MtHeadCursor face_events;
+    uint16_t face_frame;
+    uint8_t face_slot;
     unsigned blend_tick;
     int initialized;
 } vf3_native_motion_player;

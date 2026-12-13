@@ -200,6 +200,40 @@ int vf3_fighter_view_init(SDL_Renderer *renderer, const void *pol_data,
                                          tex_size, NULL, out);
 }
 
+int vf3_fighter_view_init_faces(SDL_Renderer *renderer, const void *pol_data, uint32_t pol_size,
+    const void *tex_data, size_t tex_size, vf3_fighter_raster *raster,
+    uint32_t face_mask, vf3_fighter_view *out)
+{
+    PolHeader header;
+    PolLinkNode links[VF3_FACE_SLOT_COUNT];
+    uint8_t face_slots[VF3_FACE_SLOT_COUNT] = {0};
+    uint32_t count = 0;
+    if (pol_header(pol_data, pol_size, &header) != 0 ||
+        header.slot_count < VF3_FACE_SLOT_COUNT || header.slot_table_offset > pol_size ||
+        pol_size - header.slot_table_offset < VF3_FACE_SLOT_COUNT * 4u)
+        return -1;
+    const uint8_t *data = pol_data;
+    for (unsigned slot = 1; slot < VF3_FACE_SLOT_COUNT; ++slot) {
+        if (!(face_mask & (1u << slot)))
+            continue;
+        uint32_t raw, node;
+        memcpy(&raw, data + header.slot_table_offset + slot * 4u, sizeof raw);
+        raw = SDL_Swap32LE(raw);
+        if (raw & 1u)
+            continue;
+        if (!raw || raw > pol_size || pol_size - raw < sizeof node)
+            return -1;
+        memcpy(&node, data + raw, sizeof node);
+        face_slots[count] = (uint8_t)slot;
+        links[count++] = (PolLinkNode){SDL_Swap32LE(node), 1, POL_LINK_NEW_CHAIN};
+    }
+    const int result = vf3_fighter_view_init_linked(renderer, pol_data, pol_size, tex_data,
+                                                     tex_size, raster, links, count, out);
+    if (result == 0)
+        memcpy(out->face_slot_by_chain, face_slots, sizeof face_slots);
+    return result;
+}
+
 static void draw_mesh(SDL_Renderer *renderer, vf3_fighter_view *view,
                       const PolMesh *mesh)
 {
@@ -424,6 +458,25 @@ int vf3_fighter_view_queue_links(vf3_fighter_mesh_draw *draws,
             return -1;
     }
     return 0;
+}
+
+int vf3_fighter_view_queue_face(vf3_fighter_mesh_draw *draws,
+    size_t *count, size_t capacity, vf3_fighter_view *view,
+    const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], const float scene_matrix[16])
+{
+    const unsigned slot = view->face_slot ? view->face_slot : 1;
+    if (slot == VF3_FACE_HIDDEN)
+        return 0;
+    size_t initial = *count;
+    for (uint32_t i = 0; i < view->scene.mesh_count; ++i) {
+        const PolMesh *mesh = &view->scene.meshes[i];
+        const unsigned mesh_slot = mesh->linked && mesh->chain < VF3_FACE_SLOT_COUNT
+            ? view->face_slot_by_chain[mesh->chain] : mesh->slot_index;
+        if (mesh_slot == slot && vf3_fighter_view_queue_mesh(draws, count, capacity,
+                view, i, 1, matrices, scene_matrix) != 0)
+            return -1;
+    }
+    return *count != initial ? 0 : -2;
 }
 
 typedef struct {

@@ -38,6 +38,44 @@ uint32_t vf3_title_head_word(const unsigned char *record)
     return SDL_Swap32LE(word);
 }
 
+static bool title_face_slot(unsigned slot)
+{
+    return slot == 1 || slot == 2 || (slot >= 4 && slot < VF3_FACE_SLOT_COUNT);
+}
+
+static bool load_title_faces(const char *archive, loaded_asset *faces, size_t rows)
+{
+    char *path = NULL;
+    if (SDL_asprintf(&path, "%s.title-face", archive) < 0)
+        return SDL_SetError("cannot allocate opening face track path");
+    FILE *file = fopen(path, "rb");
+    const int open_error = file ? 0 : errno;
+    SDL_free(path);
+    if (open_error == ENOENT) {
+        fprintf(stderr, "vf3port: opening faces use the static preview (track missing)\n");
+        return true;
+    }
+    if (!file)
+        return SDL_SetError("cannot open opening face track: %s", strerror(open_error));
+    const size_t size = TITLE_FACE_HEADER_BYTES + rows * TITLE_FACE_ROW_BYTES;
+    unsigned char *bytes = malloc(size);
+    bool valid = bytes && fread(bytes, 1, size, file) == size && fgetc(file) == EOF &&
+        !ferror(file) && !memcmp(bytes, "VF3FACE1", TITLE_FACE_HEADER_BYTES);
+    if (fclose(file) != 0)
+        valid = false;
+    for (size_t at = TITLE_FACE_HEADER_BYTES; valid && at < size; at += 2) {
+        const unsigned costume = bytes[at], slot = bytes[at + 1];
+        valid = costume < TITLE_COSTUME_COUNT && title_costumes[costume].suffix &&
+            (slot == VF3_FACE_HIDDEN || title_face_slot(slot));
+    }
+    if (!valid) {
+        free(bytes);
+        return SDL_SetError("invalid opening face track");
+    }
+    *faces = (loaded_asset){bytes, size};
+    return true;
+}
+
 bool vf3_title_load_head_parts(const char *archive, loaded_asset *parts)
 {
     char *path = NULL;
@@ -326,12 +364,15 @@ bool vf3_title_load_travel(const char *archive, const vf3_title_data *data, titl
         return SDL_SetError("invalid opening travel track for %s", archive);
     if (!vf3_title_travel_has_pair_poses(&cast->travel, data->pair_count - 1u))
         fprintf(stderr, "vf3port: opening pairs without recorded poses use the preview motion player\n");
-    return true;
+    size_t rows = 0;
+    for (size_t pair = 0; pair < data->pair_count; ++pair)
+        rows += vf3_title_travel_ticks(&cast->travel, pair);
+    return load_title_faces(archive, &cast->faces, rows);
 }
 
 static bool load_title_model(SDL_Renderer *renderer, const vf3_asset_pack *pack,
     vf3_fighter_raster *raster, const char *prefix, const char *suffix,
-    bool body, vf3_fighter_view *view)
+    bool body, uint32_t face_mask, vf3_fighter_view *view)
 {
     char pol[16], tex[16];
     snprintf(pol, sizeof pol, "%s_%s.POL", prefix, suffix);
@@ -346,8 +387,8 @@ static bool load_title_model(SDL_Renderer *renderer, const vf3_asset_pack *pack,
             loaded = vf3_fighter_view_init_linked(renderer, assets[0].data, size,
                 assets[1].data, assets[1].size, raster, links, SDL_arraysize(links), view) == 0;
         else if (!body)
-            loaded = vf3_fighter_view_init_raster(renderer, assets[0].data, size,
-                assets[1].data, assets[1].size, raster, view) == 0;
+            loaded = vf3_fighter_view_init_faces(renderer, assets[0].data, size,
+                assets[1].data, assets[1].size, raster, face_mask, view) == 0;
     }
     vf3_port_assets_release(assets, SDL_arraysize(assets));
     if (!loaded)
@@ -372,13 +413,20 @@ bool vf3_title_load_cast(SDL_Renderer *renderer, const vf3_asset_pack *pack,
             mt_parse(motion->data, (uint32_t)motion->size, &cast->mt[pair]) != 0)
             return SDL_SetError("cannot load %s", title_motion_packs[pair]);
     }
+    uint32_t face_masks[TITLE_COSTUME_COUNT] = {0};
+    const unsigned char *faces = cast->faces.data;
+    for (size_t at = TITLE_FACE_HEADER_BYTES; at < cast->faces.size; at += 2) {
+        if (faces[at + 1] != VF3_FACE_HIDDEN)
+            face_masks[faces[at]] |= 1u << faces[at + 1];
+    }
     for (size_t i = 0; i < SDL_arraysize(title_costumes); ++i) {
         const char *suffix = title_costumes[i].suffix;
         if (!suffix)
             continue;
         title_costume_view *view = &cast->costumes[i];
-        if (!load_title_model(renderer, pack, raster, "ROB", suffix, true, &view->body) ||
-            !load_title_model(renderer, pack, raster, "MKAO", suffix, false, &view->head))
+        if (!load_title_model(renderer, pack, raster, "ROB", suffix, true, 0, &view->body) ||
+            !load_title_model(renderer, pack, raster, "MKAO", suffix, false,
+                              face_masks[i], &view->head))
             return false;
         view->capacity = (size_t)view->body.scene.mesh_count + view->head.scene.mesh_count;
         view->draws = calloc(view->capacity, sizeof *view->draws);
@@ -405,6 +453,7 @@ void vf3_title_free_cast(title_cast *cast)
     vf3_port_assets_release(&cast->head_parts, 1);
     vf3_port_assets_release(&cast->cloth_parts, 1);
     vf3_port_assets_release(&cast->shadows, 1);
+    vf3_port_assets_release(&cast->faces, 1);
     free(cast->travel_data);
 }
 

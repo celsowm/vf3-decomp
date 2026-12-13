@@ -44,6 +44,8 @@ typedef struct {
     uint32_t width, height;
 } vf3_fighter_texture;
 
+enum { VF3_FACE_SLOT_COUNT = 16, VF3_FACE_HIDDEN = 0xff };
+
 typedef struct {
     PolScene scene;
     SDL_Texture **textures;
@@ -55,6 +57,8 @@ typedef struct {
     vf3_fighter_texture *cpu_textures;
     float *vertex_depth;
     uint32_t shadow_receivers; /* stage model slots that take shadows */
+    uint8_t face_slot_by_chain[VF3_FACE_SLOT_COUNT];
+    uint8_t face_slot; /* zero selects the default face in slot 1 */
 } vf3_fighter_view;
 
 /* ST0C floor models; see the receiver note in docs/re/boot_sdl_intro.md. */
@@ -78,6 +82,9 @@ int vf3_fighter_view_init_linked(SDL_Renderer *renderer,
     const void *pol_data, uint32_t pol_size, const void *tex_data, size_t tex_size,
     vf3_fighter_raster *raster, const PolLinkNode *nodes, uint32_t node_count,
     vf3_fighter_view *out);
+int vf3_fighter_view_init_faces(SDL_Renderer *renderer, const void *pol_data, uint32_t pol_size,
+    const void *tex_data, size_t tex_size, vf3_fighter_raster *raster,
+    uint32_t face_mask, vf3_fighter_view *out);
 int vf3_fighter_raster_init(SDL_Renderer *renderer, int width, int height,
                             vf3_fighter_raster *raster);
 bool vf3_fighter_raster_enable_gpu(SDL_Renderer *renderer, vf3_fighter_raster *raster);
@@ -164,6 +171,9 @@ int vf3_fighter_view_queue_mesh(vf3_fighter_mesh_draw *draws,
     uint32_t mesh_index, uint32_t attachment_index,
     const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], const float scene_matrix[16]);
 int vf3_fighter_view_queue_links(vf3_fighter_mesh_draw *draws,
+    size_t *count, size_t capacity, vf3_fighter_view *view,
+    const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], const float scene_matrix[16]);
+int vf3_fighter_view_queue_face(vf3_fighter_mesh_draw *draws,
     size_t *count, size_t capacity, vf3_fighter_view *view,
     const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], const float scene_matrix[16]);
 /* Queue the ordinary rigid attachment slots for the supplied body layout.

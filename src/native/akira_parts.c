@@ -88,15 +88,12 @@ int vf3_native_akira_draw(
     vf3_fighter_mesh_draw draws[AKIRA_MESH_CAPACITY];
     size_t draw_count = 0;
     const size_t part_count = sizeof akira_selector_map / sizeof akira_selector_map[0];
-    /* The neutral face fills the head's opening. Closed hands sit on the
-     * wrist rows, which have no ordinary display-list selector. */
+    /* Closed hands sit on wrist rows without an ordinary display-list selector. */
     static const struct {
         uint32_t attachment, slot, mesh_count;
-        int is_head;
     } extra_parts[] = {
-        { 1u, 1u, 2u, 1 },
-        { 5u, 34u, 4u, 0 },
-        { 9u, 34u, 4u, 0 },
+        { 5u, 34u, 4u },
+        { 9u, 34u, 4u },
     };
     if (!renderer || !mkao_aki || !rob_aki || !fighter || !matrices)
         return -1;
@@ -118,7 +115,7 @@ int vf3_native_akira_draw(
             mesh_count = part->mesh_count;
         } else {
             const size_t extra = entry - part_count;
-            view = extra_parts[extra].is_head ? mkao_aki : rob_aki;
+            view = rob_aki;
             attachment = extra_parts[extra].attachment;
             slot = extra_parts[extra].slot;
             mesh_count = extra_parts[extra].mesh_count;
@@ -138,6 +135,9 @@ int vf3_native_akira_draw(
 
     if (vf3_fighter_view_queue_links(draws, &draw_count, AKIRA_MESH_CAPACITY,
                                      rob_aki, matrices, scene_matrix) != 0)
+        return -3;
+    if (vf3_fighter_view_queue_face(draws, &draw_count, AKIRA_MESH_CAPACITY,
+                                    mkao_aki, matrices, scene_matrix) != 0)
         return -3;
     return vf3_fighter_view_draw_queued(renderer, draws, draw_count, fighter,
                             matrices, scene_matrix, akira_seams, center_x, ground_y, scale);

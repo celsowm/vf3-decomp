@@ -87,6 +87,7 @@ enum {
     ASSET_STAGE_CLI,
     ASSET_HUD,
     ASSET_HUD_FONT,
+    ASSET_FIGHT_MOTHEAD,
     ASSET_COUNT
 };
 
@@ -333,7 +334,7 @@ static bool write_physics_tick(FILE *trace, uint64_t tick, uint8_t stage, uint32
                                           &height, matrices, NULL) != 0)
             return false;
         if (fprintf(trace, "%llu,%u,%u,%u,%u,%u,%.9g,%.9g,%.9g,%.9g,%u,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,"
-                           "%.9g,%.9g,%.9g\n",
+                           "%.9g,%.9g,%.9g,%u\n",
                     (unsigned long long)tick, actor, (unsigned)stage, (unsigned)input,
                     (unsigned)fighter->fighter_kind, actor == 0 ? 0u : 20u,
                     position[0], position[1], position[2], height,
@@ -343,7 +344,8 @@ static bool write_physics_tick(FILE *trace, uint64_t tick, uint8_t stage, uint32
                     (int)contacts[actor].attack, (int)contacts[actor].blocked,
                     (int)fight->phase, (int)fight->round_result,
                     fight->round_result == VF3_NATIVE_RESULT_RING_OUT,
-                    effective[0], effective[1], effective[2]) < 0)
+                    effective[0], effective[1], effective[2],
+                    motion[actor].face_slot ? (unsigned)motion[actor].face_slot : 1u) < 0)
             return false;
     }
     return true;
@@ -467,6 +469,15 @@ int main(int argc, char **argv)
         fprintf(stderr, "vf3port: cannot load fighter motion clips from MTAKIWOL.BIN\n");
         goto done_sdl;
     }
+    const int mothead = vf3_port_asset_load(&pack, "MOTHEAD.BIN", &fight_assets[ASSET_FIGHT_MOTHEAD]);
+    if (mothead == -2) {
+        fprintf(stderr, "vf3port: cannot load fighter motion events from MOTHEAD.BIN\n");
+        goto done_sdl;
+    }
+    for (unsigned actor = 0; actor < SDL_arraysize(motion_banks); ++actor) {
+        motion_banks[actor].mothead = fight_assets[ASSET_FIGHT_MOTHEAD].data;
+        motion_banks[actor].mothead_size = fight_assets[ASSET_FIGHT_MOTHEAD].size;
+    }
     SDL_SetRenderTextureAddressMode(renderer, SDL_TEXTURE_ADDRESS_WRAP,
                                     SDL_TEXTURE_ADDRESS_WRAP);
     if (vf3_fighter_raster_init(renderer, WIDTH, HEIGHT, &fighter_raster) != 0) {
@@ -546,16 +557,16 @@ int main(int argc, char **argv)
                               fight_assets[ASSET_STAGE_ENV_TEX].data,
                               fight_assets[ASSET_STAGE_ENV_TEX].size,
                               stage_raster, &stage_environment) != 0) ||
-        vf3_fighter_view_init_raster(renderer, fight_assets[ASSET_MKAO_AKI_POL].data,
+        vf3_fighter_view_init_faces(renderer, fight_assets[ASSET_MKAO_AKI_POL].data,
                               (uint32_t)fight_assets[ASSET_MKAO_AKI_POL].size,
                               fight_assets[ASSET_MKAO_AKI_TEX].data,
                               fight_assets[ASSET_MKAO_AKI_TEX].size,
-                              &fighter_raster, &fighter_views[0]) != 0 ||
-        vf3_fighter_view_init_raster(renderer, fight_assets[ASSET_MKAO_WO2_POL].data,
+                              &fighter_raster, 0x0fu << 4, &fighter_views[0]) != 0 ||
+        vf3_fighter_view_init_faces(renderer, fight_assets[ASSET_MKAO_WO2_POL].data,
                               (uint32_t)fight_assets[ASSET_MKAO_WO2_POL].size,
                               fight_assets[ASSET_MKAO_WO2_TEX].data,
                               fight_assets[ASSET_MKAO_WO2_TEX].size,
-                              &fighter_raster, &fighter_views[1]) != 0 ||
+                              &fighter_raster, 0x0fu << 4, &fighter_views[1]) != 0 ||
         vf3_native_akira_body_init(renderer, fight_assets[ASSET_ROB_AKI_POL].data,
                               (uint32_t)fight_assets[ASSET_ROB_AKI_POL].size,
                               fight_assets[ASSET_ROB_AKI_TEX].data,
@@ -610,7 +621,7 @@ int main(int argc, char **argv)
         physics_trace = fopen(physics_path, "w");
         if (!physics_trace || fputs("tick,actor,stage,input,pose_kind,identity,x,y,z,pose_y,motion,pose_frame,"
                                     "health,facing,guarding,action,action_frame,contact,blocked,phase,result,ring_out,"
-                                    "effective_x,effective_y,effective_z\n",
+                                    "effective_x,effective_y,effective_z,face_slot\n",
                                     physics_trace) == EOF ||
             !write_physics_tick(physics_trace, 0, stage, 0, &fight, &terrain, pose_workspace,
                                 motion_players)) {
@@ -866,6 +877,8 @@ int main(int argc, char **argv)
             fighter_raster.camera = &render_camera;
             fighter_raster.actor_scale = 1.0f;
             fighter_raster.actor_depth = player.depth;
+            fighter_views[0].face_slot = motion_players[0].face_slot;
+            fighter_views[1].face_slot = motion_players[1].face_slot;
             const int player_draw = vf3_native_akira_draw(renderer, &fighter_views[0],
                 player_body, &render_player, player_matrices, NULL,
                 player.x, player.y, player.scale);

@@ -67,15 +67,12 @@ int vf3_native_wolf_draw(
     vf3_fighter_mesh_draw draws[WOLF_MESH_CAPACITY];
     size_t draw_count = 0;
     const size_t part_count = sizeof wolf_selector_map / sizeof wolf_selector_map[0];
-    /* The neutral face fills the head's opening. Closed hands sit on the
-     * wrist rows, which have no ordinary display-list selector. */
+    /* Closed hands sit on wrist rows without an ordinary display-list selector. */
     static const struct {
         uint32_t attachment, slot, mesh_count;
-        int is_head;
     } extra_parts[] = {
-        { 1u, 1u, 2u, 1 },
-        { 5u, 33u, 3u, 0 },
-        { 9u, 33u, 3u, 0 },
+        { 5u, 33u, 3u },
+        { 9u, 33u, 3u },
     };
     if (!renderer || !mkao_wo2 || !rob_wo2 || !fighter || !matrices)
         return -1;
@@ -100,7 +97,7 @@ int vf3_native_wolf_draw(
             mesh_count = part->mesh_count;
         } else {
             const size_t extra = entry - part_count;
-            view = extra_parts[extra].is_head ? mkao_wo2 : rob_wo2;
+            view = rob_wo2;
             attachment = extra_parts[extra].attachment;
             slot = extra_parts[extra].slot;
             mesh_count = extra_parts[extra].mesh_count;
@@ -117,6 +114,9 @@ int vf3_native_wolf_draw(
                 return -3;
     }
 
+    if (vf3_fighter_view_queue_face(draws, &draw_count, WOLF_MESH_CAPACITY,
+                                    mkao_wo2, matrices, scene_matrix) != 0)
+        return -3;
     return vf3_fighter_view_draw_queued(renderer, draws, draw_count, fighter,
                             matrices, scene_matrix, NULL, center_x, ground_y, scale);
 }
