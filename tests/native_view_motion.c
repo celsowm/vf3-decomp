@@ -77,26 +77,25 @@ int check_fight_faces(const char *archive)
         bank.mothead_size = head.size;
         if (vf3_native_motion_player_step(&player, &bank, &fighter) != 0 || player.face_slot)
             goto done;
-        static const uint8_t blink[] = {4, 5, 6, 7, 6, 5, 4, 4, 1};
-        const unsigned first = i ? 141u : 95u;
-        for (unsigned tick = 0; tick < SDL_arraysize(blink); ++tick)
-            if (vf3_native_fight_face_slot(&player, first + tick, i, true) != blink[tick])
+        /* The old 95/141 + 240 preview timer was not retail behaviour. */
+        for (unsigned tick = 0; tick < 600; ++tick)
+            if (vf3_native_fight_face_slot(&player, tick, i, true) != 1)
                 goto done;
         fighter.pose = VF3_NATIVE_POSE_KNOCKOUT;
         if (vf3_native_motion_player_step(&player, &bank, &fighter) != 0 ||
             player.motion_id != knockout[i] || player.face_frame != 1 || player.face_slot != 14)
             goto done;
-        if (vf3_native_fight_face_slot(&player, first + 3, i, true) != 14)
+        if (vf3_native_fight_face_slot(&player, 98u, i, true) != 14)
             goto done;
         fighter.pose_frame = 16;
         if (vf3_native_motion_player_step(&player, &bank, &fighter) != 0 || player.face_slot != 14)
             goto done;
     }
-    puts("Akira and Wolf: their MOTHEAD knockout events select face slot 14 at frame 1. The blink preview preserves the authored sequence.");
+    puts("Akira and Wolf: MOTHEAD selects knockout face slot 14 at frame 1; idle faces stay authored without a synthetic blink timer.");
     result = 0;
 done:
     if (result)
-        fprintf(stderr, "fight faces: blink or knockout face event mismatch\n");
+        fprintf(stderr, "fight faces: neutral idle or knockout face event mismatch\n");
     release(&head);
     release(&motions);
     vf3_asset_pack_close(&pack);
