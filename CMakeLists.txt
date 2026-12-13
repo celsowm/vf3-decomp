@@ -7030,7 +7030,9 @@ if (VF3_NATIVE_PORT)
 else()
     target_link_libraries(vf3nativeview PUBLIC vf3nativegame SDL3::SDL3)
 endif()
-add_executable(vf3nativeviewtest tests/native_view_replay.c src/host/native_port_hud.c)
+add_executable(vf3nativeviewtest tests/native_view_replay.c tests/native_view_support.c
+    tests/native_view_title.c tests/native_view_stage.c tests/native_view_fighter.c
+    tests/native_view_motion.c src/host/native_port_hud.c)
 target_include_directories(vf3nativeviewtest PRIVATE src/host)
 target_link_libraries(vf3nativeviewtest PRIVATE vf3nativeview vf3assetpack)
 add_executable(vf3nativemotionvectors tests/native_motion_vectors_replay.c)

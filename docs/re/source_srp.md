@@ -79,6 +79,21 @@ audio replay and the live-ARM7 diagnostic all pass. The one-tick replay
 (`build/vf3 <golden_tickx>`) cannot run in this workspace because the
 `golden_tickx_*` corpora are not part of the evidence bundle.
 
+The 2,049-line `tests/native_view_replay.c` is now 357 lines of option parsing
+and scene rendering. The checks split by subject: title overlay/camera/
+placements/part queue (`native_view_title.c`, 208 lines), stage and camera
+(height map, filter, framing/orbit/motion, depth and wall blends, ST0C/ST01
+skies, ST0B platforms, `native_view_stage.c` 698 lines), fighter projection/
+assembly/links/contacts (`native_view_fighter.c`, 460 lines) and the motion
+clock plus title hands (`native_view_motion.c`, 189 lines). The shared asset
+loader, scene loader, pose-dump reader and slot/draw plumbing moved to
+`native_view_support.c` (134 lines) behind `native_view_support.h`; the only
+text change is the `static` those eight helpers lost so the other units can
+call them, and `draw_st0b_platforms`/`check_st0b_heights` keep their `bool`
+results. Evidence: `vf3nativeviewtest` renders the same 288,605 textured
+pixels as before the split, and `--wall-alpha`, `--title-camera`,
+`--title-overlay`, `--title-placements` and `--fight-contacts` still pass.
+
 Generated adapter files cannot safely be divided at arbitrary C line numbers:
 their labels, switch dispatch, ownership/claim arrays and chain order are
 part of the guest execution model. `tools/oracle/translate_adapters.py`
@@ -88,7 +103,7 @@ overhead, retain claim semantics and prove coverage/replay for each family.
 Do not regenerate `vf3_c95_adapter.c` until its documented alias issue is
 resolved. The 1,000-line target remains open for generated files and for the
 remaining hand-written ones: the large fight modules (`fight26_mod.c`,
-`g782ea.c`, `f076c00.c`, `c678e.c`) and `tests/native_view_replay.c`.
+`g782ea.c`, `f076c00.c`, `c678e.c`).
 `clip_strip_writers.c` looks like a split candidate by name but is
 a generated adapter ("Generated with tools/oracle/translate_adapters.py"), so
 it falls under the rule above.

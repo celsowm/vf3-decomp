@@ -1,0 +1,189 @@
+/* Native-view motion checks: the MT head clock and the title hands
+ * (event decode, turn blend and wrist matrices). */
+#include "native_view_support.h"
+
+int check_motion_clock(const char *archive, unsigned motion_id)
+{
+    vf3_asset_pack pack;
+    if (vf3_asset_pack_open(&pack, archive) != 0)
+        return 1;
+    blob mothead = {0};
+    const int loaded = load(&pack, "MOTHEAD.BIN", &mothead);
+    vf3_asset_pack_close(&pack);
+    MtHeadCursor cursor;
+    if (loaded != 0 || mt_head_open(mothead.data, mothead.size, motion_id, &cursor) != 0) {
+        fprintf(stderr, "motion clock: cannot open MOTHEAD row for motion %#x\n", motion_id);
+        release(&mothead);
+        return 1;
+    }
+
+    unsigned count, dispatched = 0;
+    if (scanf("%u", &count) != 1 || !count) {
+        release(&mothead);
+        return 1;
+    }
+    for (unsigned index = 0; index < count; ++index) {
+        unsigned offset, opcode, frame, due, ready;
+        if (scanf("%x %x %u %u %u", &offset, &opcode, &frame, &due, &ready) != 5) {
+            release(&mothead);
+            return 1;
+        }
+        MtHeadCommand command;
+        const int result = mt_head_next(&cursor, frame, &command);
+        if (result != (ready ? MT_HEAD_COMMAND : MT_HEAD_WAIT) ||
+            command.offset != offset || command.data[0] != opcode || command.frame != due) {
+            fprintf(stderr, "motion %#x at frame %u: expected command %#x at %#x, due %u (%s)\n",
+                    motion_id, frame, opcode, offset, due, ready ? "ready" : "waiting");
+            release(&mothead);
+            return 1;
+        }
+        if (ready && opcode == 0x13u) {
+            MtHandEvent event;
+            if (!mt_hand_event_read(command.data, command.size, false, &event)) {
+                release(&mothead);
+                return 1;
+            }
+        }
+        dispatched += ready;
+    }
+    release(&mothead);
+    printf("motion %#x: %u command decisions match (%u dispatched, %u pending)\n",
+           motion_id, count, dispatched, count - dispatched);
+    return 0;
+}
+
+static bool read_hand_words(int16_t words[VF3_NATIVE_HAND_TURN_COUNT])
+{
+    for (unsigned i = 0; i < VF3_NATIVE_HAND_TURN_COUNT; ++i)
+        if (scanf("%hd", &words[i]) != 1)
+            return false;
+    return true;
+}
+
+int check_hand_event(void)
+{
+    uint8_t bytes[7];
+    for (size_t i = 0; i < sizeof bytes; ++i) {
+        unsigned value;
+        if (scanf("%x", &value) != 1 || value > UINT8_MAX)
+            return 1;
+        bytes[i] = (uint8_t)value;
+    }
+    unsigned swapped, expected_hand;
+    float expected_step, expected_phase;
+    unsigned kind;
+    if (scanf("%u %u %u %f %f", &kind, &swapped, &expected_hand, &expected_step, &expected_phase) != 5 ||
+        kind > 12 || expected_hand > 1)
+        return 1;
+    MtHandEvent event;
+    if (mt_hand_event_read(bytes, sizeof bytes - 1u, swapped != 0, &event) ||
+        !mt_hand_event_read(bytes, sizeof bytes, swapped != 0, &event) || event.hand != expected_hand)
+        return 1;
+
+    vf3_native_hand_blend hand = {0};
+    int16_t endpoints[2][VF3_NATIVE_HAND_TURN_COUNT], presets[4][VF3_NATIVE_HAND_TURN_COUNT];
+    int16_t start[VF3_NATIVE_HAND_TURN_COUNT], target[VF3_NATIVE_HAND_TURN_COUNT];
+    int16_t first[VF3_NATIVE_HAND_TURN_COUNT];
+    if (!read_hand_words(hand.current) || !read_hand_words(start) || !read_hand_words(target) ||
+        !read_hand_words(first))
+        return 1;
+    for (unsigned i = 0; i < 2; ++i)
+        if (!read_hand_words(endpoints[i]))
+            return 1;
+    for (unsigned i = 0; i < 4; ++i)
+        if (!read_hand_words(presets[i]))
+            return 1;
+
+    vf3_native_hand_blend hands[2];
+    vf3_native_title_hands_init((uint8_t)kind, hands);
+    hands[expected_hand] = hand;
+    MtHeadCursor cursor = { .file = bytes, .end = sizeof bytes };
+    const unsigned frame = bytes[1] | ((unsigned)bytes[2] << 8);
+    vf3_native_title_hands_step((uint8_t)kind, hands, &cursor, frame, swapped != 0);
+    const vf3_native_hand_blend *played = &hands[expected_hand];
+    if (played->step != expected_step || played->phase != expected_phase ||
+        memcmp(start, played->start, sizeof start) || memcmp(target, played->target, sizeof target) ||
+        memcmp(first, played->current, sizeof first) || hands[expected_hand ^ 1u].phase != 1.0f) {
+        fputs("title hand playback differs from the reference\n", stderr);
+        return 1;
+    }
+
+    if (!vf3_native_hand_pose_start(&hand, event.pose, event.duration, endpoints, presets) ||
+        hand.phase != 0.0f || hand.step != expected_step || memcmp(start, hand.start, sizeof start) ||
+        memcmp(start, hand.current, sizeof start) || memcmp(target, hand.target, sizeof target)) {
+        fputs("hand event: new blend differs from the reference\n", stderr);
+        return 1;
+    }
+    if (!vf3_native_hand_turns_step(&hand.phase, hand.step, hand.start, hand.target, hand.current) ||
+        hand.phase != expected_phase || memcmp(first, hand.current, sizeof first)) {
+        fputs("hand event: first update differs from the reference\n", stderr);
+        return 1;
+    }
+    printf("hand %u pose %u duration %u: blend start and first tick match\n",
+           event.hand, event.pose, event.duration);
+    return 0;
+}
+
+int check_hand_turns(void)
+{
+    unsigned cases;
+    if (scanf("%u", &cases) != 1 || !cases)
+        return 1;
+    for (unsigned n = 0; n < cases; ++n) {
+        float phase, step, expected_phase;
+        int16_t start[VF3_NATIVE_HAND_TURN_COUNT], target[VF3_NATIVE_HAND_TURN_COUNT];
+        int16_t actual[VF3_NATIVE_HAND_TURN_COUNT];
+        if (scanf("%f %f %f", &phase, &step, &expected_phase) != 3)
+            return 1;
+        for (unsigned i = 0; i < VF3_NATIVE_HAND_TURN_COUNT; ++i)
+            if (scanf("%hd %hd", &start[i], &target[i]) != 2)
+                return 1;
+        if (!vf3_native_hand_turns_step(&phase, step, start, target, actual) || phase != expected_phase) {
+            fprintf(stderr, "hand update %u: phase %.9g, expected %.9g\n", n, (double)phase, (double)expected_phase);
+            return 1;
+        }
+        for (unsigned i = 0; i < VF3_NATIVE_HAND_TURN_COUNT; ++i) {
+            int16_t expected;
+            if (scanf("%hd", &expected) != 1 || actual[i] != expected) {
+                fprintf(stderr, "hand update %u: angle %u differs\n", n, i);
+                return 1;
+            }
+        }
+    }
+    printf("hand blend: %u exact phases and %u exact angles\n", cases, cases * VF3_NATIVE_HAND_TURN_COUNT);
+    return 0;
+}
+
+int check_hand_matrices(void)
+{
+    unsigned mirrored;
+    float wrist[16], actual[VF3_NATIVE_HAND_PARTS][16];
+    vf3_native_hand_geometry geometry;
+    vf3_native_finger_turns turns[VF3_NATIVE_HAND_FINGERS];
+    if (scanf("%u", &mirrored) != 1 || mirrored > 1)
+        return 1;
+    for (unsigned i = 0; i < 16; ++i)
+        if (scanf("%f", &wrist[i]) != 1 || !isfinite(wrist[i]))
+            return 1;
+    for (unsigned i = 0; i < VF3_NATIVE_HAND_FINGERS; ++i) {
+        float *origin = geometry.origin[i];
+        float *length = geometry.length[i];
+        vf3_native_finger_turns *angle = &turns[i];
+        if (scanf("%f %f %f %f %f %hd %hd %hd %hd %hd", &origin[0], &origin[1], &origin[2],
+                  &length[0], &length[1], &angle->x, &angle->z, &angle->y,
+                  &angle->middle_y, &angle->tip_y) != 10)
+            return 1;
+    }
+    vf3_native_hand_matrices(wrist, &geometry, turns, mirrored != 0, actual);
+    float largest = 0.0f;
+    for (unsigned part = 0; part < VF3_NATIVE_HAND_PARTS; ++part) {
+        for (unsigned i = 0; i < 16; ++i) {
+            float expected;
+            if (scanf("%f", &expected) != 1 || !isfinite(expected) || !isfinite(actual[part][i]))
+                return 1;
+            largest = fmaxf(largest, fabsf(actual[part][i] - expected));
+        }
+    }
+    printf("%u hand matrices, largest element error %.9g\n", VF3_NATIVE_HAND_PARTS, (double)largest);
+    return largest > 0.000005f;
+}
