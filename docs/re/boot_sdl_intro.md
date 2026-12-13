@@ -986,6 +986,64 @@ SDL attachment draw uses the vertex's source attachment to transform its
 normal, including corner references to earlier rows. The current rigid
 attachment path uses scale 1, as observed in this checkpoint.
 
+The opening preview must compose the camera view with each source attachment
+before projecting these normals. At TA 1853 the first Kage normal-UV call
+uses attachment 11; the port's world-space basis differed from the captured
+XF normal XY basis by up to 0.856269. `view * attachment` differs by at most
+2.59e-7. The routine's 75 output UV words match the checkpoint bit for bit
+when supplied the captured XF. In a 190x205 region around the pants, mean
+absolute RGB errors against scanout 1856 changed from 28.98/26.91/27.01 to
+26.40/24.31/23.82. Remaining differences include geometry and composition.
+For 66 uniquely matched TA vertices from the same normal-UV call, the port's
+world-space light predicts the retail intensity within 0.000053; this rules
+out a large intensity error for those vertices but does not establish pixel
+equivalence for the complete pants.
+
+The same TA's material `0x48055e00` is texture 4 in `ROB_KA2.TEX`; its
+3,072-byte VQ payload matches VRAM at `0x2af000` exactly. Across 872 matching
+UV16 vertices, the projected position differs by at most 0.0006 pixels in the
+640x480 aperture. An isolated replay of that TA material selects 9,925
+interior pixels for a comparison with scanout 1856. The reference mean RGB is
+157.83/131.19/138.14, and the port is 158.68/131.85/138.93: the difference
+in red-minus-blue is 0.066 on a 0..255 scale. In the 30x30 crotch region
+at x=245..274, y=260..289, the same difference is 0.478; per-channel mean
+absolute errors are 5.72/4.59/5.36. These measurements show the remaining
+raster differences rather than pixel-identical output. The scanout is 476
+lines and is compared on the TA pixel grid without vertically stretching it.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 1856 --reference-state-ta 1853 `
+    --reference-state-pc 0x0c057060 --reference-state-pc 0x0c05709e `
+    --reference-draw-tas 1853 --timeout 300 --out extract/analysis/title_kage_uv_1853
+$env:SDL_VIDEODRIVER = 'dummy'; $env:SDL_AUDIODRIVER = 'dummy'; $env:VF3_TITLE_POSE_TRACE = '1'
+.\build\vf3port.exe --title-field 5112 --camera-trace extract/analysis/title_kage_uv_1853/port_camera.csv `
+    --capture extract/analysis/title_kage_uv_1853/port.png 2> extract/analysis/title_kage_uv_1853/port_pose.log
+python tools/flycast_fighter_links.py extract/analysis/title_kage_uv_1853/reference_state.bin.0c057062 `
+    --normal-uv-exit extract/analysis/title_kage_uv_1853/reference_state.bin.0c0570a0
+python tools/title_normal_matrix_check.py extract/analysis/title_kage_uv_1853/reference_state.bin.0c057062 `
+    extract/analysis/title_kage_uv_1853/port_pose.log extract/analysis/title_kage_uv_1853/port_camera.csv `
+    --actor 1 --attachment 11
+python tools/title_normal_light_check.py extract/analysis/title_kage_uv_1853/reference_state.bin.0c057062 `
+    extract/analysis/title_kage_uv_1853/reference_state.bin.0c0570a0 `
+    extract/analysis/title_kage_uv_1853/reference_draws.txt.ta extract/analysis/title_kage_uv_1853/port_pose.log `
+    --actor 1 --attachment 11 --light -0.1327 -0.005 0.9911
+python tools/pvr_asset_match.py extract/analysis/title_kage_uv_1853/reference_pvr.bin.1856 `
+    --pol extract/gamedata/ROB_KA2.POL --tex extract/gamedata/ROB_KA2.TEX --address 0x2af000
+$env:VF3_NORMAL_UV_TRACE='1'
+.\build\vf3port.exe --title-field 5112 --capture extract/analysis/title_kage_uv_1853/uv_trace.png `
+    2> extract/analysis/title_kage_uv_1853/uv_trace.log
+python tools/title_normal_geometry_check.py extract/analysis/title_kage_uv_1853/reference_draws.txt.ta `
+    extract/analysis/title_kage_uv_1853/uv_trace.log
+python tools/ta_material_frame.py extract/analysis/title_kage_uv_1853/reference_draws.txt.ta `
+    1853 0x48055e00 extract/analysis/title_kage_uv_1853/pants.ta
+cmake --build build --target vf3pvr
+.\build\vf3pvr.exe extract/analysis/title_kage_uv_1853/pants.ta `
+    extract/analysis/title_kage_uv_1853/reference_pvr.bin.1856 extract/analysis/title_kage_uv_1853/pants.ppm
+python tools/title_material_compare.py extract/analysis/intro_head_frames/scan1856.png `
+    extract/analysis/title_kage_uv_1853/pants.ppm extract/analysis/title_kage_uv_1853/uv_trace.png
+```
+
 The SDL software renderer loads the linked geometry and all referenced body
 textures for the 14 packages. The loader handles row-major rectangles (`0x09`)
 and twiddled rectangles (`0x0d`). Pai's body has a 128×64 ARGB4444 twiddled
@@ -1238,6 +1296,17 @@ lists with 24 visible and 8 hidden. The native clock uses three fields per
 TA list here, measured over the steady first shot. The software-renderer
 test checks both blink boundaries and coverage of all three regions without
 writing an image.
+
+The opening preview's clock begins at TA 149. In the cold-boot capture the
+prompt is absent at TA 149–151, present at 152–175 and 390–399, absent at
+400–407, and present again at 408. The preview's blink phase is aligned to
+those boundaries; in particular it draws the prompt at TA 397. Reproduce with:
+
+```powershell
+python tools/ta_split.py extract/analysis/intro_e2e_flycast/reference_ta.bin `
+    --sprite-texture 0x0003c800 397 399 400 407 408
+.\build\vf3nativeviewtest.exe --title-overlay
+```
 
 ### Authored camera in the SDL opening preview
 
@@ -1801,8 +1870,69 @@ them at `0x8C040010` from a model's shadow mesh (node +24). The SDL port does
 not run that routine: it replays the retail volume triangles, captured with
 `VF3_TITLE_SHADOW` and packed by `tools/title_head_parts.py --shadow`, and
 runs the parity test against its own stage depth. They are darkened before the
-fighters are drawn, so fighters never receive a shadow, and every stage surface
-is treated as a receiver.
+fighters are drawn, so fighters never receive a shadow.
+
+Retail marks receivers with PCW bit 7. In the TA 277, 2418 and 2420 logs only
+the floor models of `ST0C.POL` carry it (slots 0, 1, 3, 6, 7); the fighters,
+the other `ST0C` slots and the `ST0C_E` walls and flags never do
+(`tools/ta_shadow_receivers.py`). Slots 4 and 5 did not appear in those
+frames and are treated as non-receivers. The port keeps one receiver flag per
+opaque pixel (`VF3_ST0C_SHADOW_RECEIVERS`).
+
+### Stage flags and walls, vertex light, culling and filtering
+
+- `ST0C_E` slots 2..33 are 32 animation frames of one flag pole. `0x0C085C28`
+  draws eight poles; the frame table is `s16[128]` at `0x0C0F5850`
+  (slot = value - 3872), the positions `float3[8]` at `0x0C0F5974`. Counters
+  start random (`0x0C085BD4`) and add one per update mod 128; the captured
+  phases at TA 277 are `72,0,3,109,77,125,100,125`. Slots 0 and 1 are walls
+  (`0x0C08B1EA`), and retail fades them by camera side (`0x0C08B168`, alpha
+  array `0x0C0F71C8`). The opening preview now keeps the two alpha values and
+  queues faded walls after opaque geometry. At TA 150, with camera X -23.184,
+  the retail checkpoint shows wall 1 moving from 0.8 to 0.64, then 0.512;
+  wall 0 stays at 1. The exact update uses the float constants at
+  `0x0C08B31C..0x0C08B330` and the SH-4's round-toward-zero mode. At TA 173,
+  both the port and the reference hold wall 1 at `0x3e2bcc6e` (0.167772025).
+  A seek through `--title-field` replays prior
+  camera updates. The interactive fight uses the same rule on its preview
+  camera ticks; its timing has not yet been compared against a retail fight.
+  With the TA 173 camera and scanout 175, 2,271 pixels change when the wall
+  is allowed to fade. Their RGB mean absolute errors against the reference
+  decrease from 41.61/37.58/26.48 (forced opaque) to 22.82/22.78/20.60.
+  This is a same-shot comparison, not a pixel-exact result.
+
+  ```powershell
+  python tools/title_wall_probe.py extract/analysis/title_wall_probe_150
+  python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+      --hle-bios --reference-frame 177 --reference-state-ta 173 `
+      --reference-state-pc 0x0c08b24e --timeout 120 --out extract/analysis/title_wall_probe_173
+  python tools/state_ram.py extract/analysis/title_wall_probe_173/reference_state.bin 0x0c0f71c8 8
+  $env:SDL_VIDEODRIVER='dummy'; $env:SDL_AUDIODRIVER='dummy'; $env:VF3_TITLE_WALL_TRACE='1'
+  .\build\vf3port.exe --title-field 72 --capture extract/analysis/title_wall_probe_173/port.png
+  $env:VF3_TITLE_OPAQUE_WALLS='1'
+  .\build\vf3port.exe --title-field 72 --capture extract/analysis/title_wall_ta150/opaque173.png
+  Remove-Item Env:\VF3_TITLE_OPAQUE_WALLS
+  .\build\vf3port.exe --title-field 72 --capture extract/analysis/title_wall_ta150/fade173.png
+  python tools/pvr2_scanout.py extract/analysis/vf3_intro_flycast_landmarks/reference_pvr.bin.175 `
+      extract/analysis/title_wall_ta150/scan175.ppm --png
+  python tools/title_wall_compare.py extract/analysis/title_wall_ta150/scan175.png `
+      extract/analysis/title_wall_ta150/fade173.png extract/analysis/title_wall_ta150/opaque173.png
+  .\build\vf3nativeviewtest.exe --wall-alpha
+  ```
+- Vertex intensity (`0x0C0487A0`) is `0.5 + max(0, dot(normal, light))`, clamped
+  to 1 by the PVR. The stage light is `(-0.3369, 0.9415, 0)` (light object
+  `0x0C110E88`). The fighter light is a horizontal vector per opening shot,
+  read from the writes to `0x0C2A5F0C` (`vf3_opening_key_light`).
+  `tools/ta_light_check.py` matched 3552 of 3742 vertices of TA 277 within
+  0.002.
+- Every 3D polygon reaches the TA with ISP cull mode 2 or 3, chosen by polygon
+  bit 0. Linked strips carry no such bit; retail culls them on the CPU
+  (`0x0C056962..0x0C056A0C`), and mode 3 matches the captured winding.
+- The captured TSP words select bilinear filtering for nearly all polygons; the
+  port now samples every raster triangle bilinearly.
+- The film-strip side bars around TA 2412 to 2418 are the end of the portrait
+  transition, already drawn by the sprite track. A scanout numbered N shows TA
+  N-3, so comparing it against a later update hides or thins them.
 
 ## Reproduction
 
@@ -2810,6 +2940,9 @@ with the boot and AICA capture commands above.
   shadow receivers (`--shadowed`) or drawn over a scanout (`--overlay`).
 - `tools/draw_log_models.py`: POL models behind the submissions in a draw log.
 - `tools/pvr_fog_regs.py`: fog and shadow registers of PVR checkpoints.
+- `tools/ta_light_check.py`: the vertex light formula against TA intensities.
+- `tools/state_light_regs.py`: lighting registers from a register-only state.
+- `tools/ta_shadow_receivers.py`: shadow receivers by stage model slot.
 - `tools/title_track_info.py`: the shadow track, cloth capture and dropped
   attachments.
 - `tools/raster_probe.py`: the port's depth and shadow mask

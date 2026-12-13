@@ -11,10 +11,8 @@
  * pipeline the ARM7TDMI has.  Exception returns restore CPSR from SPSR and
  * let switch_bank() put the mode's registers back.
  */
-#include "sys/arm7.h"
+#include "sys/arm7_internal.h"
 
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #define FLAG_N 0x80000000u
@@ -24,58 +22,6 @@
 #define FLAG_I 0x00000080u
 #define FLAG_F 0x00000040u
 #define FLAG_T 0x00000020u
-
-/* flycast's arm-new.h interpreter bills a base 6 cycles per retired
- * instruction (its "clockTicks += 6" before per-class access work).  See
- * vf3_arm7_step. */
-#define VF3_ARM7_BASE_CYCLES 6u
-
-/* The executed-PC histogram (see arm7.h).  The firmware lives below 0x10000
- * and is 4-byte aligned ARM, so 64 KiB of uint32 is the whole instrumented
- * region.  g_pc_hist is the windowed histogram (reset each report); g_tot is
- * cumulative for the whole run, which is how the rare ring-command handlers
- * (fired once a field at most) stay visible. */
-static uint32_t g_pc_hist[0x4000u];
-static uint32_t g_tot[0x4000u];
-
-/* Optional sequential executed-PC log (VF3_ARMSEQ), for the melody-gap
- * root-cause work: when enabled, every retired instruction's PC is appended
- * to build/arm_seq.bin as one little-endian uint32, with a second pass gated
- * on VF3_ARMSEQLO/VF3_ARMSEGHI (in retired instruction-count, inclusive) so a
- * window can be captured.  g_seq is a FILE*, kept NULL unless armed. */
-static FILE *g_seq;
-static uint64_t g_seq_lo, g_seq_hi;
-static int g_seq_armed;
-static int g_seq_requested;
-
-static void seq_maybe_open(uint64_t icount)
-{
-    if (g_seq || g_seq_requested) return;
-    if (!getenv("VF3_ARMSEQ")) return;
-    g_seq_requested = 1;
-    const char *lo = getenv("VF3_ARMSEQLO"), *hi = getenv("VF3_ARMSEGHI");
-    g_seq_lo = lo ? strtoull(lo, NULL, 0) : 0;
-    g_seq_hi = hi ? strtoull(hi, NULL, 0) : UINT64_MAX;
-    g_seq = fopen("build/arm_seq.bin", "wb");
-    g_seq_armed = g_seq != NULL;
-    if (g_seq && icount > g_seq_hi)
-        g_seq_armed = 0;
-}
-
-static void seq_close(void)
-{
-    if (g_seq) fclose(g_seq);
-    g_seq = NULL;
-    g_seq_armed = 0;
-    g_seq_requested = 0;
-}
-
-void vf3_arm7_seq_close(void) { seq_close(); }
-
-void vf3_arm7_pc_hist_reset(void)
-{
-    memset(g_pc_hist, 0, sizeof(g_pc_hist));
-}
 
 /* ---------------------------------------------------------------- banking */
 
@@ -132,12 +78,12 @@ static void bus_write(vf3_arm7 *cpu, uint32_t address, uint32_t value, unsigned 
     if (cpu->bus.write) cpu->bus.write(cpu->bus.context, address, value, size);
 }
 
-static uint32_t fetch16(vf3_arm7 *cpu, uint32_t address)
+uint32_t vf3_arm7_fetch16(vf3_arm7 *cpu, uint32_t address)
 {
     return bus_read(cpu, address & ~1u, 2);
 }
 
-static uint32_t fetch32(vf3_arm7 *cpu, uint32_t address)
+uint32_t vf3_arm7_fetch32(vf3_arm7 *cpu, uint32_t address)
 {
     return bus_read(cpu, address & ~3u, 4);
 }
@@ -258,7 +204,7 @@ static void exception(vf3_arm7 *cpu, uint32_t vector, uint32_t mode,
 
 /* An exception is taken before the instruction at r15 executes; the handler
  * returns to it with SUBS PC, LR, #4, so LR is that address plus four. */
-static int take_exception(vf3_arm7 *cpu)
+int vf3_arm7_take_exception(vf3_arm7 *cpu)
 {
     const uint32_t next = cpu->r[15] + 4u;
     if (cpu->fiq_line && !(cpu->cpsr & FLAG_F)) {
@@ -968,167 +914,6 @@ static uint32_t thumb_execute(vf3_arm7 *cpu, uint32_t insn)
     return 1;
 }
 
-/* ------------------------------------------------- flycast's ARM7 dynarec --
- *
- * The reference's AICA ARM7 is not the arm-new.h interpreter.  The x64 build
- * compiles the firmware with the recompiler (core/build.h leaves FEAT_AREC at
- * DYNAREC_JIT, and tools/oracle/vf3armtrace.h records that "PC is assigned by
- * the x64 ARM compiler"), and its time model differs from the interpreter's
- * in three ways that matter to the audio:
- *
- *   - a block is charged once, when it is dispatched, with the sum of the
- *     *decoded* cost of the opcodes it fetched (arm7_rec.cpp compile():
- *     `cycles += last_op.cycles`, then arm7_rec_x64.cpp compile():
- *     `sub [CYCL_CNT], cycles`), and the timeslice and the FIQ are checked
- *     only at a block dispatch (arm7_rec_x64.cpp arm_dispatch);
- *   - an opcode's decoded cost is static: a condition-failed instruction
- *     still pays its class cost (a not-taken conditional branch costs 9, not
- *     6), and a single-register LDM/STM is rewritten to one LDR/STR and pays
- *     that rewrite's cost plus four;
- *   - the opcodes the recompiler cannot compile (MUL/MLA/SWP, BX, a
- *     multi-register LDM/STM, the conditional or flag-setting write of the
- *     PC, the coprocessor/SWI row) contribute nothing to the block and are
- *     billed by interpret() (arm-new.h) when they run.
- *
- * dynarec_op_cost() is decodeArmOp()'s `cycles` plus the two flags the block
- * builder acts on; dynarec_nop() is compile()'s NOP skip (a NOP still costs 6
- * and still counts toward the 32-opcode block limit).
- */
-
-static int dynarec_nop(uint32_t insn)
-{
-    return insn == 0u || insn == 0x41474553u;
-}
-
-static uint32_t dynarec_op_cost(uint32_t insn, int *fallback, int *sets_pc)
-{
-    const unsigned cond = insn >> 28;
-    const unsigned group = (insn >> 26) & 3u;
-    const unsigned op_type = (insn >> 21) & 0xFu;
-    const unsigned rd = (insn >> 12) & 0xFu;
-    const unsigned rn = (insn >> 16) & 0xFu;
-    const unsigned imm_op = (insn >> 25) & 1u;
-    const unsigned shift_imm = (insn >> 7) & 0x1Fu;
-    const unsigned shift_type = (insn >> 5) & 3u;
-    const unsigned set_flags = (insn >> 20) & 1u;
-    const int is_compare = op_type >= 8u && op_type <= 11u;
-    uint32_t cycles = 6u;
-
-    *fallback = 0;
-    *sets_pc = 0;
-    if (cond == 0xFu) {                 /* NV: the interpreter owns it */
-        *fallback = 1;
-        return 0u;
-    }
-
-    switch (group) {
-    case 0:                             /* data processing, multiply, swap */
-        if ((insn & 0x0FFFFFF0u) == 0x012FFF10u) {
-            *fallback = 1;              /* BX is handled by the interpreter */
-            *sets_pc = 1;
-            return 0u;
-        }
-        if ((op_type & 4u) == 0u && imm_op == 0u &&
-            (insn & (1u << 4)) != 0u && (insn & (1u << 7)) != 0u) {
-            *fallback = 1;              /* MUL, MLA, and SWP */
-            return 0u;
-        }
-        if (is_compare && set_flags == 0u) {
-            /* MSR / MRS: the register form of MSR pays one extra tick */
-            if ((insn & 0x0FBF0FFFu) == 0x010F0000u) return 6u;   /* MRS */
-            if ((insn & 0x0FB0FFF0u) == 0x0120F000u) return 7u;   /* MSR reg */
-            return 6u;                                            /* MSR imm */
-        }
-        if (imm_op == 0u && (insn & (1u << 4)) != 0u) cycles += 1u;
-        if (rd == 15u && !is_compare) {
-            const int plain_reg = imm_op == 0u &&
-                                  (insn & (1u << 4)) == 0u &&
-                                  shift_type == 0u && shift_imm == 0u;
-            if (op_type == 0xDu && plain_reg && set_flags == 0u) {
-                cycles += 3u;           /* MOV pc, rn -> B */
-                *sets_pc = 1;
-            } else if (cond != 0xEu || set_flags) {
-                *fallback = 1;          /* conditional/flag-setting PC write */
-                return 0u;
-            } else {
-                cycles += 1u;
-                *sets_pc = 1;
-            }
-        }
-        return cycles;
-
-    case 1: {                           /* LDR / STR */
-        const unsigned pre = (insn >> 24) & 1u;
-        const unsigned wb = (insn >> 21) & 1u;
-        const unsigned load = (insn >> 20) & 1u;
-        const unsigned imm12 = insn & 0xFFFu;
-        const unsigned write_back =
-            (wb || !pre) && rd != rn && (imm_op != 0u || imm12 != 0u);
-        if (load) {
-            if (rd == 15u) {
-                *sets_pc = 1;
-                if (cond != 0xEu) {
-                    *fallback = 1;
-                    return 0u;
-                }
-                cycles += 1u;
-            }
-            cycles += 4u;
-        } else {
-            cycles += 3u;
-        }
-        if (rn == 15u && write_back) {
-            *fallback = 1;
-            *sets_pc = 1;
-            return 0u;
-        }
-        if (imm_op && (insn & 0xFu) == 15u) {
-            *fallback = 1;
-            return 0u;
-        }
-        return cycles;
-    }
-
-    case 2:                             /* LDM/STM, B/BL */
-        if (imm_op) {
-            *sets_pc = 1;
-            return 9u;                  /* B / BL: base 6 + 3 */
-        }
-        {
-            const uint32_t list = insn & 0xFFFFu;
-            unsigned count = 0, first = 0, i;
-            for (i = 0; i < 16u; ++i)
-                if (list & (1u << i)) { ++count; first = i; }
-            if (!(insn & (1u << 22)) && count == 1u) {
-                /* compile()'s rewrite: one LDR/STR, immediate offset 4, and
-                 * the rewrite's own cost plus four */
-                const unsigned pre = (insn >> 24) & 1u;
-                const unsigned up = (insn >> 23) & 1u;
-                const unsigned wb = (insn >> 21) & 1u;
-                const unsigned load = (insn >> 20) & 1u;
-                const uint32_t rewrite =
-                    0x04000000u | (insn & 0xF0000000u) |
-                    (pre << 24) | (up << 23) | ((wb & pre) << 21) |
-                    (load << 20) | (rn << 16) | (first << 12) | 4u;
-                int inner_fb = 0, inner_pc = 0;
-                const uint32_t inner =
-                    dynarec_op_cost(rewrite, &inner_fb, &inner_pc);
-                if (inner_fb) *fallback = 1;
-                if (inner_pc) *sets_pc = 1;
-                return inner + 4u;
-            }
-            *fallback = 1;              /* interpret() bills it at runtime */
-            if ((list & 0x8000u) && (insn & (1u << 20))) *sets_pc = 1;
-            return 0u;
-        }
-
-    default:                            /* coprocessor / SWI */
-        *fallback = 1;
-        if (imm_op && (op_type & 8u)) *sets_pc = 1;
-        return 0u;
-    }
-}
-
 /* ---------------------------------------------------------------- API */
 
 void vf3_arm7_init(vf3_arm7 *cpu, const vf3_arm7_bus *bus)
@@ -1153,24 +938,15 @@ void vf3_arm7_reset(vf3_arm7 *cpu)
  * (vf3_arm7_step) and lets the dynarec's own static cost stand in for it
  * otherwise (vf3_arm7_run); the class charge this returns is what a fallback
  * opcode hands to interpret() on top of the base. */
-static uint32_t arm7_execute_fetched(vf3_arm7 *cpu, uint32_t insn)
+uint32_t vf3_arm7_execute_fetched(vf3_arm7 *cpu, uint32_t insn)
 {
     uint32_t spent;
 
-    seq_maybe_open(cpu->instructions);
-    if (g_seq_armed && cpu->instructions >= g_seq_lo &&
-        cpu->instructions <= g_seq_hi) {
-        uint32_t p = cpu->r[15];
-        fwrite(&p, 4, 1, g_seq);
-    }
+    vf3_arm7_trace_instruction(cpu);
 
     cpu->last_pc = cpu->r[15];
     cpu->last_insn = insn;
     cpu->trace_pc[cpu->trace_at++ & 63u] = cpu->r[15];
-    if (cpu->r[15] < 0x10000u) {
-        ++g_pc_hist[cpu->r[15] >> 2];
-        ++g_tot[cpu->r[15] >> 2];
-    }
 
     if (cpu->cpsr & FLAG_T) spent = thumb_execute(cpu, insn);
     else spent = arm_execute(cpu, insn);
@@ -1179,130 +955,10 @@ static uint32_t arm7_execute_fetched(vf3_arm7 *cpu, uint32_t insn)
     return spent;
 }
 
-uint32_t vf3_arm7_step(vf3_arm7 *cpu)
-{
-    uint32_t spent;
-
-    if (take_exception(cpu)) {
-        /* flycast's CPUFiq() (arm7.cpp line 323) switches mode and vectors
-         * without charging a tick; the handler's first fetched instruction
-         * carries the cost. */
-        ++cpu->instructions;
-        return 0;
-    }
-    if (cpu->cpsr & FLAG_T)
-        spent = arm7_execute_fetched(cpu, fetch16(cpu, cpu->r[15]));
-    else
-        spent = arm7_execute_fetched(cpu, fetch32(cpu, cpu->r[15]));
-    /* flycast's arm-new.h interpreter bills a base 6 cycles per retired
-     * instruction (line 1321) on top of the per-class access cost. */
-    spent += VF3_ARM7_BASE_CYCLES;
-    cpu->cycles += spent;
-    return spent;
-}
-
-uint32_t vf3_arm7_run(vf3_arm7 *cpu, uint32_t cycles)
-{
-    uint32_t spent_cycles = 0;
-
-    /* flycast's recompiler loop (arm7_rec_x64.cpp arm_dispatch): add the
-     * sample's budget, then dispatch whole blocks while the accumulator is
-     * positive.  The timeslice and the FIQ are looked at only between blocks,
-     * so a block may overshoot the budget by its own cost - and its cost is
-     * charged once, before it runs.  The leftover phase carries into the next
-     * sample. */
-    cpu->arm7_clock_ticks -= (int32_t)cycles;
-    while (cpu->arm7_clock_ticks < 0) {
-        uint32_t block = 0;
-        unsigned fetched = 0;
-
-        if (cpu->halted) break;
-        if (take_exception(cpu)) {
-            /* CPUFiq() charges nothing; the vector's block is charged when it
-             * is dispatched. */
-            ++cpu->instructions;
-            continue;
-        }
-        if (cpu->cpsr & FLAG_T) {
-            /* the recompiler is ARM-only: one instruction per dispatch, billed
-             * by the interpreter model */
-            block = VF3_ARM7_BASE_CYCLES +
-                    arm7_execute_fetched(cpu, fetch16(cpu, cpu->r[15]));
-        } else {
-            do {
-                int fallback = 0, sets_pc = 0;
-                const uint32_t insn = fetch32(cpu, cpu->r[15]);
-                const uint32_t static_cost =
-                    dynarec_op_cost(insn, &fallback, &sets_pc);
-                const uint32_t spent = arm7_execute_fetched(cpu, insn);
-                block += static_cost;
-                if (fallback)   /* interpret()'s own charge, base included */
-                    block += VF3_ARM7_BASE_CYCLES + spent;
-                ++fetched;
-                if (sets_pc && !dynarec_nop(insn)) break;
-            } while (fetched < 32u);
-        }
-        cpu->cycles += block;
-        cpu->arm7_clock_ticks += (int32_t)block;
-        spent_cycles += block;
-    }
-    return spent_cycles;
-}
-
 void vf3_arm7_set_irq(vf3_arm7 *cpu, int level) { cpu->irq_line = level != 0; }
 void vf3_arm7_set_fiq(vf3_arm7 *cpu, int level) { cpu->fiq_line = level != 0; }
 
 uint32_t vf3_arm7_reg(const vf3_arm7 *cpu, unsigned n)
 {
     return n < 16 ? cpu->r[n] : cpu->cpsr;
-}
-
-void vf3_arm7_pc_hist_dump(unsigned top)
-{
-    /* Rank the executed firmware PCs.  Selection sort over the hot ones is
-     * fine: the firmware is 16 KiB of addresses, so a scan is cheap. */
-    static char scanned[0x4000];
-    unsigned i;
-    static const uint32_t markers[] = {
-        0x62bc,  /* the ring-command dispatcher that A8..AB enter */
-        0x671c,  /* the non-A0 track-record walker */
-        0x6770,  /* the match arm of that walker */
-        0x5e70,  /* the sequencer step loop */
-        0x6944,  /* the stream routing entry after a match */
-        0x6990,  /* the stream-commit: writes the stream record + jump 5e64 */
-        0x69b8,  /* the active-marker store (strb sl,[r2,#0]) */
-        0x5f4c,  /* the sequencer note-dispatch jump table */
-        0x2454,  /* sequencer enqueue into FIFO 0xa400 (voice on) */
-        0x2474,  /* sequencer enqueue into FIFO 0xc200 (voice off/control) */
-        0x2578,  /* FIFO 0xc200 dequeue (the voice consumer) */
-        0x31e8, 0x3304, 0x1ee0, 0x1f04, 0x264c, 0x3580, 0x3650, /* voice writes */
-        0x6dc,   /* the generic echo path */
-        0x704,   /* the A0 echo path */
-        0xc20,   /* the ISR status==1 songstep branch */
-        0xc24,   /* songstep ISR body */
-        0xc54,   /* ISR -> 0x5d9c call */
-        0x5d9c,  /* song-step: decrements the per-channel note counters */
-    };
-    memset(scanned, 0, sizeof(scanned));
-    fprintf(stderr, "  markers:");
-    for (i = 0; i < sizeof(markers) / sizeof(markers[0]); ++i)
-        fprintf(stderr, " %04x:%u", markers[i],
-                g_tot[markers[i] >> 2]);
-    fprintf(stderr, " (tot)");
-    fprintf(stderr, "\n");
-    while (top--) {
-        uint32_t best = 0;
-        unsigned bi = (unsigned)-1;
-        for (i = 0; i < 0x4000u; ++i) {
-            if (scanned[i]) continue;
-            if (bi == (unsigned)-1 || g_pc_hist[i] > best) {
-                best = g_pc_hist[i];
-                bi = i;
-            }
-        }
-        if (bi == (unsigned)-1 || best == 0) break;
-        scanned[bi] = 1;
-        fprintf(stderr, "  arm pc %04x : %u\n", bi << 2, best);
-    }
-    vf3_arm7_pc_hist_reset();
 }

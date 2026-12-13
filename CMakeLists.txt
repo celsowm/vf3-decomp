@@ -221,6 +221,8 @@ add_library(vf3core STATIC
     src/sys/aica_model.c
     src/sys/aica_mixer.c
     src/sys/arm7.c
+    src/sys/arm7_timing.c
+    src/sys/arm7_trace.c
     src/sys/aica_arm.c
     src/fight/call_targets.c
     src/fight/actor_table_apply.c
@@ -6697,7 +6699,9 @@ if (VF3_NATIVE_PORT AND WIN32)
 endif()
 
 if (VF3_SDL3)
-    set(VF3SDL_SOURCES src/host/sdl3_host.c src/host/sdl3_input.c src/render/pvr2.c src/render/ta.c src/sys/frame_events.c src/host/irq_host.c)
+    set(VF3SDL_SOURCES src/host/sdl3_host.c src/host/sdl3_input.c src/host/sdl3_options.c
+        src/host/sdl3_audio.c src/render/pvr2.c src/render/pvr2_device.c
+        src/render/pvr2_texture.c src/render/ta.c src/sys/frame_events.c src/host/irq_host.c)
     add_executable(vf3sdl ${VF3SDL_SOURCES})
     target_link_libraries(vf3sdl PRIVATE vf3core SDL3::SDL3)
     add_dependencies(vf3sdl vf3assets)
@@ -6788,12 +6792,15 @@ add_executable(vf3nativematrix tests/native_matrix_replay.c src/native/matrix.c)
 target_include_directories(vf3nativematrix PRIVATE src/native)
 add_library(vf3nativeview STATIC
     src/native/fighter_view.c
+    src/native/fighter_raster.c
+    src/native/stage_view.c
     src/native/fight_camera.c
     src/native/akira_parts.c
     src/native/wolf_parts.c
     src/native/aim_math.c
     src/native/motion_aim.c
     src/native/motion_pose.c
+    src/native/motion_preview_rig.c
     src/native/halfword_frame.c
     src/native/aim_midpoints.c
     src/native/matrix_basis.c
@@ -7742,8 +7749,13 @@ if (VF3_NATIVE_PORT)
     target_include_directories(vf3dtpkplayer PUBLIC src/media PRIVATE src)
     target_link_libraries(vf3dtpkplayer PRIVATE vf3nativegame)
     add_executable(vf3port src/host/native_port_sdl3.c src/host/native_port_audio.c
+        src/host/native_port_assets.c src/host/native_port_title_assets.c src/host/native_port_title_scene.c
+        src/host/native_port_input.c src/host/native_port_options.c src/host/native_port_presentation.c
         src/host/native_port_hud.c src/host/native_port_sprites.c)
     target_link_libraries(vf3port PRIVATE vf3nativeview vf3assetpack vf3dtpkplayer)
+    add_executable(vf3nativeinputtest tests/native_port_input_replay.c src/host/native_port_input.c)
+    target_include_directories(vf3nativeinputtest PRIVATE src/host)
+    target_link_libraries(vf3nativeinputtest PRIVATE vf3nativeview)
     add_executable(vf3nativeaudiotest tests/native_port_audio_replay.c src/host/native_port_audio.c)
     target_include_directories(vf3nativeaudiotest PRIVATE src/host)
     target_link_libraries(vf3nativeaudiotest PRIVATE vf3nativeview vf3assetpack vf3dtpkplayer)
@@ -7913,7 +7925,8 @@ target_link_libraries(vf3introaicadispatch PRIVATE vf3core)
 
 # The PVR2 model: rasterise a captured TA command stream against the
 # reference's own PVR2 state.
-add_executable(vf3pvr tests/pvr2_render.c src/render/pvr2.c src/render/ta.c)
+add_executable(vf3pvr tests/pvr2_render.c src/render/pvr2.c src/render/pvr2_device.c
+               src/render/pvr2_texture.c src/render/ta.c)
 target_link_libraries(vf3pvr PRIVATE vf3core)
 
 add_executable(vf3frameevents tests/frame_events_replay.c src/sys/frame_events.c)

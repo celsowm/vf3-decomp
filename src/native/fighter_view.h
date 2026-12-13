@@ -24,6 +24,9 @@ typedef struct {
     size_t translucent_count, translucent_capacity;
     bool fog;          /* apply the Great Wall's PVR table fog */
     uint8_t *shadow;   /* modifier-volume bits, one byte per pixel */
+    const float *key_light; /* world light of the fighters; NULL = preview light */
+    uint8_t *receiver; /* opaque pixels that take shadows */
+    bool receiving;    /* the meshes drawn now are shadow receivers */
 } vf3_fighter_raster;
 
 typedef struct {
@@ -41,7 +44,11 @@ typedef struct {
     vf3_fighter_raster *raster;
     vf3_fighter_texture *cpu_textures;
     float *vertex_depth;
+    uint32_t shadow_receivers; /* stage model slots that take shadows */
 } vf3_fighter_view;
+
+/* ST0C floor models; see the receiver note in docs/re/boot_sdl_intro.md. */
+#define VF3_ST0C_SHADOW_RECEIVERS (1u << 0 | 1u << 1 | 1u << 3 | 1u << 6 | 1u << 7)
 
 enum {
     VF3_NATIVE_BONE_COUNT = 23,
@@ -212,6 +219,14 @@ float vf3_stage_height(const vf3_stage_heightmap *map, float x, float z);
 bool vf3_stage_title_position(const vf3_stage_heightmap *terrain,
     const vf3_title_placement *placement, float position[3]);
 
+/* The fighters' world light in the opening at TA `ta`. */
+const float *vf3_opening_key_light(uint32_t ta);
+
+/* Update the two ST0C wall alphas after drawing, using the retail camera test. */
+void vf3_st0c_wall_alpha_step(float alpha[2], float camera_x);
+/* The eight animated flags of ST0C_E at TA `ta` of the opening's clock. */
+bool vf3_stage_view_draw_flags(SDL_Renderer *renderer, vf3_fighter_view *view,
+    const vf3_stage_camera *camera, uint32_t ta, const float wall_alpha[2]);
 /* Anchors have already converted world Z to camera-space Z. */
 vf3_stage_camera vf3_stage_camera_track(vf3_stage_camera camera,
     const vf3_stage_heightmap *terrain, const float anchors[2][3],

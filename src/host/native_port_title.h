@@ -1,0 +1,94 @@
+#ifndef VF3_NATIVE_PORT_TITLE_H
+#define VF3_NATIVE_PORT_TITLE_H
+
+#include "native_port_assets.h"
+#include "fighter_view.h"
+#include "motion_pose.h"
+#include "pose_data.h"
+#include "title_records.h"
+#include <SDL3/SDL.h>
+
+enum { TITLE_PAIR_COUNT = 6, TITLE_FIRST_TA = 149, TITLE_COSTUME_COUNT = 22 };
+enum { TITLE_CLOTH_NODES = 8, TITLE_CLOTH_HEADER_BYTES = 8, TITLE_CLOTH_RECORD_BYTES = 84,
+       TITLE_CLOTH_ROW = 1 };
+enum { TITLE_HEAD_HEADER_BYTES = 8, TITLE_HEAD_RECORD_BYTES = 72, TITLE_BODY_SLOT = 0x8000 };
+
+typedef struct {
+    const char *suffix;
+    uint8_t kind, pair, body_start;
+    uint16_t idle;
+} title_costume;
+extern const title_costume title_costumes[TITLE_COSTUME_COUNT];
+
+typedef struct {
+    vf3_fighter_view body, head;
+    vf3_fighter_mesh_draw *draws;
+    size_t capacity;
+} title_costume_view;
+
+typedef struct {
+    vf3_fighter_view view;
+    struct { uint32_t head, node, base, count; uint8_t chain; } nodes[TITLE_CLOTH_NODES];
+    unsigned node_count;
+} title_cloth_view;
+
+typedef struct {
+    uint16_t motion, frame, successor, loop_start;
+    MtHeadCursor events, initial_events;
+    MtMotionView view;
+    vf3_native_motion_stream stream;
+    vf3_native_motion_post_state post;
+    float channels[VF3_NATIVE_MOTION_CHANNELS];
+    float previous[VF3_NATIVE_MOTION_CHANNELS];
+    float loop_end[VF3_NATIVE_MOTION_CHANNELS];
+    bool reflected, request_flip, transition, posed, loop_prepared, reflect_seed;
+} title_clip;
+
+typedef struct {
+    title_clip clip;
+    vf3_title_placement placement;
+    vf3_native_hand_blend hands[2];
+    size_t placement_row;
+    unsigned next_placement, next_cue;
+    uint16_t reaction_request;
+    uint32_t pose_flags;
+    vf3_title_pose_adjustments aim;
+    bool recorded_pose;
+} title_actor_state;
+
+typedef struct {
+    title_costume_view costumes[TITLE_COSTUME_COUNT];
+    loaded_asset motions[TITLE_PAIR_COUNT];
+    MtFile mt[TITLE_PAIR_COUNT];
+    loaded_asset collision, motion_events;
+    vf3_stage_heightmap terrain;
+    void *travel_data;
+    vf3_title_travel travel;
+    loaded_asset head_parts, cloth_parts, shadows;
+    title_cloth_view cloth[TITLE_COSTUME_COUNT];
+    title_actor_state actors[2];
+    size_t pair;
+    unsigned tick;
+} title_cast;
+
+uint32_t vf3_title_head_word(const unsigned char *record);
+uint32_t vf3_title_cloth_record_bytes(const unsigned char *record);
+bool vf3_title_load_head_parts(const char *archive, loaded_asset *parts);
+bool vf3_title_load_cloth_track(const char *archive, loaded_asset *parts);
+bool vf3_title_load_shadows(const char *archive, loaded_asset *shadows);
+bool vf3_title_draw_shadows(vf3_fighter_raster *raster, const loaded_asset *shadows, uint64_t ta);
+bool vf3_title_load_travel(const char *archive, const vf3_title_data *data, title_cast *cast);
+bool vf3_title_load_cast(SDL_Renderer *renderer, const vf3_asset_pack *pack,
+    vf3_fighter_raster *raster, const vf3_title_data *data, title_cast *cast);
+void vf3_title_free_cast(title_cast *cast);
+bool vf3_title_pair_time(const vf3_title_data *data, const vf3_title_travel *travel,
+    uint64_t fields, size_t *pair, uint16_t *local_time);
+bool vf3_title_sample_camera(const vf3_title_data *data, size_t pair, uint16_t time,
+    vf3_stage_camera *camera);
+bool vf3_title_sample_cast(const vf3_title_data *data, title_cast *cast,
+    vf3_native_pose_workspace *workspace, size_t pair, uint16_t time);
+bool vf3_title_draw_actor(SDL_Renderer *renderer, vf3_fighter_raster *raster,
+    title_cast *cast, vf3_native_pose_workspace *workspace,
+    const vf3_stage_camera *camera, uint16_t time, uint64_t ta, unsigned actor, bool trace);
+
+#endif

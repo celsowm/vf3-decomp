@@ -69,10 +69,11 @@ bool vf3_port_title_overlay(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Text
     const float left = ((float)width - 640.0f * scale) * 0.5f;
     /* The TA 220 title sprites use bilinear filtering and vertically descending V.
      * During the 3D title sequence the reference submits 24 on and 8 off
-     * at one TA list per three NTSC fields. */
+     * at one TA list per three NTSC fields. The opening starts at TA 149;
+     * the reference has the prompt hidden at TA 149..151 and 400..407. */
     const bool ok = SDL_SetTextureScaleMode(atlas, SDL_SCALEMODE_LINEAR) &&
         SDL_SetTextureScaleMode(wordmark, SDL_SCALEMODE_LINEAR) &&
-        ((tick / 3u) % 32u >= 24u || title_sprite(renderer, atlas, scale, left,
+        (((tick / 3u + 29u) % 32u) >= 24u || title_sprite(renderer, atlas, scale, left,
             (SDL_FRect){206.399979f, 397.999969f, 237.35997f, 28.75f},
             (SDL_FRect){0.15625f, 0.375f, 0.359375f, -0.046875f})) &&
         title_sprite(renderer, credits, scale, left,
@@ -178,3 +179,91 @@ void vf3_port_hud_status(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Texture
     if (fight->phase == VF3_NATIVE_ROUND_END)
         round_result(&hud, fight->round_result);
 }
+
+static void color(SDL_Renderer *r, uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha)
+{
+    SDL_SetRenderDrawColor(r, red, green, blue, alpha);
+}
+
+static void fill(SDL_Renderer *r, float x, float y, float w, float h)
+{
+    SDL_FRect rect = { x, y, w, h };
+    SDL_RenderFillRect(r, &rect);
+}
+
+/* Compact 5x7 font for the fight HUD and controls. */
+static const uint8_t font[40][5] = {
+    {0x7e,0x11,0x11,0x11,0x7e}, {0x7f,0x49,0x49,0x49,0x36},
+    {0x3e,0x41,0x41,0x41,0x22}, {0x7f,0x41,0x41,0x22,0x1c},
+    {0x7f,0x49,0x49,0x49,0x41}, {0x7f,0x09,0x09,0x09,0x01},
+    {0x3e,0x41,0x49,0x49,0x7a}, {0x7f,0x08,0x08,0x08,0x7f},
+    {0x00,0x41,0x7f,0x41,0x00}, {0x20,0x40,0x41,0x3f,0x01},
+    {0x7f,0x08,0x14,0x22,0x41}, {0x7f,0x40,0x40,0x40,0x40},
+    {0x7f,0x02,0x0c,0x02,0x7f}, {0x7f,0x04,0x08,0x10,0x7f},
+    {0x3e,0x41,0x41,0x41,0x3e}, {0x7f,0x09,0x09,0x09,0x06},
+    {0x3e,0x41,0x51,0x21,0x5e}, {0x7f,0x09,0x19,0x29,0x46},
+    {0x46,0x49,0x49,0x49,0x31}, {0x01,0x01,0x7f,0x01,0x01},
+    {0x3f,0x40,0x40,0x40,0x3f}, {0x1f,0x20,0x40,0x20,0x1f},
+    {0x3f,0x40,0x38,0x40,0x3f}, {0x63,0x14,0x08,0x14,0x63},
+    {0x07,0x08,0x70,0x08,0x07}, {0x61,0x51,0x49,0x45,0x43},
+    {0x3e,0x51,0x49,0x45,0x3e}, {0x00,0x42,0x7f,0x40,0x00},
+    {0x42,0x61,0x51,0x49,0x46}, {0x21,0x41,0x45,0x4b,0x31},
+    {0x18,0x14,0x12,0x7f,0x10}, {0x27,0x45,0x45,0x45,0x39},
+    {0x3c,0x4a,0x49,0x49,0x30}, {0x01,0x71,0x09,0x05,0x03},
+    {0x36,0x49,0x49,0x49,0x36}, {0x06,0x49,0x49,0x29,0x1e},
+    {0x00,0x36,0x36,0x00,0x00}, {0x00,0x60,0x60,0x00,0x00},
+    {0x08,0x08,0x08,0x08,0x08}, {0x00,0x08,0x3e,0x08,0x00}
+};
+
+static int glyph_index(char c)
+{
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= '0' && c <= '9') return 26 + c - '0';
+    if (c == ':') return 36;
+    if (c == '.') return 37;
+    if (c == '-') return 38;
+    if (c == '+') return 39;
+    return -1;
+}
+
+static void text(SDL_Renderer *r, int x, int y, int scale, const char *s)
+{
+    for (; *s; ++s, x += 6 * scale) {
+        const int index = glyph_index(*s);
+        if (index < 0) continue;
+        for (int col = 0; col < 5; ++col)
+            for (int row = 0; row < 7; ++row)
+                if ((font[index][col] >> row) & 1u)
+                    fill(r, (float)(x + col * scale), (float)(y + row * scale),
+                         (float)scale, (float)scale);
+    }
+}
+
+void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *hud, SDL_Texture *hud_font,
+                      const vf3_native_fight *fight, unsigned fps, int width, int height)
+{
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+    vf3_port_hud_status(r, hud, hud_font, fight,
+                       (fight->timer_frames + fps - 1u) / fps, width, height);
+    if (fight->phase == VF3_NATIVE_FIGHT || fight->phase == VF3_NATIVE_ROUND_END) {
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        color(r, 12, 24, 34, 215);
+        fill(r, 0, 502, width, 38);
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+    }
+    if (fight->phase == VF3_NATIVE_ROUND_END) {
+        color(r, 242, 238, 218, 255);
+        text(r, 310, 514, 2, fight->round_result == VF3_NATIVE_RESULT_DRAW
+             ? "ENTER OR WAIT TO REPLAY ROUND" : "ENTER OR WAIT FOR NEXT ROUND");
+    } else if (fight->phase == VF3_NATIVE_MATCH_END) {
+        color(r, 255, 222, 153, 255);
+        text(r, fight->player.rounds > fight->cpu.rounds ? 359 : 365, 220, 5,
+             fight->player.rounds > fight->cpu.rounds ? "YOU WIN MATCH" : "CPU WINS MATCH");
+        color(r, 242, 238, 218, 255);
+        text(r, 389, 275, 2, "ENTER REMATCH - R RESTART");
+    } else {
+        color(r, 221, 219, 202, 255);
+        text(r, 144, 514, 2, "ARROWS MOVE   Z PUNCH   X KICK   C GUARD   V THROW   R RESTART");
+    }
+}
+
