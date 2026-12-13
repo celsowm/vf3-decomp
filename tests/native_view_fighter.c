@@ -77,7 +77,9 @@ static int slot_was_projected(const vf3_fighter_view *view, uint32_t slot)
     size_t visited = 0;
     for (uint32_t i = 0; i < view->scene.mesh_count; ++i) {
         const PolMesh *mesh = &view->scene.meshes[i];
-        if (mesh->slot_index != slot)
+        const unsigned mesh_slot = mesh->linked && mesh->chain < VF3_FACE_SLOT_COUNT &&
+            view->face_slot_by_chain[mesh->chain] ? view->face_slot_by_chain[mesh->chain] : mesh->slot_index;
+        if (mesh_slot != slot)
             continue;
         for (uint32_t j = 0; j < mesh->index_count; ++j) {
             const uint32_t vertex = view->scene.indices[mesh->first_index + j];
@@ -219,7 +221,14 @@ int check_fighter_assembly(SDL_Renderer *renderer, vf3_asset_pack *pack)
     raster.actor_scale = 4.2f;
     raster.actor_depth = 22.0f;
     for (int wolf = 0; wolf <= 1; ++wolf) {
-        if (load_view(renderer, pack, wolf ? "MKAO_WO2" : "MKAO_AKI", &raster, &head) != 0 ||
+        blob pol = {0}, tex = {0};
+        const bool head_ready = load(pack, wolf ? "MKAO_WO2.POL" : "MKAO_AKI.POL", &pol) == 0 &&
+            load(pack, wolf ? "MKAO_WO2.TEX" : "MKAO_AKI.TEX", &tex) == 0 &&
+            pol.size <= UINT32_MAX && vf3_fighter_view_init_faces(renderer, pol.data,
+                (uint32_t)pol.size, tex.data, tex.size, &raster, 0x0fu << 4, &head) == 0;
+        release(&tex);
+        release(&pol);
+        if (!head_ready ||
             load_view(renderer, pack, wolf ? "ROB_WO2" : "ROB_AKI", &raster, &body) != 0)
             goto done;
 
@@ -277,21 +286,26 @@ int check_fighter_assembly(SDL_Renderer *renderer, vf3_asset_pack *pack)
                             goto done;
                 }
                 const bool knockout = pose == VF3_NATIVE_POSE_KNOCKOUT;
-                if ((knockout || pose == VF3_NATIVE_POSE_GUARD || pose == VF3_NATIVE_POSE_PUNCH) &&
-                    tick == 8u) {
+                const bool blink = pose == VF3_NATIVE_POSE_IDLE && tick >= 8u && tick < 12u;
+                if (blink || ((knockout || pose == VF3_NATIVE_POSE_GUARD ||
+                                pose == VF3_NATIVE_POSE_PUNCH) && tick == 8u)) {
                     vf3_fighter_raster_clear(&raster);
                     for (uint32_t i = 0; i < head.scene.vertex_count; ++i)
                         head.vertex_depth[i] = NAN;
                     for (uint32_t i = 0; i < body.scene.vertex_count; ++i)
                         body.vertex_depth[i] = NAN;
-                    head.face_slot = animation.face_slot;
+                    const unsigned face = blink ? tick - 4u : knockout ? 14u : 1u;
+                    head.face_slot = (uint8_t)face;
                     const int result = wolf
                         ? vf3_native_wolf_draw(renderer, &head, &body, &fighter, matrices,
                                                 NULL, 480.0f, 310.0f, 180.0f)
                         : vf3_native_akira_draw(renderer, &head, &body, &fighter, matrices,
                                                 NULL, 480.0f, 310.0f, 180.0f);
-                    if (result != 0 || (!wolf && !akira_shoulders_meet_torso(&body)) ||
-                        !slot_was_projected(&head, knockout ? 14u : 1u)) {
+                    const uint16_t eye_turns[2][2] = {{2048, 1024}, {1024, 2048}};
+                    const int eyes = vf3_fighter_view_draw_eyes(renderer, &head, &fighter, matrices,
+                        NULL, wolf ? 20u : 0u, eye_turns, 480.0f, 310.0f, 180.0f);
+                    if (result != 0 || eyes != 0 || (!wolf && !akira_shoulders_meet_torso(&body)) ||
+                        !slot_was_projected(&head, face) || !slot_was_projected(&head, 16u)) {
                         fprintf(stderr, "face or shoulder projection failed for kind %u pose %u\n",
                                 fighter.fighter_kind, pose);
                         goto done;

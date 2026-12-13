@@ -2,6 +2,58 @@
  * (event decode, turn blend and wrist matrices). */
 #include "native_view_support.h"
 
+int check_fight_gaze(const char *path)
+{
+    FILE *samples = fopen(path, "r");
+    if (!samples)
+        return 1;
+    unsigned costume, compared = 0, actors = 0;
+    int maximum_error = 0;
+    while (fscanf(samples, "%u", &costume) == 1) {
+        float head[16], target[3];
+        uint16_t turns[2][2];
+        int expected[4];
+        if (costume != 0 && costume != 20)
+            goto failed;
+        for (unsigned i = 0; i < 16; ++i)
+            if (fscanf(samples, "%f", &head[i]) != 1)
+                goto failed;
+        for (unsigned i = 0; i < 3; ++i)
+            if (fscanf(samples, "%f", &target[i]) != 1)
+                goto failed;
+        for (unsigned i = 0; i < 4; ++i) {
+            int previous;
+            if (fscanf(samples, "%d", &previous) != 1)
+                goto failed;
+            turns[i / 2][i % 2] = (uint16_t)previous;
+        }
+        for (unsigned i = 0; i < 4; ++i)
+            if (fscanf(samples, "%d", &expected[i]) != 1)
+                goto failed;
+
+        vf3_native_eye_gaze_step(head, target, costume, false, turns);
+        for (unsigned i = 0; i < 4; ++i) {
+            const int error = abs((int16_t)turns[i / 2][i % 2] - expected[i]);
+            if (error > 1)
+                goto failed;
+            if (error > maximum_error)
+                maximum_error = error;
+        }
+        actors |= costume ? 2u : 1u;
+        ++compared;
+    }
+    if (!feof(samples) || actors != 3)
+        goto failed;
+    fclose(samples);
+    printf("Fight gaze: %u Flycast updates, maximum error %d turn unit.\n", compared, maximum_error);
+    return 0;
+
+failed:
+    fclose(samples);
+    fprintf(stderr, "Fight gaze differs at sample %u.\n", compared + 1);
+    return 1;
+}
+
 int check_fight_faces(const char *archive)
 {
     vf3_asset_pack pack;
@@ -25,19 +77,26 @@ int check_fight_faces(const char *archive)
         bank.mothead_size = head.size;
         if (vf3_native_motion_player_step(&player, &bank, &fighter) != 0 || player.face_slot)
             goto done;
+        static const uint8_t blink[] = {4, 5, 6, 7, 6, 5, 4, 4, 1};
+        const unsigned first = i ? 141u : 95u;
+        for (unsigned tick = 0; tick < SDL_arraysize(blink); ++tick)
+            if (vf3_native_fight_face_slot(&player, first + tick, i, true) != blink[tick])
+                goto done;
         fighter.pose = VF3_NATIVE_POSE_KNOCKOUT;
         if (vf3_native_motion_player_step(&player, &bank, &fighter) != 0 ||
             player.motion_id != knockout[i] || player.face_frame != 1 || player.face_slot != 14)
+            goto done;
+        if (vf3_native_fight_face_slot(&player, first + 3, i, true) != 14)
             goto done;
         fighter.pose_frame = 16;
         if (vf3_native_motion_player_step(&player, &bank, &fighter) != 0 || player.face_slot != 14)
             goto done;
     }
-    puts("Akira and Wolf: their MOTHEAD knockout events select face slot 14 at frame 1.");
+    puts("Akira and Wolf: their MOTHEAD knockout events select face slot 14 at frame 1. The blink preview preserves the authored sequence.");
     result = 0;
 done:
     if (result)
-        fprintf(stderr, "fight faces: knockout face event mismatch\n");
+        fprintf(stderr, "fight faces: blink or knockout face event mismatch\n");
     release(&head);
     release(&motions);
     vf3_asset_pack_close(&pack);

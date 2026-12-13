@@ -670,6 +670,22 @@ static void step_fight_face(vf3_native_motion_player *player, const vf3_native_m
     }
 }
 
+uint8_t vf3_native_fight_face_slot(const vf3_native_motion_player *player,
+                                   unsigned round_tick, unsigned actor, bool active)
+{
+    const uint8_t face = player->face_slot ? player->face_slot : 1;
+    /* Both recorded opening blinks use this eight-tick sequence. The
+     * interactive preview repeats it on staggered local round clocks. */
+    static const uint8_t blink[] = {4, 5, 6, 7, 6, 5, 4, 4};
+    const unsigned start = actor ? 141u : 95u;
+    if (active && face == 1 && round_tick >= start) {
+        const unsigned phase = (round_tick - start) % 240u;
+        if (phase < sizeof blink)
+            return blink[phase];
+    }
+    return face;
+}
+
 int vf3_native_motion_player_step(vf3_native_motion_player *player,
     const vf3_native_motion_bank *bank, const vf3_native_fighter *fighter)
 {

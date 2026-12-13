@@ -188,6 +188,11 @@ int vf3_fighter_view_draw_queued(SDL_Renderer *renderer, const vf3_fighter_mesh_
     const vf3_fighter_mesh_seam seams[VF3_NATIVE_ATTACHMENT_COUNT],
     float center_x, float ground_y, float scale);
 
+int vf3_fighter_view_draw_eyes(SDL_Renderer *renderer, vf3_fighter_view *view,
+    const vf3_native_fighter *fighter, const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
+    const float scene_matrix[16], unsigned costume, const uint16_t turns[2][2],
+    float center_x, float ground_y, float scale);
+
 int vf3_fighter_view_draw_attachment_mesh(
     SDL_Renderer *renderer, vf3_fighter_view *view,
     const vf3_native_fighter *fighter, uint32_t mesh_index,
