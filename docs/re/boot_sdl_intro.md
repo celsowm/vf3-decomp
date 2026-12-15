@@ -101,6 +101,70 @@ first fragment at that pixel, while the capture has the second. TA 318 now
 has zero channel errors above 8. Translucent modifier volumes and a complete
 cold-boot comparison remain open.
 
+An experiment evaluated the shader expression with host `float` operations
+(`log2f(1 + max(100000*z, -0.999999))/34`) instead of the current double
+intermediate. The same seven TA/VRAM replays gave pixel differences
+`0, 13, 78, 24, 26, 26, 14`, versus `0, 13, 77, 24, 26, 23, 14` for the
+existing path; the maximum error in TA 318 rose from 8 to 28 and the TA 263
+depth conflict remained. The experiment was reverted. Shader source precision
+alone does not establish the OpenGL implementation's depth quantization.
+
+### Character selection reference replay
+
+The reference capture tool can now record the Maple poll script and TA / PVR
+checkpoints in the same run. It forces the interpreter for this combined mode
+because the TA observer is initialized there. A cold boot using
+`tools/vf3_arcade_menu_polls.txt` reaches scene 5, the retail **SELECT 3
+CHARACTERS** screen. At TA 298 the title trace says scene 5, substate 0,
+countdown 18; the latest preceding Maple observation is poll 862, game frame
+279. At TA 348 the trace says scene 5, substate 1, countdown -32; the latest
+preceding poll is 912, game frame 329. The PVR checkpoints at 300 and 350
+show the same Akira portrait, information and character grid, with the first
+selection marked by the latter checkpoint.
+
+`tools/frontend_video_replay.py` replays the captured TA list into the same
+PVR state and compares its scanout with Flycast. TA 298 against scanout 300
+differs in 292/304,640 pixels, maximum channel error 168; TA 348 against
+scanout 350 differs in 384/304,640, maximum 240. The following TA lists
+(299/349) differ in 18,071/11,939 pixels respectively, which supports the
+two-frame pairing but does not prove the live SDL produces those commands.
+In both replays the SDL presentation readback is identical to its own PVR
+scanout, including black borders. These measurements cover reference TA
+playback, not the live boot-to-selection path.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --arcade-trace --arcade-pad tools/vf3_arcade_menu_polls.txt `
+    --reference-frame 400 --pvr-checkpoint 250 --pvr-checkpoint 300 `
+    --pvr-checkpoint 350 --reference-title --timeout 70 `
+    --out extract/analysis/menu_ref_arcade_select
+python tools/frontend_video_replay.py extract/analysis/menu_ref_arcade_select `
+    --ta 298 --scanout 300 --out extract/analysis/menu_replay_298 --sdl build/vf3sdl.exe
+python tools/frontend_video_replay.py extract/analysis/menu_ref_arcade_select `
+    --ta 348 --scanout 350 --out extract/analysis/menu_replay_348 --sdl build/vf3sdl.exe
+```
+
+The replay exits 1 when pixels differ, even if SDL presentation matches.
+
+`--ties` re-renders the frame with point-sampled coordinates shifted by
+0.001 texel in each direction. At TA 298, 221 of the 292 differing pixels
+are reproduced by a neighbouring texel; at TA 348, 270 of 384. The other 71
+and 114 differ by at most 8 in a channel, one RGB565 step. The
+full-width rows 23, 167 and 403 and most of rows 470/475 are sprites scaled
+by about 1.25 whose sample lands exactly on a texel boundary after subpixel
+snapping. The reference takes the texel below at rows 23, 167, 403 and 470,
+and takes either one at row 475 depending on the glyph's V tile, so a
+constant bias does not reproduce it.
+
+Two explanations were tested and not adopted. `pvr2_filter_probe` shows the
+local GPU's D3D11 point sampler truncates (the upper texel starts exactly at
+the boundary), so rounding coordinates to 1/256 texel is not supported; this
+does not measure the OpenGL projective divide. Forming `uv*z` in float
+before interpolation, as Flycast's vertex shader does, gave 290 and 381 here (from 292 and 384)
+but moved the seven intro checkpoints from 177 to 182 differences
+(`0, 11, 80, 20, 31, 28, 12`), so it was reverted. These ties are a property
+of the Flycast/OpenGL reference; they are not evidence about PVR2 hardware.
+
 The replay returns 1 when a frame differs from Flycast.
 
 ```powershell
@@ -152,6 +216,461 @@ median versus 13,345,472 in Flycast, so the render-end deadline alone does
 not account for the cadence gap. Its 349,485 PCM frames matched the
 earlier SDL boot, while 19,977 of the first 20,000 stereo frames aligned
 at first sound still differ from Flycast.
+
+### Fade to white and the title screen
+
+The demo (scene 3, substate 5) ends at TA 4586 of the cold REIOS boot. TA
+index here is the captured list number; `vf3port` numbers the same pictures
+one lower (its TA 4497 matches list 4498, and its prompt blink was already in
+that convention).
+
+| Captured list | What retail draws |
+|---|---|
+| 4554–4577 | Table fog goes to white: `FOG_COL_RAM` turns `0xffffff`, and both `FOG_DENSITY` and the 128 table entries change on every list until the density is 0 and every entry is 255. |
+| 4587 | White with the centred copyright line only. |
+| 4588–4594 | Logo zoom from `CP_TITL.BIN` page 1: each list adds a copy 319.92×240 smaller (6 copies, 2559×1920 down to 959.76×720), point sampled. |
+| 4595 | White and copyright. |
+| 4596 on | Full `CP_TITL.BIN` page 0, bilinear, alpha 5, 5, 13, 21, … in steps of 8 to 255. |
+| until 4907 | Substate 7 counts 320 down, one list per field, then substates 8 and 9 load the idle fight on ST01. |
+
+Both texture pages match `CP_TITL.BIN` in VRAM byte for byte (`0x2f1800`
+page 0, `0x6f2c80` page 1). "Press Start" keeps its 24-on, 8-off cycle: on
+the card it shows when `(list - 121) % 32 < 24`, from list 4588.
+
+`src/host/native_port_title_card.c` draws the card and
+`src/native/opening_fade_fog.inc` holds the measured registers, generated by
+`tools/opening_fade_fog.py`. Scanout N shows list N−2 rendered with the
+registers of snapshot N−1 (list 4568 with snapshot 4569 reproduces scanout
+4570 but for 5 pixels). The preview stays on the card after the 320 fields
+because the idle fight is not ported.
+
+`vf3port` against scanouts of lists 4498, 4568, 4582, 4588, 4598, 4618, 4638
+and 4904, with the port picture cut to RGB565 and scaled from its 960×540
+window to 640×480, gave mean absolute RGB errors of 2.61, 2.36, 0.86, 3.14,
+0.55, 1.50, 2.70 and 2.70. This compares the 3D renderer's preview with
+Flycast; it is not pixel parity.
+
+```powershell
+function Capture($out, $last, $lists) {
+    python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+        --hle-bios --reference-title --reference-frame $last --timeout 1500 `
+        --out "extract/analysis/$out" ($lists | ForEach-Object { '--pvr-checkpoint', $_ })
+}
+Capture intro_fade_dense_a 4567 (4552..4566)
+Capture intro_fade_dense_b 4579 (4567..4578)
+Capture intro_end_ref 4930 (4500,4570,4584,4590,4600,4620,4640,4660,4700,4750,4800,4850,4900,4906,4915)
+python tools/opening_fade_fog.py extract/analysis/intro_fade_dense_a `
+    extract/analysis/intro_fade_dense_b --first 4552 --last 4578 --out src/native/opening_fade_fog.inc
+# List L is port field (L-150)*3 in the demo, and 13311 + (L-4587) on the card.
+.\build\vf3port.exe --title-field 13342 --capture extract/analysis/title_card_4618.png
+```
+
+### Main menu in the standalone port
+
+The cold Flycast main-menu cycle enters scene 23 at poll 699 and draws Team
+Battle Mode first. The Down pulse at poll 710 changes to Normal Mode. Later
+pulses visit Training Mode, VS Records, History and Options before wrapping
+to Team Battle Mode. The Up pulses traverse those entries in reverse.
+
+TA lists 212, 234, 259, 284, 309 and 334 supply the sprite bounds and UVs
+for those six entries. The background is the first 524,288 bytes of
+`CP_TITL.BIN` at VRAM64 `0x2e4000`. The arrows and labels use 131,072 bytes
+from `CP_ASC.BIN+0x48000` at VRAM64 `0x5a9880`. Both ranges match the
+scanout-236 VRAM snapshot byte for byte. Black table fog at reciprocal
+depth 1/300 gives the title page a retained RGB multiplier of 0.20414.
+The labels bypass fog.
+
+`vf3port` uses these quads with the existing title and font textures from the
+VFA. It opens the menu immediately on Start. Normal Mode opens character
+selection. The retail transition animation, menu sounds and the other modes
+remain open. Cancel returns to the paused opening and the completed match
+accepts X or controller East to return to the menu.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --arcade-trace --arcade-pad tools/vf3_main_menu_polls.txt `
+    --reference-frame 560 --reference-title --timeout 120 `
+    --pvr-checkpoint 236 --pvr-checkpoint 261 --pvr-checkpoint 286 `
+    --pvr-checkpoint 311 --pvr-checkpoint 336 --pvr-checkpoint 511 `
+    --out extract/analysis/menu_ref_main_cycle
+python tools/native_menu_replay.py extract/analysis/menu_ref_main_cycle
+```
+
+The standalone replay drives the title through the normal input loop with
+SDL's dummy drivers. All six rendered labels are closest to the correct
+retail checkpoint. Full-aperture mean absolute RGB errors range from 3.17 to
+3.36 on an 8-bit scale, after scaling the port's 720×540 aperture to 640×480
+and comparing the first 476 rows. The replay also checks both wrap directions,
+held Start, five held Down ticks and cancel.
+
+### Normal Mode character selection in the standalone port
+
+The cold retail Normal Mode run confirms A at poll 740. The guest enters
+scene 5 at poll 777. The TA 313 list and scanout 315 show the single-character
+heading and a 12-cell roster. `CP_SELVF.BIN` supplies the two 512×512
+ARGB1555 pages. They match VRAM64 at `0x5f0080` and `0x264000`.
+The first cell starts at (41.28, 348) in the logical 640×480 aperture.
+Each column steps by 92.88 pixels and the second row starts at y=408.
+
+The native menu uses those pages for the background, heading, names, grid,
+cursor, eight biography rows and two countdown digits. The first change from
+20 to 19 occurs at TA marker 358, 100 lists after scene 5 enters at marker
+258. Subsequent changes occur every 64 lists through marker 934. The native
+countdown shows zero until the player confirms or cancels.
+
+The large panel draws the original `MKAO_*.POL` head and eye meshes with
+their `MKAO_*.TEX` textures. The capture tool matches vertices by UV within
+each material and solves for screen X times W, screen Y times W and W from
+the original model-space vertices. Across the 12 heads, the fits use
+37–169 matched vertices per head, with maximum screen-space error under
+0.00005 px in those points. Each head uses a fixed pose sampled during
+selection. The head turns, eye motion, transitions and automatic selection
+at timeout remain open.
+
+Akira and Wolf are the two playable choices with wired native fight motion banks. The CPU
+plays the other fighter, and both roles retain their selected models, HUD
+labels and motion banks through rematches. The opening's additional
+fighters use authored choreography. Interactive motion banks and fight
+behavior for the remaining roster are still pending.
+
+```powershell
+$env:Path = 'C:/msys64/ucrt64/bin;' + $env:Path
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --arcade-trace --arcade-pad tools/vf3_normal_select_polls.txt `
+    --reference-frame 430 --reference-title --pvr-checkpoint 315 --timeout 120 `
+    --out extract/analysis/native_normal_select_retail
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --arcade-trace --arcade-pad tools/vf3_select_roster_polls.txt `
+    --reference-frame 940 --reference-title --pvr-checkpoint 315 --pvr-checkpoint 600 `
+    --timeout 180 --out extract/analysis/native_select_roster_retail
+gcc -Isrc/media tools/select_model_points.c src/media/pol.c src/media/pol_mesh.c `
+    -o build/select_model_points.exe
+python tools/select_screen_data.py extract/analysis/native_select_roster_retail/reference_ta.bin `
+    src/host/native_port_select_data.inc
+python tools/native_menu_replay.py extract/analysis/menu_ref_main_cycle `
+    --selection-reference extract/analysis/native_normal_select_retail/reference_pvr.bin.315
+```
+
+The native replay checks all 12 portraits, cancel, rejection of an unavailable
+pick, and both fight launches and rematches. The first fight and rematch
+ticks in the physics traces check actor identities and idle clips
+`0x41A` (Akira) and `0x5C8` (Wolf). The retail pixel comparison checks
+placement and measures mean absolute RGB error against the Dreamcast
+Normal Mode capture on an 8-bit scale. The corrected Akira panel differs
+by 10.04 RGB levels, down from 94.56 with the versus portrait. The
+biography region differs by 18.43, and the full aperture by 20.23.
+
+### Normal Mode standing strikes
+
+Cold Flycast runs with Akira and Wolf selected show the following player
+motions. `MTAKIWOL.BIN` supplies the cycle lengths. The delay from the
+start of the clip to the first active frame and the base damage come from
+`MOTHEAD.BIN` initialization opcodes `0x02` and `0x04`. The window below
+uses the retail clip's one-based clock and excludes its end frame.
+
+| Fighter | Input | Motion | Active window | Cycle | Base damage |
+|---|---|---:|---:|---:|---:|
+| Akira | Punch | `0x62f` | `[9, 11)` | 32 | 12 |
+| Akira | Kick | `0x1b3` | `[14, 16)` | 49 | 25 |
+| Wolf | Punch | `0x611` | `[12, 14)` | 34 | 14 |
+| Wolf | Kick | `0x220` | `[16, 18)` | 51 | 30 |
+
+These runs take place on ST09 against Pai in costume `0x13`, identified by
+the actor's costume byte and the `PA2` asset mapping. In the punch run, Pai
+takes damage on poll 1929 at Akira's clip frame 9 and starts `0x0a3` on the
+next game frame. Her life falls from 201 to 184. With the early kick, she
+takes damage on poll 1935 at Akira's clip frame 14 and starts `0x60f` on the
+next game frame. Her life falls from 201 to 171. The native Akira–Wolf
+preview uses the decoded base damage, the standing-strike counter rule
+described below, and those two reaction clips. The remaining counter paths,
+reaction selection, blend, and movement during contact still need to be
+recovered. In the held-guard
+captures, both fighters enter `0x093`. Akira and Wolf retain 201 life through
+their first blocked hit. The preview models zero damage on a blocked basic
+strike. The retail guard follow-up motions still need to be wired.
+
+```powershell
+python tools/normal_fight_probe.py akira neutral extract/analysis/normal-fight-akira-neutral
+python tools/normal_fight_probe.py akira punch extract/analysis/normal-fight-akira-x `
+    --compare extract/analysis/normal-fight-akira-neutral
+python tools/normal_fight_probe.py akira kick extract/analysis/normal-fight-akira-early-kick `
+    --poll 1890 --compare extract/analysis/normal-fight-akira-neutral
+python tools/normal_fight_probe.py wolf neutral extract/analysis/normal-fight-wolf-confirmed-neutral
+python tools/normal_fight_probe.py wolf punch extract/analysis/normal-fight-wolf-confirmed-x `
+    --compare extract/analysis/normal-fight-wolf-confirmed-neutral
+python tools/normal_fight_probe.py wolf kick extract/analysis/normal-fight-wolf-200 `
+    --compare extract/analysis/normal-fight-wolf-confirmed-neutral
+```
+
+Use `--reuse` to compare existing captures. `vf3nativeviewtest --fight-contacts`
+checks the four asset records and the native posed contact fixtures.
+`vf3nativefight` checks the authored window boundary, base damage, guard
+and recovery timing. The menu replay exercises both sets of standing strike
+IDs through the SDL launcher.
+
+The paired replay below runs both captures and their neutral controls through
+ST09 in the native runtime. The retail capture has three Maple polls per
+gameplay sample. The audit checks that both actors' motion, position and life
+agree within each poll group and that the game-frame counter advances by one
+between groups. It records every packet preceding a sample and flags mixed
+inputs, since the guest's input latch has yet to be traced. The native replay
+uses the last preceding packet for this diagnostic.
+
+```powershell
+$neutral = 'extract/analysis/normal-fight-akira-neutral/arcade_polls.csv'
+python tools/physics_audit.py arcade-check extract/analysis/normal-fight-akira-x/arcade_polls.csv `
+    $neutral build/normal-punch-pair --start 1878 --ticks 21 --poll-stride 3 `
+    --key 0x400:0x10 --require-event health_loss
+python tools/physics_audit.py arcade-check extract/analysis/normal-fight-akira-early-kick/arcade_polls.csv `
+    $neutral build/normal-kick-pair --start 1878 --ticks 21 --poll-stride 3 `
+    --key 0x200:0x20 --require-event health_loss
+```
+
+Each replay writes four traces, two input scripts, and `report.json` under
+its output directory. Both comparisons are `INCOMPARABLE`. The reference
+has Pai (`0x13`) and the native version has Wolf (`0x14`). Their starting
+origins also differ. The punch begins at tick 9 in Flycast and tick 8 in SDL.
+The kick begins at tick 6 in Flycast and tick 5 in SDL. Retail damage is
+visible at ticks 17 and 19, respectively. The native opponent takes no
+damage in either window. The different setups and unverified packet latch
+prevent those observations from isolating an error in damage or timing.
+
+#### Retail kick life write
+
+The early kick was replayed with a two-byte write watch on Pai's life at
+`0x0c2013d2` (`actor + 0x46`). The write log and the controller trace join
+uniquely at TA 837. Between polls 1934 and 1935, `0x0c0b1330` changes the
+halfword from `0x00c9` to `0x00ab`. Its caller returns to `0x0c076936`.
+At `0x0c07692a`, that caller loads the resolved damage from stack `+0x54`
+into `r6` and passes it to `0x0c0b12ac`. The life routine then subtracts
+that amount on the live-match path and clamps at zero. The extra five
+points are already present in the caller's damage value.
+
+```powershell
+$env:Path = 'C:\msys64\ucrt64\bin;' + $env:Path
+$out = 'extract/analysis/normal-fight-akira-kick-life-write'
+Get-Content tools/vf3_normal_fight_polls.txt | Set-Content build/normal-fight-kick.pad -Encoding ascii
+Add-Content build/normal-fight-kick.pad '985 995 4', '1890 1895 200' -Encoding ascii
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --arcade-trace --arcade-pad build/normal-fight-kick.pad `
+    --reference-title --reference-ta-word 0xdeadbeef --reference-frame 825 `
+    --reference-write-range 0x0c2013d2 2 --timeout 55 --out $out
+python tools/physics_audit.py life-writes "$out/arcade_polls.csv" "$out/run.log" `
+    --press 1890 --end 1940 --actor-address 0x0c20138c
+python tools/sh4_linear.py 0x0c0b12d4 0x0c0b1338
+python tools/sh4_linear.py 0x0c076926 0x0c076938
+```
+
+The same input replay captured the caller's registers and stack at TA 837.
+At `0x0c075d56`, stack `+0x54` contains the kick's damage (25), `+0x68`
+contains Pai's interrupted motion damage (10), and `+0x8c` contains 5.
+The disassembly traces the second value to the defender's byte at `+0x1a22`.
+The counter path at `0x0c075a40..0x0c075a48` halves that value with an integer
+shift. `0x0c075d48..0x0c075d74` adds the bonus and caps the sum at base plus
+half the base. At `0x0c076932` the final `r6` is 30 for this hit. This also
+accounts for the punch observation with base 12 against the same interrupted
+motion.
+
+For this standing-strike path, `0x0c0ad47c` loads the first MOTHEAD header
+word into actor `+0x1a04` and `0x0c0ad4a0` installs its active form at
+`+0x48`. The defender's active flags are copied to stack `+0x5c` at
+`0x0c075154`. In the kick checkpoint that word is `0x84800000` for Pai's
+`0x968`, matching the record header. The contact resolver tests bit
+`0x00800000` at `0x0c075a2a` before adding the half-damage bonus. Both Akira
+standing strikes and Wolf's punch have header word `0x84800000`. Wolf's
+kick has `0x80800000`. The other header flag word is zero for all four.
+
+The native fight now uses this bit for counter damage between supported
+standing strikes, with either fighter attacking and either strike as the
+interrupted move. The same rule leaves base damage when the interrupted
+motion lacks the bit. The regression covers both fighter roles, a kick as
+the interrupted action, a cleared flag, integer rounding, and the cap.
+Other retail contact branches and follow-up damage modifiers remain open.
+The paired full-fight replays still have different opponents and starting states.
+
+```powershell
+$out = 'extract/analysis/normal-fight-akira-kick-damage-path'
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --arcade-trace --arcade-pad build/normal-fight-kick.pad `
+    --reference-title --reference-ta-word 0xdeadbeef --reference-frame 870 `
+    --reference-state-ta 837 --reference-state-pc 0x0c076932 `
+    --reference-state-pc 0x0c075d56 --reference-state-pc 0x0c0767ae `
+    --timeout 55 --out $out
+python tools/state_ram.py "$out/reference_state.bin.0c075d58" --registers
+python tools/state_ram.py "$out/reference_state.bin.0c075d58" 0x0c31f998 0x40
+python tools/state_ram.py "$out/reference_state.bin.0c076934" --registers
+python tools/sh4_linear.py 0x0c07514a 0x0c075156
+python tools/sh4_linear.py 0x0c075a24 0x0c075a52
+python tools/sh4_linear.py 0x0c075d48 0x0c075d76
+.\build\vf3nativefight.exe
+```
+
+#### Standing counter reaction selection
+
+The punch replay writes `0x0e0000a3` to Pai's queued motion at actor `+0x34`
+on TA 835. The kick queues `0x0a00060f` on TA 837. Both words are still in
+the actor when `0x0c076932` calls the life routine with 17 and 30 damage,
+respectively. The punch write is at `0x0c0761e0`. The kick path queues the
+motion at `0x0c0764ba`.
+
+MOTHEAD initialization command `0x04` supplies the hit flags written to the
+attacker's `+0x1a24` at `0x0c0ada38`. Akira and Wolf both have `0x80000000`
+for the standing punch and `0x44000001` for the standing kick. In the captured
+front counter, the punch calls `0x0c074afe` with group 3. The kick's
+`0x40000000` bit sends it to the group 4 call even before the damage threshold.
+The helper takes the table number from the low byte of the hit flags. The
+captured punch uses table 0, row 25, for `0x0a3`. The kick uses table 1,
+whose two front entries in group 4 both give `0x60f`.
+
+The playable slice selects these two reactions from the authored flags on
+supported standing counters for either fighter, including when the interrupted
+strike is a kick. Its facing test approximates the captured front contact.
+The retail selector also uses stance and the contact side. Those inputs, the
+remaining reaction branches, and reaction blend and movement still need work.
+
+```powershell
+$env:Path = 'C:\msys64\ucrt64\bin;' + $env:Path
+$punch = 'extract/analysis/normal-fight-akira-punch-reaction'
+$kick = 'extract/analysis/normal-fight-akira-kick-damage-path'
+Get-Content tools/vf3_normal_fight_polls.txt | Set-Content build/normal-fight-punch.pad -Encoding ascii
+Add-Content build/normal-fight-punch.pad '985 995 4', '1900 1905 400' -Encoding ascii
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --arcade-trace --arcade-pad build/normal-fight-punch.pad `
+    --reference-title --reference-ta-word 0xdeadbeef --reference-frame 845 `
+    --reference-state-ta 835 --reference-state-pc 0x0c076932 `
+    --reference-write-range 0x0c2013c0 4 --timeout 55 --out $punch
+python tools/standing_counter_audit.py "$punch/reference_state.bin.0c076934" `
+    "$kick/reference_state.bin.0c076934"
+```
+
+#### Kick reaction clearance
+
+After the lookup returns `0x60f`, the helper at `0x0c074a3a` subtracts the
+attacker's terrain sample (`+0x15dc`) from the defender's attachment 10
+world Y (`+0x434`). It keeps `0x60f` when the difference is greater than
+`0.75` and returns `0x1a3` otherwise. The ST09 Akira–Pai kick checkpoint
+has Y `8.0823975` and terrain `7.2765946`, giving `0.8058028` and keeping
+`0x60f`. Two retained invocations of the retail selector start from
+`0x60f` and leave with `0x60f` at `0.9999990` and `0x1a3` at `0.6900597`.
+Those two invocations exercise the helper with different move flags from
+the ST09 standing kick.
+
+At TA 837 the four-byte watch on `0x0c2005c0` records the exact terrain
+value stored by `0x0c0c6820`. Its loop calls the terrain sampler
+`0x0c068e0e` on 28 world-space points, passing X and negated actor-space Z.
+The sample at `+0x15dc` is point 13. In the hit checkpoint, its world
+position `(-0.5055354, 8.3524332, -0.5530688)` matches attachment 10.
+
+The SDL contact path supplies the difference using the currently sampled
+fight poses and its terrain lookup, and the playable port loads `0x1a3`
+from the 88-frame MT record. The native replay checks both observed sides
+of the threshold and the equality case. The pose and terrain samples are
+taken together at native contact time. Retail caches the terrain result in
+an earlier pass, and exact transform and sampling-time parity are open.
+The front-contact selection still uses the playable slice's facing rule.
+
+```powershell
+$env:Path = 'C:\msys64\ucrt64\bin;' + $env:Path
+$out = 'extract/analysis/normal-fight-akira-kick-ground-source'
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --arcade-trace --arcade-pad build/normal-fight-kick.pad `
+    --reference-title --reference-ta-word 0xdeadbeef --reference-frame 838 `
+    --reference-state-ta 837 --reference-state-pc 0x0c074a48 `
+    --reference-write-range 0x0c2005c0 4 --timeout 55 --out $out
+python tools/state_ram.py "$out/reference_state.bin" --registers
+python tools/sh4_linear.py 0x0c0c6806 0x0c0c6832
+python tools/sh4_linear.py 0x0c074a3a 0x0c074a52
+python tools/standing_counter_audit.py `
+    extract/analysis/normal-fight-akira-kick-damage-path/reference_state.bin.0c076934 `
+    --height-cases extract/analysis/seventh_c12_cases/f_8c074afe.cases
+```
+
+#### Timing from life loss to reaction
+
+In the ST09 punch counter, Pai loses 17 life at poll 1929 (TA 835) while
+still on frame 5 of `0x968`. Pai then plays `0x0a3` at frame 1 on poll
+1932 and at frame 2 on poll 1935. Akira's punch advances through frames
+9, 10 and 11 on those samples. In the kick counter, Pai loses 30 life
+at poll 1935 (TA 837) on frame 7 of `0x968`, then plays `0x60f` at frames
+1 and 2 on polls 1938 and 1941. Akira advances through frames 14, 15
+and 16. Neither observation has a paused attack or reaction frame.
+
+The kick's write watch confirms the order. `0x0c0764ba` writes the queued
+motion `0x0a00060f` at defender `+0x34` on TA 837. On TA 838,
+`0x0c0aa190` publishes it at `+0x38` and `0x0c09efdc` writes frame 1 at
+`+0x3e`. The `reaction-timing` audit samples at the same phase of each
+three-poll group. The guest frame counter can advance one poll before
+the actor motion and life fields change.
+
+The playable standing counter now applies damage on contact and keeps the
+interrupted pose visible for that tick. It installs the reaction before the
+next action update, starting at the first authored frame. The isolated
+native replay exercises an interruption on the last frame of the old clip
+and checks that the attacker and reaction advance on consecutive ticks with
+no repeated damage. Other branches and knockback still need equivalent
+retail and SDL fixtures.
+
+```powershell
+$env:Path = 'C:\msys64\ucrt64\bin;' + $env:Path
+$out = 'extract/analysis/normal-fight-akira-kick-reaction-timing'
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --arcade-trace --arcade-pad build/normal-fight-kick.pad `
+    --reference-title --reference-ta-word 0xdeadbeef --reference-frame 841 `
+    --reference-write-range 0x0c2013c0 12 --timeout 55 --out $out
+python tools/physics_audit.py reaction-timing "$out/arcade_polls.csv" `
+    --start 1932 --ticks 4 --reaction 0x60f
+python tools/physics_audit.py reaction-timing `
+    extract/analysis/normal-fight-akira-punch-reaction/arcade_polls.csv `
+    --start 1926 --ticks 4 --reaction 0x0a3
+.\build\vf3nativefight.exe
+```
+
+#### Root position at reaction entry
+
+The ST09 punch and kick captures both change Pai's root from the previous
+pose's origin to attachment 10 on the reaction tick. `0x0c0ad284` and
+`0x0c0ad28c` copy X/Z from actor `+0x430/+0x438` to `+0x10/+0x18`.
+The first writes match the attachment from the corresponding damage
+checkpoint bit for bit.
+
+| Counter | Reaction TA | Root X/Z before reaction | Attachment X/Z installed | Root X/Z at next poll |
+| --- | ---: | --- | --- | --- |
+| Punch | 836 | `(0.6656005, 0.6522714)` | `(0.1724698, 0.1430119)` | `(0.2348451, 0.2018662)` |
+| Kick | 838 | `(0.6689519, 0.6872692)` | `(0.0758718, 0.0696249)` | `(0.0827403, 0.1072203)` |
+
+The SDL counter path samples the defender's attachment with the collision
+pose and installs its X/Z on the tick the reaction starts. The native
+regression feeds both captured anchors through the contact callback and
+checks that position stays put on the damage tick and reaches the anchor
+on the reaction tick. Retail also changes the root later in that same
+update at `0x0c0af7b0`, `0x0c0bf482`, and `0x0c074872`, with corresponding
+Z writes. Those later corrections, the Y path, and the native pose's exact
+world placement still need equivalent retail and SDL comparisons.
+
+```powershell
+$env:Path = 'C:\msys64\ucrt64\bin;' + $env:Path
+$punch = 'extract/analysis/normal-fight-akira-punch-root-motion'
+$kick = 'extract/analysis/normal-fight-akira-kick-root-motion'
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --arcade-trace --arcade-pad build/normal-fight-punch.pad `
+    --reference-title --reference-ta-word 0xdeadbeef --reference-frame 840 `
+    --reference-write-range 0x0c20139c 12 --timeout 55 --out $punch
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --arcade-trace --arcade-pad build/normal-fight-kick.pad `
+    --reference-title --reference-ta-word 0xdeadbeef --reference-frame 842 `
+    --reference-write-range 0x0c20139c 12 --timeout 55 --out $kick
+foreach ($axis in 'x', 'z') {
+    python tools/physics_audit.py root-writes "$punch/arcade_polls.csv" "$punch/run.log" `
+        --after-poll 1929 --end 1932 --actor 1 --actor-address 0x0c20138c --axis $axis
+    python tools/physics_audit.py root-writes "$kick/arcade_polls.csv" "$kick/run.log" `
+        --after-poll 1935 --end 1938 --actor 1 --actor-address 0x0c20138c --axis $axis
+}
+python tools/state_ram.py `
+    extract/analysis/normal-fight-akira-punch-reaction/reference_state.bin.0c076934 0x0c2017bc 12
+python tools/state_ram.py `
+    extract/analysis/normal-fight-akira-kick-damage-path/reference_state.bin.0c076934 0x0c2017bc 12
+.\build\vf3nativefight.exe
+```
 
 ## Drawing and displaying separate PVR banks
 

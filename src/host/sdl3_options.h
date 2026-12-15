@@ -22,6 +22,7 @@ typedef struct {
     const char *pvr_out;
     const char *wav_out;
     const char *assets_dir;
+    const char *pad_script;
     vf3_native_assets assets;
     int have_assets;
     unsigned pair;

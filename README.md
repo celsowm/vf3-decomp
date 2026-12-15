@@ -15,18 +15,27 @@ Interactive launches play the SEGA Presents fade in native C from
 `CP_LOGO.BIN` and then show the preview title with the opening track from
 `BGM_VAN.BIN`. The native sequencer renders the disc's instruments and
 samples at 44.1 kHz and sends stereo PCM to SDL.
-Press Enter or Start to begin the fight preview. The logo fade uses the
-128-field retail sequence. The retail title presentation, attract choreography,
-and the remaining soundtrack cues are still pending.
+Press Enter or Start to open the main menu, then press Down once to reach
+Normal Mode. Confirm with Z, Enter, or the controller's South button to open
+character selection. Use the arrows or D-pad to browse the 12 portraits.
+Confirm Akira or Wolf to play against the other fighter. The remaining ten
+fighters are available to browse. X or the controller's East button goes
+back one screen and returns to the menu from a completed match.
 
-The standalone runtime plays a fixed Akira-versus-Wolf preview on ST01, ST02,
-ST04 through ST09, or ST0C through ST0F. The combat camera follows both fighters
+Up and Down cycle through the six main menu entries. The five entries beside
+Normal Mode report that their mode is unavailable.
+
+The logo fade uses the 128-field retail sequence. The stand-alone preview
+still needs the idle demonstration fight and the remaining soundtrack cues.
+
+The standalone runtime plays the Akira–Wolf matchup in either direction on
+ST01, ST02, ST04 through ST09, or ST0C through ST0F. The combat camera follows both fighters
 over the stage mesh. Motion clips from
 `MTAKIWOL.BIN` feed the recovered pose solver, which builds all 18 attachment
-matrices. The preview selects clips for movement, guard, attacks and reactions
-from their decoded trajectories and blends between them. Combat rules are
-tuned, effects and music are
-synthesized, and voices use candidate samples from the fighters' packages.
+matrices. Standing punches and kicks use the retail motion IDs, active
+windows, and base damage. Movement, combat rules, and animation transitions
+still use preview behavior. Effects and fight music are synthesized, and
+voices use candidate samples from the fighters' packages.
 
 The minimum playable target is a full one-player-versus-CPU best-of-three
 match, with working movement, attacks, guard, hit reactions, extracted fighter
@@ -56,8 +65,8 @@ arenas use extracted models and CLI height maps. Scene-specific backgrounds,
 cinematic transitions, and round rules are still being ported.
 
 With a retail archive, the opening preview draws all six fighter pairings in
-the original ST0C arena under the authored camera tracks. Press Enter or Start
-to use the selected fight arena. `--title --frames N` plays a bounded run.
+the original ST0C arena under the authored camera tracks. Normal Mode uses
+the selected fight arena. `--title --frames N` plays a bounded run.
 `--title-field N --capture build/title.png` captures one field directly.
 Builds with the [local intro capture](docs/re/boot_sdl_intro.md#portrait-submissions-between-the-first-two-pairings)
 include the original portrait and strip commands, with images read from the VFA.

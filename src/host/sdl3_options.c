@@ -24,6 +24,7 @@ static void usage(void)
             "              [--dump-pvr FILE]\n"
             "              [--slice STEPS] [--ta-out FILE]\n"
             "              [--show-on-logo]\n"
+            "              [--pad-script FILE]\n"
             "       vf3sdl --preview-pvr FILE [--frames N] [--dump-frame FILE.ppm]\n"
             "\n"
             "With no --state, the native bundle in --assets, $VF3_ASSETS, next to\n"
@@ -41,6 +42,7 @@ int vf3_sdl3_options_parse(int argc, char **argv, vf3_sdl3_options *options)
     };
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--state") && i + 1 < argc) options->state = argv[++i];
+        else if (!strcmp(argv[i], "--pad-script") && i + 1 < argc) options->pad_script = argv[++i];
         else if (!strcmp(argv[i], "--assets") && i + 1 < argc) options->assets_dir = argv[++i];
         else if (!strcmp(argv[i], "--pair") && i + 1 < argc) options->pair = (unsigned)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc) {

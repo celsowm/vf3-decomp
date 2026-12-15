@@ -51,9 +51,24 @@ static const vf3_fighter_fog_state OPENING_FOG = { 0xc00040u, 0x890du, {
         0x27, 0x26, 0x24, 0x22, 0x20, 0x1e, 0x1d, 0x1b, 0x1b
 } };
 
+#include "opening_fade_fog.inc"
+
+const vf3_fighter_fog_state *vf3_opening_fade_fog(uint32_t ta)
+{
+    const size_t rows = sizeof OPENING_FADE_FOG / sizeof OPENING_FADE_FOG[0];
+    if (ta < OPENING_FADE_FIRST_TA) return NULL;
+    const size_t row = ta - OPENING_FADE_FIRST_TA;
+    return &OPENING_FADE_FOG[row < rows ? row : rows - 1];
+}
+
 float vf3_fighter_fog(float inverse_depth)
 {
-    const vf3_fighter_fog_state *state = &OPENING_FOG;
+    return vf3_fighter_fog_at(NULL, inverse_depth);
+}
+
+float vf3_fighter_fog_at(const vf3_fighter_fog_state *state, float inverse_depth)
+{
+    if (!state) state = &OPENING_FOG;
     const uint8_t *table = state->table;
     /* FOG_DENSITY: unsigned mantissa over 128, signed eight-bit exponent. */
     const float density = ldexpf((float)(state->density >> 8) / 128.0f,
@@ -218,7 +233,7 @@ bool vf3_fighter_raster_present(SDL_Renderer *renderer, vf3_fighter_raster *rast
 #ifdef _WIN32
     if (raster->gpu)
         return vf3_d3d11_raster_draw(raster->gpu, renderer,
-            raster->fog ? &OPENING_FOG : NULL);
+            raster->fog ? (raster->fog_state ? raster->fog_state : &OPENING_FOG) : NULL);
 #endif
     return SDL_UpdateTexture(raster->texture, NULL, raster->pixels,
                               raster->width * (int)sizeof *raster->pixels) &&
@@ -328,10 +343,12 @@ void vf3_view_raster_triangle(vf3_fighter_raster *raster, const vf3_fighter_text
             uint32_t g = (uint32_t)((color >> 8 & 255u) * light);
             uint32_t blue = (uint32_t)((color & 255u) * light);
             if (raster->fog) {
-                const float fog = vf3_fighter_fog(1.0f / depth);
-                r = (uint32_t)(r + ((float)VF3_FIGHTER_FOG_RED - r) * fog);
-                g = (uint32_t)(g + ((float)VF3_FIGHTER_FOG_GREEN - g) * fog);
-                blue = (uint32_t)(blue + ((float)VF3_FIGHTER_FOG_BLUE - blue) * fog);
+                const float fog = vf3_fighter_fog_at(raster->fog_state, 1.0f / depth);
+                const uint32_t tint = raster->fog_state ? raster->fog_state->colour
+                                                        : OPENING_FOG.colour;
+                r = (uint32_t)(r + ((float)(tint >> 16 & 255u) - r) * fog);
+                g = (uint32_t)(g + ((float)(tint >> 8 & 255u) - g) * fog);
+                blue = (uint32_t)(blue + ((float)(tint & 255u) - blue) * fog);
             }
             if (!translucent) {
                 raster->depth[pixel] = depth;

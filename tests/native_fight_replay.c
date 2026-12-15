@@ -3,6 +3,7 @@
 #include "collision.h"
 #include "matrix.h"
 
+#include <math.h>
 #include <stdio.h>
 
 static int failures;
@@ -212,8 +213,9 @@ typedef struct {
 } contact_fixture;
 
 static int capsule_contact(void *context, const vf3_native_fighter *attacker,
-                           const vf3_native_fighter *defender)
+                           const vf3_native_fighter *defender, vf3_native_contact_geometry *geometry)
 {
+    (void)geometry;
     contact_fixture *fixture = context;
     ++fixture->calls;
     CHECK(attacker->pose == VF3_NATIVE_POSE_PUNCH && attacker->pose_frame == 8,
@@ -423,11 +425,159 @@ static void check_launch_contacts(void)
 }
 
 static int fixed_pose_contact(void *context, const vf3_native_fighter *attacker,
-                              const vf3_native_fighter *defender)
+                              const vf3_native_fighter *defender, vf3_native_contact_geometry *geometry)
 {
     (void)attacker;
     (void)defender;
+    (void)geometry;
     return *(const int *)context;
+}
+
+static int measured_pose_contact(void *context, const vf3_native_fighter *attacker,
+                                 const vf3_native_fighter *defender, vf3_native_contact_geometry *geometry)
+{
+    (void)attacker;
+    (void)defender;
+    *geometry = *(const vf3_native_contact_geometry *)context;
+    return 1;
+}
+
+static void check_recovered_strike(void)
+{
+    static const vf3_native_strike wolf[VF3_NATIVE_BASIC_STRIKES] = {
+        {11, 13, 34, 14, true, 0x80000000u}, {15, 17, 51, 30, true, 0x44000001u}
+    };
+    vf3_native_fight fight;
+    vf3_native_fight_init(&fight);
+    setup_close_punch(&fight, 201);
+    fight.player.fighter_kind = 7;
+    fight.player.strikes = wolf;
+    fight.player.action_frame = 10;
+    fight.cpu_think_frames = 100;
+    int overlap = 1;
+    vf3_native_fight_step_with_contact(&fight, 0, fixed_pose_contact, &overlap);
+    CHECK(fight.cpu.health == 201, "Wolf's standing punch hit before the authored window");
+    vf3_native_fight_step_with_contact(&fight, 0, fixed_pose_contact, &overlap);
+    CHECK(fight.cpu.health == 187, "Wolf's standing punch did not apply its authored base damage");
+    for (unsigned i = 0; i < 21; ++i)
+        vf3_native_fight_step_with_contact(&fight, 0, fixed_pose_contact, &overlap);
+    CHECK(fight.player.action == VF3_NATIVE_ACTION_PUNCH && fight.player.action_frame == 33,
+          "Wolf's standing punch left its authored cycle early");
+    vf3_native_fight_step_with_contact(&fight, 0, fixed_pose_contact, &overlap);
+    CHECK(fight.player.action == VF3_NATIVE_IDLE, "Wolf's standing punch exceeded its authored cycle");
+
+    setup_close_punch(&fight, 201);
+    fight.player.action_frame = 13;
+    vf3_native_fight_step_with_contact(&fight, 0, fixed_pose_contact, &overlap);
+    CHECK(fight.cpu.health == 201, "Wolf's standing punch hit after the authored window");
+
+    setup_close_punch(&fight, 201);
+    fight.player.action_frame = 11;
+    fight.phase_frames = 7;
+    vf3_native_fight_step_with_contact(&fight, 0, fixed_pose_contact, &overlap);
+    CHECK(fight.cpu.health == 201 && fight.player_contact.blocked,
+          "Guard against the recovered strike lost life or failed to block");
+}
+
+static void check_counter_damage(void)
+{
+    static const vf3_native_strike akira[VF3_NATIVE_BASIC_STRIKES] = {
+        {8, 10, 32, 12, true, 0x80000000u}, {13, 15, 49, 25, true, 0x44000001u}
+    };
+    static const vf3_native_strike wolf[VF3_NATIVE_BASIC_STRIKES] = {
+        {11, 13, 34, 14, true, 0x80000000u}, {15, 17, 51, 30, true, 0x44000001u}
+    };
+    static const float punch_anchor[] = {0.17246978f, 0.14301188f};
+    static const float kick_anchor[] = {0.07587183f, 0.06962491f};
+    static const struct {
+        vf3_native_action attack;
+        vf3_native_action interrupted_action;
+        bool wolf_attacks;
+        bool counter_vulnerable;
+        int interrupted_damage;
+        int expected_life;
+        vf3_native_pose_state expected_reaction;
+        float defender_clearance;
+        const float *defender_anchor;
+    } cases[] = {
+        {VF3_NATIVE_ACTION_PUNCH, VF3_NATIVE_ACTION_PUNCH, false, true, 10, 184,
+         VF3_NATIVE_POSE_COUNTER_STAGGER, INFINITY, punch_anchor},
+        {VF3_NATIVE_ACTION_KICK, VF3_NATIVE_ACTION_PUNCH, false, true, 10, 171,
+         VF3_NATIVE_POSE_COUNTER_FALL, 0.8058028f, kick_anchor},
+        {VF3_NATIVE_ACTION_PUNCH, VF3_NATIVE_ACTION_PUNCH, false, true, 15, 183, VF3_NATIVE_POSE_COUNTER_STAGGER},
+        {VF3_NATIVE_ACTION_KICK, VF3_NATIVE_ACTION_PUNCH, false, true, 11, 171, VF3_NATIVE_POSE_COUNTER_FALL},
+        {VF3_NATIVE_ACTION_PUNCH, VF3_NATIVE_ACTION_PUNCH, false, false, 10, 189, VF3_NATIVE_POSE_IDLE},
+        {VF3_NATIVE_ACTION_PUNCH, VF3_NATIVE_ACTION_KICK, true, true, 25, 180, VF3_NATIVE_POSE_COUNTER_STAGGER},
+        {VF3_NATIVE_ACTION_PUNCH, VF3_NATIVE_ACTION_KICK, true, false, 25, 187, VF3_NATIVE_POSE_IDLE},
+        {VF3_NATIVE_ACTION_KICK, VF3_NATIVE_ACTION_KICK, false, true, 2, 175, VF3_NATIVE_POSE_COUNTER_FALL},
+        {VF3_NATIVE_ACTION_KICK, VF3_NATIVE_ACTION_KICK, true, true, 25, 159, VF3_NATIVE_POSE_COUNTER_FALL},
+        {VF3_NATIVE_ACTION_KICK, VF3_NATIVE_ACTION_PUNCH, false, true, 10, 171,
+         VF3_NATIVE_POSE_COUNTER_FALL, 0.8058028f},
+        {VF3_NATIVE_ACTION_KICK, VF3_NATIVE_ACTION_PUNCH, false, true, 10, 171,
+         VF3_NATIVE_POSE_COUNTER_LOW_FALL, 0.75f},
+        {VF3_NATIVE_ACTION_KICK, VF3_NATIVE_ACTION_PUNCH, false, true, 10, 171,
+         VF3_NATIVE_POSE_COUNTER_LOW_FALL, 0.69005966f},
+    };
+    int overlap = 1;
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        vf3_native_strike opponent[VF3_NATIVE_BASIC_STRIKES] = {0};
+        opponent[cases[i].interrupted_action - VF3_NATIVE_ACTION_PUNCH] = (vf3_native_strike){
+            6, 8, 22, cases[i].interrupted_damage, cases[i].counter_vulnerable, 0
+        };
+        vf3_native_fight fight;
+        vf3_native_fight_init(&fight);
+        setup_close_punch(&fight, 201);
+        fight.player.fighter_kind = cases[i].wolf_attacks ? 7 : 0;
+        fight.player.strikes = cases[i].wolf_attacks ? wolf : akira;
+        fight.player.action = cases[i].attack;
+        fight.player.action_frame = (int)vf3_native_fight_strike(&fight.player)->first;
+        const unsigned impact_frame = (unsigned)fight.player.action_frame;
+        fight.cpu.action = cases[i].interrupted_action;
+        fight.cpu.action_frame = 21;  /* The interrupted clip would end on this tick. */
+        fight.cpu.strikes = opponent;
+        const float *anchor = cases[i].defender_anchor;
+        const float before_x = fight.cpu.x, before_depth = fight.cpu.depth;
+        if (cases[i].defender_clearance != 0.0f || anchor) {
+            vf3_native_contact_geometry geometry = {.defender_clearance = cases[i].defender_clearance};
+            if (anchor) {
+                geometry.defender_attachment_x = anchor[0];
+                geometry.defender_attachment_z = anchor[1];
+                geometry.has_defender_attachment = true;
+            }
+            vf3_native_fight_step_with_contact(&fight, 0, measured_pose_contact, &geometry);
+        } else {
+            vf3_native_fight_step_with_contact(&fight, 0, fixed_pose_contact, &overlap);
+        }
+        CHECK(fight.cpu.health == cases[i].expected_life,
+              "counter damage did not use the interrupted move's damage and the retail cap");
+        CHECK(fight.cpu.reaction_pose == cases[i].expected_reaction,
+              "standing counter chose the wrong reaction for the authored hit flags");
+        if (cases[i].expected_reaction == VF3_NATIVE_POSE_IDLE)
+            continue;
+
+        const vf3_native_pose_state interrupted_pose = cases[i].interrupted_action == VF3_NATIVE_ACTION_PUNCH
+            ? VF3_NATIVE_POSE_PUNCH : VF3_NATIVE_POSE_KICK;
+        CHECK(fight.cpu.reaction_queued && fight.cpu.pose == interrupted_pose && fight.cpu.pose_frame == 21,
+              "the damage tick replaced the defender's interrupted pose");
+        if (anchor)
+            CHECK(fight.cpu.x == before_x && fight.cpu.depth == before_depth,
+                  "the damage tick applied preview knockback before the reaction");
+        CHECK(fight.player.pose_frame == impact_frame, "the attacker did not show its impact frame");
+        vf3_native_fight_step_with_contact(&fight, 0, fixed_pose_contact, &overlap);
+        CHECK(!fight.cpu.reaction_queued && fight.cpu.pose == cases[i].expected_reaction && fight.cpu.pose_frame == 0,
+              "the reaction did not start from frame one on the tick after life loss");
+        if (anchor) {
+            const float x = (fight.cpu.x - 0.5f) * VF3_NATIVE_RING_SCENE_WIDTH;
+            const float z = (0.5f - fight.cpu.depth) * VF3_NATIVE_RING_SCENE_DEPTH;
+            CHECK(fabsf(x - anchor[0]) < 0.000001f && fabsf(z - anchor[1]) < 0.000001f,
+                  "the reaction did not install the defender's attachment position");
+        }
+        CHECK(fight.player.pose_frame == impact_frame + 1, "the attacker paused on the reaction tick");
+        vf3_native_fight_step_with_contact(&fight, 0, fixed_pose_contact, &overlap);
+        CHECK(fight.cpu.pose == cases[i].expected_reaction && fight.cpu.pose_frame == 1 &&
+              fight.player.pose_frame == impact_frame + 2 && fight.cpu.health == cases[i].expected_life,
+              "the defender did not advance the reaction or the strike hit again");
+    }
 }
 
 static void check_posed_launch_contacts(void)
@@ -533,6 +683,8 @@ int main(void)
     check_motion_step();
     check_launch_contacts();
     check_posed_launch_contacts();
+    check_recovered_strike();
+    check_counter_damage();
     check_queued_attack();
     check_rendered_pose_capsules();
     puts(failures ? "native_fight_replay: FAIL" : "native_fight_replay: PASS");

@@ -105,10 +105,10 @@ static void tile(const hud_view *hud, float x, float y, SDL_FRect cell)
 
 /* 0x8C080CDC passes two 26-cell cursors to 0x8C0C2260. The edge tile
  * faces the center and its neighbors are eight logical pixels apart. */
-static void life(const hud_view *hud, int health, bool right)
+static void life(const hud_view *hud, int health, int limit, bool right)
 {
-    const int current = SDL_clamp(health, 0, 100);
-    const int units = SDL_max(current != 0, 8 * LIFE_SEGMENTS * current / 100);
+    const int current = SDL_clamp(health, 0, limit);
+    const int units = SDL_max(current != 0, 8 * LIFE_SEGMENTS * current / limit);
     const int direction = right ? 8 : -8;
     const int edge = right ? 280 : 208;
     const int cell_y = right ? 384 : 360;
@@ -162,8 +162,8 @@ void vf3_port_hud_status(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Texture
     const float scale = (float)height / 480.0f;
     const hud_view hud = {renderer, atlas, ((float)width - 640.0f * scale) * 0.5f,
                           1.29f * scale, 1.25f * scale, 8.0f * scale, ATLAS_SIDE};
-    life(&hud, fight->player.health, false);
-    life(&hud, fight->cpu.health, true);
+    life(&hud, fight->player.health, fight->health_limit, false);
+    life(&hud, fight->cpu.health, fight->health_limit, true);
     tile(&hud, 216, 16, (SDL_FRect){120, 360, 64, 40}); /* 0x4126, 0x8C080BB6 */
     hud_view timer = hud;
     timer.atlas = font;
@@ -172,8 +172,9 @@ void vf3_port_hud_status(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Texture
     /* 0x8C080C16 submits cursors 0x1b8 and 0x1bc under font 0x4003. */
     tile(&timer, 224, 24, (SDL_FRect){16.0f * (seconds / 10u), 40, 16, 24});
     tile(&timer, 240, 24, (SDL_FRect){16.0f * (seconds % 10u), 40, 16, 24});
-    tile(&hud, 16, 56, (SDL_FRect){0, 408, 48, 16});   /* Akira, 0x40FF */
-    tile(&hud, 432, 56, (SDL_FRect){144, 408, 48, 16}); /* Wolf, 0x4114 */
+    /* Akira 0x40FF and Wolf 0x4114 share the same size and atlas row. */
+    tile(&hud, 16, 56, (SDL_FRect){fight->player.fighter_kind == 7 ? 144 : 0, 408, 48, 16});
+    tile(&hud, 432, 56, (SDL_FRect){fight->cpu.fighter_kind == 7 ? 144 : 0, 408, 48, 16});
     rounds(&hud, fight->player.rounds, false);
     rounds(&hud, fight->cpu.rounds, true);
     if (fight->phase == VF3_NATIVE_ROUND_END)
@@ -240,7 +241,8 @@ static void text(SDL_Renderer *r, int x, int y, int scale, const char *s)
 }
 
 void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *hud, SDL_Texture *hud_font,
-                      const vf3_native_fight *fight, unsigned fps, int width, int height)
+                      const vf3_native_fight *fight, unsigned fps, int width, int height,
+                      bool main_menu)
 {
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
     vf3_port_hud_status(r, hud, hud_font, fight,
@@ -261,6 +263,8 @@ void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *hud, SDL_Texture *hud_font,
              fight->player.rounds > fight->cpu.rounds ? "YOU WIN MATCH" : "CPU WINS MATCH");
         color(r, 242, 238, 218, 255);
         text(r, 389, 275, 2, "ENTER REMATCH - R RESTART");
+        if (main_menu)
+            text(r, 396, 298, 2, "X OR B FOR MAIN MENU");
     } else {
         color(r, 221, 219, 202, 255);
         text(r, 144, 514, 2, "ARROWS MOVE   Z PUNCH   X KICK   C GUARD   V THROW   R RESTART");

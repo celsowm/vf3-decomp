@@ -142,7 +142,7 @@ done:
 }
 
 static void draw_sky_sprite(SDL_Renderer *renderer, SDL_Texture *texture,
-                            vf3_stage_sky_sprite sprite, float fog)
+                            vf3_stage_sky_sprite sprite, float fog, uint32_t tint)
 {
     const float scale = HEIGHT / 480.0f;
     const float x = (WIDTH - 640.0f * scale) * 0.5f + sprite.x * scale;
@@ -175,8 +175,8 @@ static void draw_sky_sprite(SDL_Renderer *renderer, SDL_Texture *texture,
         SDL_Vertex veil[SDL_arraysize(vertices)];
         memcpy(veil, vertices, sizeof veil);
         for (size_t i = 0; i < SDL_arraysize(veil); ++i)
-            veil[i].color = (SDL_FColor){VF3_FIGHTER_FOG_RED / 255.0f,
-                VF3_FIGHTER_FOG_GREEN / 255.0f, VF3_FIGHTER_FOG_BLUE / 255.0f, fog};
+            veil[i].color = (SDL_FColor){(tint >> 16 & 255u) / 255.0f,
+                (tint >> 8 & 255u) / 255.0f, (tint & 255u) / 255.0f, fog};
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
         SDL_RenderGeometry(renderer, NULL, veil, SDL_arraysize(veil),
                            indices, SDL_arraysize(indices));
@@ -185,7 +185,7 @@ static void draw_sky_sprite(SDL_Renderer *renderer, SDL_Texture *texture,
 }
 
 void vf3_port_draw_stage_sky(SDL_Renderer *renderer, SDL_Texture *const textures[2],
-                           const vf3_camera_filter *camera, uint8_t stage, float fog)
+                           const vf3_camera_filter *camera, uint8_t stage, float fog, uint32_t tint)
 {
     vf3_stage_sky_sprite sprites[VF3_STAGE_SKY_MAX_SPRITES];
     const float left_edge = (640.0f - WIDTH * 480.0f / HEIGHT) * 0.5f;
@@ -198,9 +198,9 @@ void vf3_port_draw_stage_sky(SDL_Renderer *renderer, SDL_Texture *const textures
             sprites[i].x > left_edge)) {
             vf3_stage_sky_sprite extra = sprites[i];
             extra.x -= extra.width;
-            draw_sky_sprite(renderer, texture, extra, fog);
+            draw_sky_sprite(renderer, texture, extra, fog, tint);
         }
-        draw_sky_sprite(renderer, texture, sprites[i], fog);
+        draw_sky_sprite(renderer, texture, sprites[i], fog, tint);
     }
 }
 

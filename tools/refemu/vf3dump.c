@@ -93,7 +93,9 @@ u32 vf3ArcadePad(u32 buttons)
             return nullptr;
         FILE *file = fopen(path, "w");
         if (file != nullptr)
-            fputs("poll,cycles,game_frame,scene,substate,next_scene,stage,dc_pressed,actor,identity,motion,x_bits,y_bits,z_bits,health,ring_out\n", file);
+            fputs("poll,cycles,game_frame,scene,substate,next_scene,stage,dc_pressed,actor,identity,motion,x_bits,y_bits,z_bits,health,ring_out,"
+                  "motion_frame,face_selector,face_default,eyelid4,eyelid5,eyelid6,eyelid7,"
+                  "stream,stream_mode,stream_actor,stream_w0,stream_w2\n", file);
         else
             fprintf(stderr, "[vf3arcade] cannot write %s\n", path);
         return file;
@@ -125,13 +127,30 @@ u32 vf3ArcadePad(u32 buttons)
                     position[axis] = ReadMem32(actor + 0x10 + axis * 4);
                 }
             }
-            fprintf(trace, "%u,%llu,%u,%u,%u,%u,%u,%u,%u,%d,%d,%08x,%08x,%08x,%u,%u\n",
+            const u32 descriptor = active ? ReadMem32(actor + 0x54) & 0x1fffffff : 0u;
+            const bool face = descriptor >= 0x0c000000 && descriptor < 0x0cffffce;
+            const u32 stream = active ? ReadMem32(actor + 0x9a8) & 0x1fffffff : 0u;
+            const bool streamOk = stream >= 0x0c000000 && stream < 0x0cffff00;
+            fprintf(trace, "%u,%llu,%u,%u,%u,%u,%u,%u,%u,%d,%d,%08x,%08x,%08x,%u,%u,"
+                           "%d,%d,%d,%d,%d,%d,%d,%08x,%d,%d,%d,%d\n",
                     poll, (unsigned long long)sh4_sched_now64(), gameFrame, scene & 255,
                     scene >> 24, (scene >> 16) & 255, stage, ~buttons & 0x06fe,
                     slot, active ? (int)ReadMem8(actor + 0x60) : -1,
                     active ? (int)ReadMem16(actor + 0x3c) : -1,
                     position[0], position[1], position[2],
-                    active ? (unsigned)ReadMem16(actor + 0x46) : 0, ringOut);
+                    active ? (unsigned)ReadMem16(actor + 0x46) : 0, ringOut,
+                    active ? (int)ReadMem16(actor + 0x3e) : -1,
+                    active ? (int)ReadMem16(actor + 0x2232) : -1,
+                    face ? (int)ReadMem16(descriptor + 0x22) : -1,
+                    face ? (int)ReadMem16(descriptor + 0x2a) : -1,
+                    face ? (int)ReadMem16(descriptor + 0x2c) : -1,
+                    face ? (int)ReadMem16(descriptor + 0x2e) : -1,
+                    face ? (int)ReadMem16(descriptor + 0x30) : -1,
+                    stream,
+                    streamOk ? (int)ReadMem16(stream + 4) : -1,
+                    streamOk ? (int)ReadMem8(stream + 3) : -1,
+                    streamOk ? (int)ReadMem16(stream) : -1,
+                    streamOk ? (int)ReadMem16(stream + 2) : -1);
         }
         fflush(trace);
     }

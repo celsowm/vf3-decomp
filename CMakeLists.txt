@@ -163,6 +163,7 @@ add_library(vf3core STATIC
     src/fight/node_query.c
     src/fight/node_handler.c
     src/fight/halfword_frame.c
+    src/fight/boot_thunks.c
     src/fight/status_flags.c
     src/fight/table_grow.c
     src/fight/range_flag.c
@@ -6702,7 +6703,7 @@ if (VF3_NATIVE_PORT AND WIN32)
 endif()
 
 if (VF3_SDL3)
-    set(VF3SDL_SOURCES src/host/sdl3_host.c src/host/sdl3_input.c src/host/sdl3_options.c
+    set(VF3SDL_SOURCES src/host/sdl3_host.c src/host/sdl3_input.c src/host/pad_script.c src/host/sdl3_options.c
         src/host/sdl3_audio.c src/render/pvr2.c src/render/pvr2_device.c
         src/render/pvr2_texture.c src/render/ta.c src/sys/frame_events.c src/host/irq_host.c)
     add_executable(vf3sdl ${VF3SDL_SOURCES})
@@ -7768,7 +7769,8 @@ if (VF3_NATIVE_PORT)
     add_executable(vf3port src/host/native_port_sdl3.c src/host/native_port_audio.c
         src/host/native_port_assets.c src/host/native_port_title_assets.c src/host/native_port_title_scene.c
         src/host/native_port_input.c src/host/native_port_options.c src/host/native_port_presentation.c
-        src/host/native_port_hud.c src/host/native_port_sprites.c)
+        src/host/native_port_hud.c src/host/native_port_sprites.c
+        src/host/native_port_title_card.c src/host/native_port_menu.c src/host/native_port_select.c)
     target_link_libraries(vf3port PRIVATE vf3nativeview vf3assetpack vf3dtpkplayer)
     add_executable(vf3nativeinputtest tests/native_port_input_replay.c src/host/native_port_input.c)
     target_include_directories(vf3nativeinputtest PRIVATE src/host)
@@ -8021,6 +8023,7 @@ add_port_test(vf3gdservice tests/gd_service_replay.c)
 # the host's pad must reach the guest in the Maple wire's format (the button
 # bits and the analog axes)
 add_port_test(vf3mapleinput tests/maple_input_replay.c)
+target_sources(vf3mapleinput PRIVATE src/host/pad_script.c)
 # the AICA's register file: the fields the game's driver programs, decoded the
 # way the hardware does (docs/re/aica_audio_model.md)
 add_port_test(vf3aica tests/aica_model_replay.c)

@@ -184,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"play script does not exist: {play}")
         if arcade_pad is not None and not arcade_pad.is_file():
             raise ValueError(f"Maple poll script does not exist: {arcade_pad}")
-        if args.arcade_trace and (play or args.reference_frame is not None or args.reference_metadata):
+        if args.arcade_trace and (play or args.reference_metadata):
             raise ValueError("--arcade-trace uses a separate reference capture")
         if arcade_pad is not None and not args.arcade_trace:
             raise ValueError("--arcade-pad requires --arcade-trace for verification")
@@ -419,7 +419,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.reference_dynarec:
         command.extend(("-config", "config:Dynarec.Enabled=yes"))
     if args.arcade_trace:
-        command.extend(("-config", "config:Dynarec.Enabled=yes",
+        # The TA/state observer is initialized by the interpreter; the
+        # controller hook works with either executor.
+        command.extend(("-config", "config:Dynarec.Enabled=" +
+                        ("no" if args.reference_frame is not None else "yes"),
                         "-config", "config:Dreamcast.AutoLoadState=" + ("yes" if state else "no"),
                         "-config", "log:LogToFile=no"))
     if (state_pc_specs or args.reference_write_range or args.reference_title_poses or
@@ -448,7 +451,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"flycast_capture: no port-A poll measurements; log={log_path}", file=sys.stderr)
             return 2
         print(f"reference Maple poll trace: {trace}")
-        return 0 if timed_out else result.returncode
+        if args.reference_frame is None:
+            return 0 if timed_out else result.returncode
     if args.reference_metadata and (timed_out or result.returncode == 0):
         last_marker = -1
         has_gd = False

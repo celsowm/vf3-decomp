@@ -1589,23 +1589,47 @@ divergence or a mismatch in setup.
 
 ## Next implementation order
 
-1. Recover semantic names and uses for the kind-indexed records consumed by
-   `0x8C09EAF2`, then port its attachment producer and `aim_frame` helpers to
-   native C. Recover action-to-motion IDs and the native cycle source. The 18
-   selector attachment rows are confirmed as its outputs, but the mapping
-   from MT channels to source fields is still open. Prove idle, walk and guard
-   playback from VFA assets. The MT stream slices themselves are decoded in
-   native C. Row 0 of the 18 is recovered and verified against the retained
-   specimens (`docs/re/motion_row0.md`); the remaining 17 rows, the runtime
-   actor inputs and the action-to-motion mapping are still open.
-2. Add attack, hit, knockdown and recovery clips; compare native per-frame
-   state with retained readable-port evidence and captured fight states.
-3. Replace the match blockout with recovered movement, hit/guard, damage,
-   round and CPU decisions in `src/native`; keep generated guest modules out
-   of the runtime.
-4. Connect DTPK sequence and sample data to SDL audio, then run the full
-   keyboard/gamepad best-of-three and rematch acceptance flow with only
-   `vf3port` and the VFA archive present.
+The SDL menu can launch Normal Mode as Akira or Wolf. Both fighters' standing
+punches and kicks use the retail motion IDs, active windows and base damage.
+Start with one retail-equivalent matchup, then expand the same replay gates to
+the rest of the game. [Normal Mode captures](boot_sdl_intro.md#normal-mode-standing-strikes)
+
+1. **Make Normal Mode comparisons repeatable.** Extend the existing arcade
+   and physics replay tools to align both runs by game tick from the same
+   fighters, stage, rules, starting state and input. Export both actors'
+   inputs, action and motion ID, clip frame, position, life, contact result
+   and round state. Record the CPU's decisions or hold them fixed in isolated
+   comparisons. Require each fixture to reach the event it is meant to test.
+   [Physics audit](native_physics_audit.md)
+2. **Recover contact and reaction rules for the four standing strikes.**
+   Trace contact through hit classification, damage, hitstop, guard follow-up,
+   reaction selection and knockback. Start with Akira's punch and early kick.
+   The captured hits take 17 and 30 life from Pai, respectively, and enter
+   motions `0x0a3` and `0x60f` on the next game frame. The paired diagnostics
+   expose the opponent and origin mismatch with the native Akira–Wolf preview.
+   Use clean-hit, counter-hit,
+   guard and whiff fixtures to derive the rules. Require exact agreement on
+   life, outcomes and transition ticks. Record position and pose tolerances
+   from the measured reference behavior.
+3. **Match a full Normal Mode match in both roles.** Recover movement and
+   floor contact, move selection and command buffering, throws and escapes,
+   airborne follow-ups and recovery, CPU decisions, and the round state
+   machine. Replay complete matches and rematches with the same inputs and
+   settings. Exercise KO, ring-out, timeout and ties in directed cases. Use
+   exact tick comparisons for timer, life, outcomes and scene transitions.
+4. **Expand the roster, stages and modes.** Wire each fighter's move and
+   model data through the verified combat path. Exercise both sides, costume
+   variants, stage boundaries and moving terrain with retail captures. Match
+   the boot, title, idle demo, character select, remaining modes and options,
+   including their available local multiplayer and save flows. Check each
+   flow from entry to its first meaningful outcome and return path.
+5. **Verify presentation and the standalone release.** Compare camera and
+   attachment transforms, projected landmarks, HUD state, frame timing and
+   scanout for equivalent game states. Finish fight and menu audio using
+   extracted assets, and compare cue order, timing and PCM where the same
+   output boundary is available. Record the measured render and audio errors
+   per fixture. Run the release with the executable, its host libraries and
+   VFA only through keyboard and controller acceptance flows.
 
 The existing `src/fight` coverage ledger describes translated/reconstructed
 guest bodies. Readable source ports there are reverse-engineering evidence for
@@ -1613,7 +1637,7 @@ the native C port; generated instruction adapters do not count toward its
 playable-runtime milestones. Guest body coverage does not count as completion
 of the native game runtime.
 
-## Minimum acceptance
+## Minimum playable acceptance
 
 - Launch `vf3port` with only the executable and VFA asset pack available.
 - Run one full 1P-vs-CPU match and rematch using keyboard and gamepad input.
@@ -1622,6 +1646,10 @@ of the native game runtime.
 - Keep all shipped game behavior in readable native C; the runtime must not
   execute SH-4 code, generated instruction adapters, emulator state, or disc
   services.
+
+Full retail parity requires the game flows and content in the implementation
+order to pass their comparisons. Record any remaining visible, audible or
+gameplay differences with the fixture that reproduces them.
 
 ## Akira's torso and waist
 

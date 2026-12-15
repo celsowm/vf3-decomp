@@ -6,6 +6,7 @@
 #include "motion.h"
 #include "fighter_view.h"
 #include "collision.h"
+#include "matrix.h"
 #include "title_records.h"
 
 /* Which bind skeleton to pose.  The two characters' POL meshes have different
@@ -124,6 +125,7 @@ typedef struct {
     MtMotionView views[VF3_NATIVE_POSE_COUNT];
     vf3_native_motion_stream streams[VF3_NATIVE_POSE_COUNT];
     uint8_t strike_keys[VF3_NATIVE_POSE_COUNT];
+    vf3_native_strike strikes[VF3_NATIVE_BASIC_STRIKES];
     const void *mothead;
     size_t mothead_size;
 } vf3_native_motion_bank;
@@ -136,6 +138,8 @@ typedef struct {
     uint32_t pose_frame;
     uint16_t motion_id;
     MtHeadCursor face_events;
+    MtHeadCursor hand_events;
+    vf3_native_hand_blend hands[2];
     uint16_t face_frame;
     uint8_t face_slot;
     unsigned blend_tick;
@@ -149,21 +153,23 @@ uint8_t vf3_native_fight_face_slot(const vf3_native_motion_player *player,
 
 int vf3_native_motion_bank_load(vf3_native_motion_bank *bank, const MtFile *file,
                                 uint8_t kind);
+int vf3_native_motion_bank_load_events(vf3_native_motion_bank *bank, const void *data, size_t size);
 float vf3_native_motion_step_distance(const void *banks, uint8_t kind,
     vf3_native_pose_state pose, uint32_t frame, unsigned *period);
 int vf3_native_motion_player_step(vf3_native_motion_player *player,
     const vf3_native_motion_bank *bank, const vf3_native_fighter *fighter);
 
-/* Solve the transforms and optionally return the unfitted camera references. */
+/* Solve the transforms and optionally return the camera references. */
 int vf3_native_fight_motion_pose(vf3_native_pose_workspace *workspace,
     const vf3_native_fighter *fighter, const vf3_native_motion_player *player, float fraction,
     float *height, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], vf3_camera_actor *camera_actor);
 
-/* Sample the next complete tick without advancing the render player's blend. */
+/* Sample the next complete tick without advancing the render player's blend.
+ * When supplied, attachment_10 receives the same pose in stage coordinates. */
 int vf3_native_fight_motion_capsules(vf3_native_pose_workspace *workspace,
     const vf3_native_fighter *fighter, const vf3_native_motion_bank *bank,
     const vf3_native_motion_player *player, const float origin[3], vf3_native_action strike,
-    vf3_native_capsule capsules[VF3_NATIVE_CAPSULE_LIMIT]);
+    vf3_native_capsule capsules[VF3_NATIVE_CAPSULE_LIMIT], float attachment_10[3]);
 
 /* Build the matrices from the opening actor's evaluated channels. */
 int vf3_native_title_motion_pose(vf3_native_pose_workspace *workspace,

@@ -80,6 +80,16 @@ typedef struct {
 /* Read the header values copied to actor +0x1a04 and +0x1a1a. */
 bool mt_head_motion_info(const void *data, size_t size, unsigned motion_id,
                          MtHeadMotionInfo *out);
+typedef struct {
+    uint16_t first, end;
+    uint8_t damage;
+    bool counter_vulnerable;
+    uint32_t hit_flags;
+} MtHeadStrike;
+
+/* Read initialization 0x02's active frame interval [first, end) and
+ * initialization 0x04's unmodified damage byte and hit flags. */
+bool mt_head_strike(const void *data, size_t size, unsigned motion_id, MtHeadStrike *out);
 /* Find the initialization opcode 1 and read its linked motion ID. */
 int mt_head_initial_link(const void *data, size_t size, unsigned motion_id, uint16_t *linked);
 int mt_head_next(MtHeadCursor *cursor, uint32_t frame, MtHeadCommand *out);

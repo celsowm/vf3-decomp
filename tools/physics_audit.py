@@ -25,8 +25,8 @@ WORLD_AXES = ('x', 'y', 'z')
 UNMAPPED = ('contact type', 'block outcome', 'hitstop', 'airborne/support state',
             'collision normals and penetration', 'juggle and landing events')
 EVENTS = ('health_loss', 'ring_out')
-RAM_WRITE = re.compile(r'^\[vf3write\] TA \d+ PC ([0-9a-f]+) PR ([0-9a-f]+) '
-                       r'([0-9a-f]+)/4 = ([0-9a-f]+)', re.IGNORECASE)
+RAM_WRITE = re.compile(r'^\[vf3write\] TA (\d+) PC ([0-9a-f]+) PR ([0-9a-f]+) '
+                       r'([0-9a-f]+)/(2|4) = ([0-9a-f]+)', re.IGNORECASE)
 
 
 def integer(text):
@@ -120,8 +120,9 @@ def load_arcade(path):
             for name in ('poll', 'cycles', 'scene', 'substate', 'stage', 'dc_pressed',
                          'actor', 'identity', 'motion', 'health', 'ring_out'):
                 row[name] = int(row[name])
-            if 'game_frame' in row:
-                row['game_frame'] = int(row['game_frame'])
+            for name in ('game_frame', 'motion_frame'):
+                if name in row:
+                    row[name] = int(row[name])
             for axis in WORLD_AXES:
                 bits = int(row.pop(axis + '_bits'), 16)
                 row[axis] = float32(struct.unpack('<f', struct.pack('<I', bits))[0])
@@ -132,6 +133,49 @@ def load_arcade(path):
     return rows
 
 
+def reaction_timing(args):
+    rows = load_arcade(args.trace)
+    if args.start <= 0 or args.poll_stride < 1 or args.ticks < 4:
+        raise ValueError('use a positive start and poll stride and at least four samples')
+    fields = ('identity', 'motion', 'motion_frame', 'health')
+    samples = []
+    actors = (args.attacker, 1 - args.attacker)
+    for tick in range(args.ticks):
+        poll = args.start + tick * args.poll_stride
+        frame = rows[args.start, args.attacker]['game_frame'] + tick
+        pair = []
+        for actor in actors:
+            if rows[poll, actor]['game_frame'] != frame & 0xffffffff:
+                raise ValueError(f'poll {poll}: gameplay samples must be one frame apart')
+            sample = tuple(rows[poll, actor][name] for name in fields)
+            for packet in range(poll, poll + args.poll_stride):
+                row = rows[packet, actor]
+                # The frame counter can advance on a poll before either actor
+                # updates. Check the sampled counter and the whole pose group.
+                if ((row['scene'], row['substate']) != (7, 9) or
+                    tuple(row[name] for name in fields) != sample or sample[0] != rows[args.start, actor]['identity']):
+                    raise ValueError(f'poll {packet}: unstable Arcade motion sample')
+            pair.append(sample)
+        samples.append(pair)
+
+    hit = next((tick for tick in range(1, len(samples))
+                if samples[tick][1][3] < samples[tick - 1][1][3]), None)
+    if hit is None or hit + 2 >= len(samples):
+        raise ValueError('expected life loss with at least two subsequent samples')
+    before, impact, first, second = samples[hit - 1:hit + 3]
+    if (impact[1][1:3] != (before[1][1], before[1][2] + 1) or first[1][1:3] != (args.reaction, 1) or
+        second[1][1:3] != (args.reaction, 2) or first[1][3] != impact[1][3] or second[1][3] != impact[1][3]):
+        raise ValueError('reaction did not start at frame 1 one game tick after life loss')
+    attack_frames = [pair[0][2] for pair in (before, impact, first, second)]
+    if (any(pair[0][1] != impact[0][1] for pair in (before, first, second)) or
+        attack_frames != list(range(attack_frames[0], attack_frames[0] + 4))):
+        raise ValueError('the attacking motion did not advance once per tick through the hit')
+    return {'damage_poll': args.start + hit * args.poll_stride, 'damage': before[1][3] - impact[1][3],
+            'reaction_poll': args.start + (hit + 1) * args.poll_stride, 'delay_ticks': 1,
+            'reaction': args.reaction, 'attacker_frames': attack_frames,
+            'defender_frames': [pair[1][2] for pair in (before, impact, first, second)]}
+
+
 def arcade_rows(args):
     active = load_arcade(args.trace)
     neutral = load_arcade(args.neutral)
@@ -140,46 +184,56 @@ def arcade_rows(args):
         args.start = min((poll for (poll, actor), row in active.items()
                           if actor == 0 and (row['scene'], row['substate']) == (7, 9)
                           and row['identity'] >= 0), default=0)
+    stride = getattr(args, 'poll_stride', 1)
     if getattr(args, 'ticks', None) is not None:
-        args.end = args.start + args.ticks
-    if args.start < 2 or args.end <= args.start:
+        args.end = args.start + args.ticks * stride
+    if args.start <= stride or args.end <= args.start:
         raise ValueError('use an increasing range of positive Maple poll indices')
     for rows in (active, neutral):
-        if rows[args.start - 1, 0]['dc_pressed']:
-            raise ValueError('the round window must start after a neutral Maple packet')
-    state_fields = ('scene', 'substate', 'stage', 'identity', 'motion', 'health',
+        if any(rows[p, 0]['dc_pressed'] for p in range(args.start - stride, args.start)):
+            raise ValueError('the round window must start after a neutral Maple poll group')
+    state_fields = ('scene', 'substate', 'stage', 'identity', 'motion', 'motion_frame', 'health',
                     'ring_out', *WORLD_AXES)
     samples = []
     controls = []
     starting_frame = active[args.start, 0].get('game_frame')
     clock_verified = starting_frame is not None
     first_input = first_response = None
-    for poll in range(args.start, args.end + 1):
+    for tick, poll in enumerate(range(args.start, args.end + 1, stride)):
+        packets = [active[p, 0]['dc_pressed'] for p in range(poll - stride, poll)]
+        masks = [translate_input(pressed, key_map, f'poll {p}')
+                 for p, pressed in enumerate(packets, poll - stride)]
+        # The state sample precedes the packet for this poll. The last preceding
+        # packet drives the diagnostic SDL replay. Mixed groups need latch evidence.
+        mixed = int(len(set(packets)) > 1)
+        packet_text = ' '.join(f'{pressed:04x}' for pressed in packets)
         for actor in range(2):
             actual, control = active[poll, actor], neutral[poll, actor]
-            tick = poll - args.start
             if clock_verified:
                 expected = (starting_frame + tick) & 0xffffffff
                 clock_verified = actual.get('game_frame') == control.get('game_frame') == expected
             for row in (actual, control):
                 if row['scene'] != 7 or row['substate'] != 9 or row['identity'] < 0:
                     raise ValueError(f'poll {poll}: expected a live scene 7/9 Arcade round')
-            if control['dc_pressed']:
-                raise ValueError(f'poll {poll}: the control replay contains a pressed button')
+            for step in range(stride):
+                for observation, group in ((actual, active), (control, neutral)):
+                    sample = group[poll + step, actor]
+                    if any(sample.get(field) != observation.get(field) for field in state_fields):
+                        raise ValueError(f'poll {poll}, actor {actor}: state changes within the poll group')
+                if neutral[poll + step, actor]['dc_pressed']:
+                    raise ValueError(f'poll {poll + step}: the control replay contains a pressed button')
             if (actual['stage'], actual['identity']) != (control['stage'], control['identity']):
                 raise ValueError(f'poll {poll}, actor {actor}: reference scenarios differ')
-            differs = any(actual[field] != control[field] for field in state_fields)
+            differs = any(actual.get(field) != control.get(field) for field in state_fields)
             if differs and (first_input is None or poll <= first_input):
                 raise ValueError(f'poll {poll}, actor {actor}: replays differ before the input')
             if first_response is None and differs and actor == 0:
                 first_response = poll
-            if first_input is None and actual['dc_pressed']:
-                first_input = poll
-            # This observation precedes delivery of the current packet.
-            pressed = active[poll - 1, actor]['dc_pressed'] if poll > args.start else 0
-            mask = translate_input(pressed, key_map, f'poll {poll - 1}')
-            samples.append(dict(tick=tick, input=mask, **actual))
-            controls.append(dict(tick=tick, input=0, **control))
+            samples.append(dict(tick=tick, input=masks[-1], dc_packets=packet_text, mixed_packets=mixed, **actual))
+            controls.append(dict(tick=tick, input=0, dc_packets=' '.join(['0000'] * stride),
+                                 mixed_packets=0, **control))
+        if first_input is None:
+            first_input = next((p for p in range(poll, poll + stride) if active[p, 0]['dc_pressed']), None)
     if first_response is None:
         raise ValueError('the player never diverged from the neutral replay after input')
     evidence = f'first pressed poll {first_input}; first player response at poll {first_response}'
@@ -271,27 +325,37 @@ def compare_response(native, reference, native_neutral, reference_neutral, epsil
                 first_motion_response=motion_response, metrics=effects)
 
 
-def root_writes(args):
+def actor_writes(args):
     rows = load_arcade(args.trace)
-    first = rows[args.press, args.actor]
-    if (first['scene'], first['substate']) != (7, 9) or not first['dc_pressed']:
+    start = args.press if args.press is not None else args.after_poll
+    first = rows[start, args.actor]
+    if (first['scene'], first['substate']) != (7, 9):
+        raise ValueError('the starting poll must be in a live Arcade fight')
+    if args.press is not None and not rows[start, 0]['dc_pressed']:
         raise ValueError('--press must name a pressed Maple packet in the active Arcade round')
-    axis = args.axis
-    address = (args.actor_address & 0x1fffffff) + 0x10 + 4 * WORLD_AXES.index(axis)
+    life = args.command == 'life-writes'
+    field = 'health' if life else args.axis
+    offset = 0x46 if life else 0x10 + 4 * WORLD_AXES.index(field)
+    address = (args.actor_address & 0x1fffffff) + offset
+    width = 2 if life else 4
     before = first
-    for poll in range(args.press + 1, args.end + 1):
+    for poll in range(start + 1, args.end + 1):
         after = rows[poll, args.actor]
         if (after['scene'], after['substate'], after['identity'], after['stage']) != (
                 7, 9, first['identity'], first['stage']):
             raise ValueError('the search crossed out of the original Arcade matchup')
-        if after[axis] != before[axis]:
+        if after[field] != before[field]:
             break
         before = after
     else:
-        raise ValueError(f'no observed {axis} change after the command')
+        raise ValueError(f'no observed {field} change after poll {start}')
+    if life and after[field] > before[field]:
+        raise ValueError('the first life change was an increase')
 
-    prior_bits = struct.unpack('<I', struct.pack('<f', before[axis]))[0]
-    wanted_bits = struct.unpack('<I', struct.pack('<f', after[axis]))[0]
+    prior_bits, wanted_bits = before[field], after[field]
+    if not life:
+        prior_bits = struct.unpack('<I', struct.pack('<f', prior_bits))[0]
+        wanted_bits = struct.unpack('<I', struct.pack('<f', wanted_bits))[0]
     candidates = []
     pending = None
     last_bits = None
@@ -300,25 +364,28 @@ def root_writes(args):
             match = RAM_WRITE.match(line)
             if not match:
                 continue
-            pc, pr, dest, bits = (int(field, 16) for field in match.groups())
-            if dest != address:
+            ta, raw_pc, raw_pr, raw_dest, size, raw_bits = match.groups()
+            if int(raw_dest, 16) != address or int(size) != width:
                 continue
+            pc, pr, bits = (int(value, 16) for value in (raw_pc, raw_pr, raw_bits))
             if bits == prior_bits:
                 pending = []
             elif pending is not None and bits != last_bits:
-                pending.append(dict(line=line_number, pc=f'{(pc - 2) & 0x1fffffff:#010x}',
-                                    pr=f'{pr:#010x}', bits=f'{bits:#010x}',
-                                    value=struct.unpack('<f', struct.pack('<I', bits))[0]))
+                value = bits if life else struct.unpack('<f', struct.pack('<I', bits))[0]
+                pending.append(dict(line=line_number, ta=int(ta), pc=f'{(pc - 2) & 0x1fffffff:#010x}',
+                                    pr=f'{pr:#010x}', bits=f'{bits:#010x}', value=value))
                 if bits == wanted_bits:
                     candidates.append(pending)
                     pending = None
             last_bits = bits
     if len(candidates) != 1:
         raise ValueError(f'expected one write sequence joining the two snapshots, found {len(candidates)}')
-    return dict(trace=str(args.trace), log=str(args.log), actor=args.actor, axis=axis,
-                address=f'{address:#010x}', first_pressed_poll=args.press,
-                before={field: before[field] for field in ('poll', 'game_frame', 'motion', axis)},
-                after={field: after[field] for field in ('poll', 'game_frame', 'motion', axis)},
+    fields = ('poll', 'game_frame', 'identity', 'motion', field) if life else ('poll', 'game_frame', 'motion', field)
+    return dict(trace=str(args.trace), log=str(args.log), actor=args.actor,
+                **({'field': field} if life else {'axis': field}),
+                address=f'{address:#010x}',
+                **({'first_pressed_poll': start} if args.press is not None else {'after_poll': start}),
+                before={key: before[key] for key in fields}, after={key: after[key] for key in fields},
                 writes=candidates[0])
 
 
@@ -330,6 +397,8 @@ def physics_report(native, reference, epsilon, required_events=()):
     last = max(tick for tick, _ in common)
     if last == 0 or len(common) != 2 * (last + 1) or native.keys() != reference.keys():
         blockers['coverage'] = 'unequal, sparse or tick-zero-only traces'
+    equal_opening_life = {actor for actor in (0, 1) if (0, actor) in native and (0, actor) in reference
+                          and native[0, actor]['health'] == reference[0, actor]['health']}
     metrics = {}
     for tick, actor in common:
         key = tick, actor
@@ -338,6 +407,8 @@ def physics_report(native, reference, epsilon, required_events=()):
             blockers.setdefault('control', f"original control is {original.get('match', 'unverified')}")
         if original.get('clock') != 'retail_frame':
             blockers.setdefault('clock', 'the original physics frame counter was not verified')
+        if int(original.get('mixed_packets', 0)):
+            blockers.setdefault('input_latch', f'tick {tick}: multiple masks before the sample; the replay uses the last packet')
         for field in ('stage', 'identity', 'input'):
             if actual[field] != original[field]:
                 blockers.setdefault(field, f'tick {tick}, actor {actor}: {actual[field]} vs {original[field]}')
@@ -345,6 +416,13 @@ def physics_report(native, reference, epsilon, required_events=()):
         if not tick and any(abs(a - b) > epsilon for a, b in values.values()):
             blockers.setdefault('initial_position', f'actor {actor} starts at a different origin')
         values['ring_out'] = actual['ring_out'], original['ring_out']
+        if actual.get('motion') is not None and original.get('motion') is not None:
+            values['motion'] = int(actual['motion']), int(original['motion'])
+            motion_frames = int(actual.get('motion_frame', 0)), int(original.get('motion_frame', 0))
+            if values['motion'][0] == values['motion'][1] and min(motion_frames) > 0:
+                values['motion_frame'] = motion_frames
+        if actor in equal_opening_life:
+            values['health'] = actual['health'], original['health']
         previous = tick - 1, actor
         if previous in native and previous in reference:
             past_native, past_reference = native[previous], reference[previous]
@@ -426,6 +504,7 @@ def arcade_check(args):
     result['arcade_case'] = dict(
         stage=f'ST{stage:02X}', first_poll=args.start, last_poll=args.end,
         first_frame=rows[0]['game_frame'], last_frame=rows[-1]['game_frame'],
+        polls_per_tick=args.poll_stride,
         pulse_capture=str(args.trace), neutral_capture=str(args.neutral),
         dreamcast_to_sdl=args.key, executable=str(args.exe), assets=str(args.assets))
     report_path = args.out / 'report.json'
@@ -556,6 +635,7 @@ def main():
     check.add_argument('out', type=Path)
     check.add_argument('--start', type=int, help='first Maple poll (default: first active Arcade poll)')
     check.add_argument('--ticks', type=int, required=True, help='number of physics updates after tick zero')
+    check.add_argument('--poll-stride', type=int, default=1, help='Maple polls per gameplay sample, starting at --start')
     check.add_argument('--key', action='append', default=[], metavar='DREAMCAST_BIT:NATIVE_MASK')
     check.add_argument('--exe', type=Path, default=ROOT / 'build/vf3port.exe')
     check.add_argument('--assets', type=Path, default=ROOT / 'build/vf3_assets.vfa')
@@ -570,11 +650,27 @@ def main():
     root = commands.add_parser('root-writes', help='identify the writes leading to the first observed Arcade coordinate change')
     root.add_argument('trace', type=Path, help='arcade_polls.csv from the same interpreter run as the log')
     root.add_argument('log', type=Path, help='run.log with --reference-write-range')
-    root.add_argument('--press', type=int, required=True, help='first live Maple poll with the command')
+    root_start = root.add_mutually_exclusive_group(required=True)
+    root_start.add_argument('--press', type=int, help='first live Maple poll with the command')
+    root_start.add_argument('--after-poll', type=int, help='start just after a chosen live poll')
     root.add_argument('--end', type=int, required=True, help='last Maple poll to search')
     root.add_argument('--actor', type=int, default=0, choices=(0, 1))
     root.add_argument('--actor-address', type=integer, required=True, help='retail actor base address')
     root.add_argument('--axis', default='x', choices=WORLD_AXES)
+    life = commands.add_parser('life-writes', help='identify writes leading to the first retail loss of life after input')
+    life.add_argument('trace', type=Path, help='arcade_polls.csv from the same run as the log')
+    life.add_argument('log', type=Path, help='run.log with the actor life halfword watched')
+    life.add_argument('--press', type=int, required=True, help='first live Maple poll with the command')
+    life.add_argument('--end', type=int, required=True, help='last Maple poll to search')
+    life.add_argument('--actor', type=int, default=1, choices=(0, 1))
+    life.add_argument('--actor-address', type=integer, required=True, help='retail actor base address')
+    reaction = commands.add_parser('reaction-timing', help='verify frame progression across a retail hit')
+    reaction.add_argument('trace', type=Path, help='arcade_polls.csv with both live actors')
+    reaction.add_argument('--start', type=int, required=True, help='first poll of the aligned window')
+    reaction.add_argument('--ticks', type=int, required=True, help='number of gameplay samples to read')
+    reaction.add_argument('--poll-stride', type=int, default=3, help='Maple polls per gameplay sample')
+    reaction.add_argument('--attacker', type=int, default=0, choices=(0, 1))
+    reaction.add_argument('--reaction', type=integer, required=True, help='expected retail reaction motion ID')
     for command in (diff, check):
         command.add_argument('--require-event', action='append', default=[], choices=EVENTS,
                              help='require an observed event of this type in the original case')
@@ -584,11 +680,16 @@ def main():
             if not math.isfinite(args.epsilon) or args.epsilon < 0:
                 raise ValueError('epsilon must be finite and nonnegative')
         if args.command == 'arcade-check':
+            if args.poll_stride < 1 or (args.poll_stride > 1 and args.start is None):
+                raise ValueError('use a positive --poll-stride and specify --start for grouped polls')
             return arcade_check(args)
         if args.command == 'intro-check':
             return intro_check(args)
-        if args.command == 'root-writes':
-            print(json.dumps(root_writes(args), indent=2, allow_nan=False))
+        if args.command == 'reaction-timing':
+            print(json.dumps(reaction_timing(args), indent=2))
+            return 0
+        if args.command in ('root-writes', 'life-writes'):
+            print(json.dumps(actor_writes(args), indent=2, allow_nan=False))
             return 0
         if args.command == 'compare':
             if bool(args.native_neutral) != bool(args.reference_neutral):

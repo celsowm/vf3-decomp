@@ -206,6 +206,198 @@ applies the same mask, so the guest sees what the reference showed.
 The script `VF3_PRESS=<mask>,<from>,<hold>,<period>` still works and wins
 over the device, so a run stays reproducible without a human at the pad.
 
+For the same multi-button route as the instrumented Flycast, `vf3sdl` also
+accepts `--pad-script tools/vf3_arcade_menu_polls.txt`. Each line contains
+`START END HEX_MASK`: one-based port-A controller condition polls, with an
+inclusive start and exclusive end. Unlisted polls release every button; the
+script overrides the physical controller's buttons and `VF3_PRESS` (analog
+axes remain live). It is applied while the
+Maple reply is built, not once per SDL field. `VF3_PAD_TRACE=path.csv` records
+the poll, retail game-frame and scene fields, and delivered buttons before
+the reply, using the same field meanings as the Flycast arcade trace. Matching
+poll numbers alone does not establish matching game state: compare the scene
+and game-frame columns before treating a transition as equivalent. Polls are
+counted from the beginning of each process, including when starting from a
+snapshot; the supplied script is for a cold boot.
+
+```powershell
+$env:VF3_NORENDER = '1'
+$env:VF3_PAD_TRACE = 'extract/analysis/menu_sdl_polls.csv'
+.\build\vf3sdl.exe --assets build/vf3_assets --headless --frames 1800 `
+    --pad-script tools/vf3_arcade_menu_polls.txt
+Remove-Item Env:VF3_NORENDER, Env:VF3_PAD_TRACE
+.\build\vf3mapleinput.exe tools/vf3_arcade_menu_polls.txt
+python tools/menu_poll_compare.py extract/analysis/physics_arcade_frame_neutral/arcade_polls.csv `
+    extract/analysis/menu_sdl_polls.csv
+```
+
+The `vf3mapleinput` command verifies the first 190 polls of the checked-in reference
+script and exercises the Maple response at range boundaries. This mechanism
+does not itself prove that the menu or selection renders or behaves like the
+reference; the corresponding end-to-end comparison remains to be run.
+
+A cold 80-field SDL run with this script produced 60 controller polls. All
+five common columns match polls 1–60 of the retained Flycast capture
+`extract/analysis/physics_arcade_frame_neutral/arcade_polls.csv`; both are
+still in scene 0 with neutral input. This checks the beginning of the route,
+not its first Start press at poll 100 or the menu transitions.
+An additional 130-field cold run produced 110 polls. Polls 64–76 differ in
+scene/frame timing (the first mismatch is frame 0 versus 1 at poll 64); polls
+77–110 match again, including the scripted Start press at polls 100–110.
+The inputs reached the guest, but the 13-poll timing difference is unresolved.
+In that Flycast run the scene changes from 3 to 22 at poll 603 after the
+Start interval at 600–614; it reaches scene 4 at poll 690, scene 5 at poll
+723, scene 6 at poll 1243 and the active fight at poll 1822. These are
+reference observations, not measured SDL milestones.
+
+The current router also sends character-selection entry `0x0c0c3210` to
+`vf3_selection_unlock_c`. The earlier independent acceptance for that C
+candidate recorded 1,386/1,388 matching cases and an unresolved observation
+ambiguity in the remaining two (see `coverage_65_one_session_plan.md` and
+`selection_unlock_observable_quarantine_v1.json`). Its presence in the
+router is not proof of a fully verified selection screen; the menu/selection
+route still needs an end-to-end capture and that acceptance gap resolved.
+
+The two selection counterexamples were re-examined. The historical repeat
+recipe took the canonical `0x8c` address from the capsule header even when
+the actual recorded entry was `0x0c`; that comparison also normalized the
+instruction PCs. `capsule_repeat_recipe.py` now uses the first raw recorded
+PC, and `compare_original_samples.py` reports entry and full-trace alias
+equality separately. The previous repeat is therefore not an equal-input
+proof. This correction does **not** remove the underlying disagreement: new
+one-shot repeats for state 45 invocation 142 and state 46 invocation 199 use
+the same raw PCs, all 63 registers, captured input pages and instruction
+sequences as their historical specimens, yet their final page `0x0c650000`
+still differs. Two independent one-shot runs of each reproduce each other's
+full captured outputs, and the routed C implementation passes strict replay
+against each new one-shot case (1/1 for each, zero skipped). The historical
+campaign's different output and two incomplete invocations still prevent a
+1,388/1,388 acceptance claim. In particular, this observation does not prove
+which unrecorded machine state or observation effect causes the difference.
+
+The local new capsules, comparisons and converted cases are under
+`extract/analysis/selection_alias_{142,199}*`. Recreate a case with
+`tools/oracle/capsule_repeat_recipe.py` using the corresponding original
+capsule and `--transfer 0x0c0c38c2`; run it with `audio_one_shot.py` against
+the original observer identified in the quarantine manifest, then use
+`capsules.py` and `vf3matrixfamily.exe 0x8c0c3210` to check the C replay.
+`tools/oracle/capsule_ram_diff.py` locates differing bytes, while
+`capsule_special_ops.py` shows that neither execution contains a PREF or
+operand-cache maintenance instruction; this alone does not exclude hidden
+cache or device state.
+For both cases, a new isolated rollback probe seeded from the same captured
+inputs also agrees byte for byte with the one-shot result, including all
+registers and the raw instruction trace. This rules out rollback versus
+one-shot mode alone as the explanation; the state accumulated before the
+historical campaign invocation has not yet been isolated.
+The complete v3 campaign was then recreated separately for both original
+states with the same observer and a regenerated fixture whose SHA-256 is
+`6ec9b20f363f3f16e0e22a9354cf92a5e4bf694c8e6191c01f084cd982ce3a66`.
+`python tools/oracle/selection_accept_fixture.py <new-file>` regenerates and
+checks this fixture.
+Invocation 142 in state 45 and invocation 199 in state 46 each reproduce
+their historical captured inputs, outputs and raw instruction trace exactly.
+The conflicting result is therefore repeatable in the historical campaign
+context as well as in isolation; the differing unrecorded state remains to
+be identified. The two 2,000-frame campaigns and comparisons are in
+`extract/analysis/selection_v3_recreated*` and
+`extract/analysis/capsule_selection_v3_recreated*.bin`.
+
+For invocation 142, bytes `0x0c650020..0x0c6507ff` in the historical output
+match 2,016 consecutive bytes at `0x0c65df00` in the isolated run's initial
+full-RAM checkpoint. The preceding 32 bytes also match the preceding source
+bytes except for the four bytes overwritten by the selection routine.
+Neither source page `0x0c65d000` nor `0x0c65e000` occurs in that historical
+capsule. These data also occur in multiple retail MT files. This is a lead
+for a transfer or uncaptured access, not proof of its origin: the full RAM
+checkpoint is from a separate invocation. Reproduce the scan with
+`tools/oracle/capsule_untracked_source.py` on the recreated capsule and the
+isolated `.audio.gz` checkpoint; `capsule_page_provenance.py` searches the
+recorded pages of the campaign.
+
+A scan of all 504,150 raw data-track sectors then found exact matches for
+the historical output bytes `0x0c650008..0x0c6507ff`: state 45 invocation
+142 matches FAD `0x78767` (`/MTLAUSAR.BIN`) and `0x7ba05`
+(`/MTRIKSAR.BIN`); state 46 invocation 199 matches FAD `0x6d4a1`
+(`/MTAIKKAG.BIN`). The first words also agree except where the guest's
+selection command writes its own bytes. Reproduce with
+`capsule_sector_search.py ... --offset 8 --length 2040` and resolve a FAD
+with `tools/iso9660.py rom/track03.bin --fad <fad>`. The match is strong
+evidence of an unobserved disc transfer, but does not by itself prove which
+of the identical sectors was requested or exactly when the transfer ran.
+
+The observer's `WriteMemBlock_nommu_*` guards do not cover Flycast REIOS
+`readSectors`: its fast path calls `libGDR_ReadSector` directly on a RAM
+pointer, and `multi_xfer` can use unobserved nommu stores. The oracle
+used for the historical campaign is unstripped; its `readSectors` function
+at `0x140234160..0x14023428f` has no call to `vf3OracleInvalidate`, as
+`tools/oracle/check_gd_guard.py` confirms. The adjacent scheduler callback
+calls that same function. This establishes the gap in the actual executable,
+though the matching bytes alone still do not establish its invocation time.
+The oracle
+installer now adds `vf3OracleInvalidate(8)` at those two transfer entries,
+so future builds can reject captures that cross them. The patch is tested
+for both insertion and idempotence, but the existing observer executable was
+not rebuilt with it; a fresh instrumented campaign is still needed to confirm
+the event and redo acceptance. The historical capsules remain quarantined.
+
+Independent GDB runs of the original observer now confirm both events. For
+state 45, while invocation 142 was active (`sequence=142`, `completed=141`),
+the GD scheduler called `readSectors` with destination `0x0c64e000`, FAD
+493411 and five sectors. Its fifth sector, FAD 493415 (`0x78767`), lands at
+`0x0c650000` and matches the disputed output. For state 46, invocation 199
+was active (`sequence=199`, `completed=198`) when another five-sector read
+starting at the same destination and FAD 447645 wrote its fifth sector,
+FAD 447649 (`0x6d4a1`), to that page. In each case the debugger-run capsule
+matches the historical run in captured inputs, outputs and raw instruction
+trace. The diagnostic runner is
+`tools/oracle/selection_gd_watch.py`; its log and comparison are in
+`extract/analysis/selection_gd_watch_count_{45,46}/` and the corresponding
+`selection_gd_watch_count_{45,46}_compare.json` files. This identifies
+an unrecorded asynchronous write, not a mismatch proved in the C routine.
+
+As a control, `selection_gd_watch.py --mark-transfers` calls the existing
+`vf3OracleInvalidate(8)` at each `readSectors` breakpoint in the unmodified
+observer. In the full state-45 v3 run, all 256 specimens retain identical
+registers, RAM, instruction traces and device tapes against the unmarked
+recreation; nine previously flag-zero specimens, including 142, change to
+flag 8. In state 46 the same control marks 14 previously flag-zero specimens,
+including 199; again all other recorded data match across 256 specimens.
+Other already-invalid specimens also gain bit 8. This validates the
+intended guard behavior without claiming that a rebuilt observer was tested.
+`capsule_invalidation_compare.py` checks the entire captured data set, not
+just the disputed specimen. The original acceptance contains other inputs
+and incomplete invocations, so these controls do not establish a complete
+1,388-case acceptance.
+The marker does not restore GD-ROM or scheduler state after a synthetic
+probe, so it does not prove later specimens independent of earlier transfers.
+
+The two debugger-marked v3 campaigns were also converted with
+`tools/oracle/capsules.py --clean-only` and replayed through the current
+`vf3matrixfamily 0x8c0c3210`: state 45 passes 195/195 and state 46 passes
+190/190, both with zero skipped. The converter rejected all flagged specimens
+(including the two interrupted originals), and no nondeterministic entries
+were retained. These are diagnostic replays of the marked campaigns, not a
+replacement for the full independent acceptance. Their converted corpora are
+`extract/analysis/selection_gd_mark_45_cases` and
+`extract/analysis/selection_gd_mark_46_cases`.
+
+The original observer's `--rollback-aica-ram` mode offers a stronger
+diagnostic control: it aborts a synthetic invocation before the scheduler
+can advance, so pending GD transfers cannot run inside it. Repeating the v3
+fixture for 2,000 frames in each state completed the campaigns with no
+unaccounted invocations, but the time-slice guard aborted 240/256 probes in
+state 45 and 244/256 in state 46. The remaining 16 and 12 cases replay in C
+with 16/16 and 12/12 matches and no skipped cases. They execute only 43 and
+41 distinct PCs, respectively, and therefore do not cover the full selection
+routine or resolve its acceptance. The manifests and converted cases are in
+`extract/analysis/selection_v3_tick_guard` and
+`extract/analysis/selection_v3_tick_guard_s{45,46}_cases`; the capture used
+`tools/golden_batch.py --rollback-aica-ram --probe-only --capsule` with the
+verified v3 fixture and the original observer. A complete long-path proof
+still needs a model or recording of the device and scheduler state across
+the invocation, or independent captures without overlapping transfers.
+
 ### The test
 
 `tests/maple_input_replay.c` (`build/vf3mapleinput`) drives the Maple model
@@ -287,3 +479,17 @@ the pad.  The old timeline was the bug.
   the ARM7 (the sound CPU) is a model, not an interpreter, so the driver that
   would program the AICA's channels never runs.  The scope is measured in
   [`aica_audio_model.md`](aica_audio_model.md).
+
+### Live path toward character selection (measured 2026-12-13)
+
+A cold `vf3sdl` run with the script and `VF3_NORENDER=1` reaches scene 3 at
+controller poll 77 and scene 22 at poll 603; the Flycast arcade trace
+(`extract/analysis/menu_ref_arcade_select`) changes at polls 74 and 606. The
+run then stops at poll 682 (field 701) on code the chain does not serve, so
+it never reaches scene 5, the selection screen.
+
+The first such addresses were three tail-jump thunks (`0x8C08047A`,
+`0x8C080484`, `0x8C08048C`), now in `src/fight/boot_thunks.c`. They have no
+differential test: there is no translation of them to compare with. With them
+the run stops at the next gap, the function at `0x8C082056`, which is not
+ported.

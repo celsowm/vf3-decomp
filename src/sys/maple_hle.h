@@ -14,6 +14,11 @@ typedef struct {
     uint8_t rtrig, ltrig, joyx, joyy, joy2x, joy2y;
 } vf3_maple_pad;
 
+/* Optional observer/override called once per port-A controller condition
+ * request, in transfer-list order. The return value is the wire button word. */
+typedef uint16_t (*vf3_maple_buttons_hook)(uint16_t buttons, void *context);
+void vf3_maple_set_buttons_hook(vf3_maple_buttons_hook hook, void *context);
+
 /* ram points at guest address ram_base. Returns the number of blocks answered. */
 unsigned vf3_maple_dma(uint8_t *ram, uint32_t ram_base, uint32_t ram_len, uint32_t list_addr, const vf3_maple_pad *pad);
 

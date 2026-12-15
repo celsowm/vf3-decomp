@@ -81,6 +81,19 @@ bool vf3_title_draw_shadows(vf3_fighter_raster *raster, const loaded_asset *shad
 bool vf3_title_load_travel(const char *archive, const vf3_title_data *data, title_cast *cast);
 bool vf3_title_load_cast(SDL_Renderer *renderer, const vf3_asset_pack *pack,
     vf3_fighter_raster *raster, const vf3_title_data *data, title_cast *cast);
+bool vf3_port_costume_load(SDL_Renderer *renderer, const vf3_asset_pack *pack,
+    vf3_fighter_raster *raster, unsigned costume, uint32_t face_mask, title_costume_view *view);
+void vf3_port_costume_free(title_costume_view *view);
+bool vf3_port_costume_draw(SDL_Renderer *renderer, title_costume_view *view,
+    unsigned costume, const vf3_native_fighter *fighter,
+    const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], vf3_stage_projection root,
+    uint8_t face_slot, const uint16_t eye_turns[2][2], bool eyes_submitted);
+bool vf3_port_costume_draw_hands(SDL_Renderer *renderer, vf3_fighter_view *body,
+    const vf3_native_fighter *fighter, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
+    vf3_stage_projection root, const vf3_native_hand_blend hands[2]);
+bool vf3_port_draw_wolf_hat(SDL_Renderer *renderer, vf3_fighter_view *head,
+    const vf3_native_fighter *fighter, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
+    vf3_stage_projection root);
 void vf3_title_free_cast(title_cast *cast);
 bool vf3_title_pair_time(const vf3_title_data *data, const vf3_title_travel *travel,
     uint64_t fields, size_t *pair, uint16_t *local_time);

@@ -1,0 +1,29 @@
+#ifndef VF3_NATIVE_PORT_SELECT_H
+#define VF3_NATIVE_PORT_SELECT_H
+
+#include "native_port_assets.h"
+#include "fighter_view.h"
+
+#include <SDL3/SDL.h>
+
+enum { VF3_PORT_ROSTER_SIZE = 12 };
+
+typedef struct {
+    SDL_Texture *pages[2];
+    vf3_fighter_view heads[VF3_PORT_ROSTER_SIZE];
+    unsigned cursor;
+    unsigned elapsed;
+    bool active;
+    bool rejected;
+} vf3_port_select;
+
+bool vf3_port_select_load(vf3_port_select *select, SDL_Renderer *renderer,
+                          const vf3_asset_pack *pack);
+void vf3_port_select_free(vf3_port_select *select);
+void vf3_port_select_open(vf3_port_select *select);
+bool vf3_port_select_step(vf3_port_select *select, uint32_t pressed, uint8_t *player_kind);
+bool vf3_port_select_draw(vf3_port_select *select, SDL_Renderer *renderer,
+                          const vf3_asset_pack *pack, vf3_fighter_raster *raster,
+                          SDL_Texture *font, int width, int height);
+
+#endif

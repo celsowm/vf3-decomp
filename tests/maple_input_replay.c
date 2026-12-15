@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "host/dc_wire.h"
+#include "host/pad_script.h"
 #include "sys/maple_hle.h"
 
 static int failures;
@@ -93,8 +94,53 @@ static unsigned run_maple(const vf3_maple_pad *pad, uint16_t *buttons_out, uint8
     return n;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    if (argc > 1) {
+        vf3_pad_script script;
+        CHECK(vf3_pad_script_load(&script, argv[1]), "cannot load reference input script");
+        if (!failures) {
+            for (unsigned poll = 1; poll <= 190; ++poll) {
+                const uint16_t got = vf3_pad_script_buttons(0, &script);
+                const uint16_t want = poll >= 100 && poll < 115 ? 0xfff7u :
+                                      poll >= 175 && poll < 190 ? 0xfffbu : 0xffffu;
+                CHECK(got == want, "reference script poll %u: got %04x, want %04x", poll, got, want);
+            }
+            vf3_pad_script_close(&script);
+        }
+    }
+    /* The same half-open poll ranges used by the Flycast capture must reach
+     * the guest at the condition request, including neutral gaps. */
+    {
+        vf3_pad_range ranges[] = {{2, 4, BTN_START}, {5, 6, BTN_A}};
+        vf3_pad_script script = {ranges, 2, 0, 0};
+        vf3_maple_pad pad = {0xffffu, 0, 0, 0x80, 0x80, 0x80, 0x80};
+        const uint16_t expected[] = {0xffffu, 0xfff7u, 0xfff7u, 0xffffu, 0xfffbu, 0xffffu};
+        vf3_maple_set_buttons_hook(vf3_pad_script_buttons, &script);
+        for (unsigned i = 0; i < sizeof expected / sizeof *expected; ++i) {
+            uint16_t buttons;
+            run_maple(&pad, &buttons, NULL);
+            CHECK(buttons == expected[i], "script poll %u: got %04x, want %04x", i + 1, buttons, expected[i]);
+        }
+        /* A device-info request must not consume a poll, and two condition
+         * requests in one DMA must consume two, in list order. */
+        script.poll = 0; script.current = 0;
+        memset(g_ram, 0, sizeof g_ram);
+        put32(LIST_ADDR, 0u); put32(LIST_ADDR + 4, RECV);
+        put32(LIST_ADDR + 8, 0x2001u);
+        put32(LIST_ADDR + 12, 0u); put32(LIST_ADDR + 16, RECV + 0x100u);
+        put32(LIST_ADDR + 20, 0x2009u);
+        put32(LIST_ADDR + 24, 0x80000000u); put32(LIST_ADDR + 28, RECV + 0x200u);
+        put32(LIST_ADDR + 32, 0x2009u);
+        CHECK(vf3_maple_dma(g_ram, RAM_BASE, RAM_LEN, LIST_ADDR, &pad) == 3,
+              "three-block transfer list");
+        uint16_t first, second;
+        memcpy(&first, g_ram + (RECV + 0x108u - RAM_BASE), 2);
+        memcpy(&second, g_ram + (RECV + 0x208u - RAM_BASE), 2);
+        CHECK(script.poll == 2 && first == 0xffffu && second == 0xfff7u,
+              "condition polls in list: count=%u first=%04x second=%04x", script.poll, first, second);
+        vf3_maple_set_buttons_hook(NULL, NULL);
+    }
     /* 1. nothing pressed: the word is 0xFFFF (every bit released) */
     {
         vf3_maple_pad pad = { 0xFFFFu, 0u, 0u, 0x80u, 0x80u, 0x80u, 0x80u };

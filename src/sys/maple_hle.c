@@ -141,6 +141,15 @@ static void wr(uint8_t *ram, uint32_t base, uint32_t a, uint32_t v)
     memcpy(ram + ((a & 0x1FFFFFFFu) - (base & 0x1FFFFFFFu)), &v, 4);
 }
 
+static vf3_maple_buttons_hook buttons_hook;
+static void *buttons_hook_context;
+
+void vf3_maple_set_buttons_hook(vf3_maple_buttons_hook hook, void *context)
+{
+    buttons_hook = hook;
+    buttons_hook_context = context;
+}
+
 unsigned vf3_maple_dma(uint8_t *ram, uint32_t ram_base, uint32_t ram_len, uint32_t list_addr, const vf3_maple_pad *pad)
 {
     unsigned blocks = 0;
@@ -376,9 +385,10 @@ unsigned vf3_maple_dma(uint8_t *ram, uint32_t ram_base, uint32_t ram_len, uint32
                 if (getenv("VF3_MAPLELOG")) fprintf(stderr, "maple:   -> reply %08x at %08x (%u words)\n", hdr, recv, (112u + extra_len) / 4u);
             } else if (command == MAPLE_REQ_GETCOND && in_ram(recv, 16, ram_base, ram_len)) {
                 const uint32_t hdr = MAPLE_RES_DATATRF | (sender << 8) | (from << 16) | (3u << 24);
+                const uint16_t buttons = buttons_hook ? buttons_hook(pad->buttons, buttons_hook_context) : pad->buttons;
                 wr(ram, ram_base, recv, hdr);
                 wr(ram, ram_base, recv + 4, MAPLE_FUNC_CONTROLLER);
-                wr(ram, ram_base, recv + 8, (uint32_t)pad->buttons | (uint32_t)pad->rtrig << 16 | (uint32_t)pad->ltrig << 24);
+                wr(ram, ram_base, recv + 8, (uint32_t)buttons | (uint32_t)pad->rtrig << 16 | (uint32_t)pad->ltrig << 24);
                 wr(ram, ram_base, recv + 12, (uint32_t)pad->joyx | (uint32_t)pad->joyy << 8 | (uint32_t)pad->joy2x << 16 | (uint32_t)pad->joy2y << 24);
                 if (getenv("VF3_MAPLELOG")) fprintf(stderr, "maple:   -> reply %08x at %08x (3 words)\n", hdr, recv);
             } else {

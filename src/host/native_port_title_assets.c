@@ -396,6 +396,27 @@ static bool load_title_model(SDL_Renderer *renderer, const vf3_asset_pack *pack,
     return loaded;
 }
 
+bool vf3_port_costume_load(SDL_Renderer *renderer, const vf3_asset_pack *pack,
+    vf3_fighter_raster *raster, unsigned costume, uint32_t face_mask, title_costume_view *view)
+{
+    if (costume >= TITLE_COSTUME_COUNT || !title_costumes[costume].suffix)
+        return SDL_SetError("invalid fighter costume %u", costume);
+    const char *suffix = title_costumes[costume].suffix;
+    if (!load_title_model(renderer, pack, raster, "ROB", suffix, true, 0, &view->body) ||
+        !load_title_model(renderer, pack, raster, "MKAO", suffix, false, face_mask, &view->head))
+        return false;
+    view->capacity = (size_t)view->body.scene.mesh_count + view->head.scene.mesh_count;
+    view->draws = calloc(view->capacity, sizeof *view->draws);
+    return view->draws || SDL_SetError("cannot allocate fighter mesh queue");
+}
+
+void vf3_port_costume_free(title_costume_view *view)
+{
+    free(view->draws);
+    vf3_fighter_view_free(&view->head);
+    vf3_fighter_view_free(&view->body);
+}
+
 bool vf3_title_load_cast(SDL_Renderer *renderer, const vf3_asset_pack *pack,
     vf3_fighter_raster *raster, const vf3_title_data *data, title_cast *cast)
 {
@@ -420,19 +441,11 @@ bool vf3_title_load_cast(SDL_Renderer *renderer, const vf3_asset_pack *pack,
             face_masks[faces[at]] |= 1u << faces[at + 1];
     }
     for (size_t i = 0; i < SDL_arraysize(title_costumes); ++i) {
-        const char *suffix = title_costumes[i].suffix;
-        if (!suffix)
+        if (!title_costumes[i].suffix)
             continue;
-        title_costume_view *view = &cast->costumes[i];
-        if (!load_title_model(renderer, pack, raster, "ROB", suffix, true, 0, &view->body) ||
-            !load_title_model(renderer, pack, raster, "MKAO", suffix, false,
-                              face_masks[i], &view->head))
-            return false;
-        view->capacity = (size_t)view->body.scene.mesh_count + view->head.scene.mesh_count;
-        view->draws = calloc(view->capacity, sizeof *view->draws);
-        if (!view->draws)
-            return SDL_SetError("cannot allocate opening mesh queue");
-        if (!load_title_cloth_view(renderer, pack, raster, &cast->cloth_parts, (unsigned)i,
+        if (!vf3_port_costume_load(renderer, pack, raster, (unsigned)i, face_masks[i],
+                                   &cast->costumes[i]) ||
+            !load_title_cloth_view(renderer, pack, raster, &cast->cloth_parts, (unsigned)i,
                                    &cast->cloth[i]))
             return false;
     }
@@ -442,9 +455,7 @@ bool vf3_title_load_cast(SDL_Renderer *renderer, const vf3_asset_pack *pack,
 void vf3_title_free_cast(title_cast *cast)
 {
     for (size_t i = 0; i < SDL_arraysize(cast->costumes); ++i) {
-        free(cast->costumes[i].draws);
-        vf3_fighter_view_free(&cast->costumes[i].head);
-        vf3_fighter_view_free(&cast->costumes[i].body);
+        vf3_port_costume_free(&cast->costumes[i]);
         vf3_fighter_view_free(&cast->cloth[i].view);
     }
     vf3_port_assets_release(cast->motions, SDL_arraysize(cast->motions));

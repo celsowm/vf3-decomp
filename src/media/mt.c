@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+enum { MT_HEAD_HEADER_SIZE = 12, MT_HEAD_COUNTER_VULNERABLE = 0x00800000 };
+
 static uint32_t rd32(const uint8_t *p)
 {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
@@ -43,9 +45,9 @@ static int head_record(const uint8_t *file, size_t size, unsigned motion_id,
         if (offset > start && offset < end)
             end = offset;
     }
-    if (end - start <= 12u)
+    if (end - start <= MT_HEAD_HEADER_SIZE)
         return MT_HEAD_INVALID;
-    *first = start + 12u;
+    *first = start + MT_HEAD_HEADER_SIZE;
     *last = end;
     return 0;
 }
@@ -91,17 +93,54 @@ bool mt_head_motion_info(const void *data, size_t size, unsigned motion_id,
     return true;
 }
 
+static const uint8_t head_init_sizes[] = {
+    /* 0x0c0ad7d4 records the successor and continues at the next opcode. */
+    [0x01] = 3, [0x02] = 7, [0x03] = 22, [0x04] = 15, [0x05] = 8, [0x06] = 9,
+    [0x07] = 3, [0x0a] = 6, [0x0b] = 11, [0x0c] = 4, [0x14] = 11, [0x16] = 2,
+};
+
+bool mt_head_strike(const void *data, size_t size, unsigned motion_id, MtHeadStrike *out)
+{
+    const uint8_t *file = data;
+    size_t start, end;
+    if (!out || head_record(file, size, motion_id, &start, &end) != 0)
+        return false;
+    /* The motion installer at 0x0c0ad47c copies header word 0 into the
+     * active flags used by the contact resolver. */
+    MtHeadStrike strike = {
+        .counter_vulnerable = (rd32(file + start - MT_HEAD_HEADER_SIZE) & MT_HEAD_COUNTER_VULNERABLE) != 0
+    };
+    for (size_t pos = start; pos < end;) {
+        const uint8_t opcode = file[pos];
+        if (!opcode || opcode == 8) {
+            if (!strike.first || strike.end <= strike.first || !strike.damage)
+                return false;
+            *out = strike;
+            return true;
+        }
+        if (opcode >= sizeof head_init_sizes || !head_init_sizes[opcode] ||
+            head_init_sizes[opcode] > end - pos)
+            return false;
+        const uint8_t *args = file + pos + 1;
+        if (opcode == 2) {
+            strike.first = (uint16_t)(args[0] | (args[1] << 8));
+            strike.end = (uint16_t)(args[2] | (args[3] << 8));
+        } else if (opcode == 4) {
+            strike.damage = args[2];
+            /* 0x0c0ada38 installs this word at actor +0x1a24. */
+            strike.hit_flags = rd32(args + 5);
+        }
+        pos += head_init_sizes[opcode];
+    }
+    return false;
+}
+
 int mt_head_open(const void *data, size_t size, unsigned motion_id, MtHeadCursor *out)
 {
     const uint8_t *file = data;
     size_t start, end;
     if (!out || head_record(file, size, motion_id, &start, &end) != 0)
         return MT_HEAD_INVALID;
-    static const uint8_t init_sizes[] = {
-        /* 0x0c0ad7d4 records the successor and continues at the next opcode. */
-        [0x01] = 3, [0x02] = 7, [0x03] = 22, [0x04] = 15, [0x05] = 8, [0x06] = 9,
-        [0x07] = 3, [0x0a] = 6, [0x0b] = 11, [0x0c] = 4, [0x14] = 11, [0x16] = 2,
-    };
     for (size_t pos = start; pos < end;) {
         const uint8_t opcode = file[pos];
         if (opcode == 0 || opcode == 8) {
@@ -110,11 +149,11 @@ int mt_head_open(const void *data, size_t size, unsigned motion_id, MtHeadCursor
             *out = (MtHeadCursor){file, pos + (opcode == 8), end};
             return 0;
         }
-        if (opcode >= sizeof init_sizes || !init_sizes[opcode])
+        if (opcode >= sizeof head_init_sizes || !head_init_sizes[opcode])
             return MT_HEAD_UNSUPPORTED;
-        if (init_sizes[opcode] > end - pos)
+        if (head_init_sizes[opcode] > end - pos)
             return MT_HEAD_INVALID;
-        pos += init_sizes[opcode];
+        pos += head_init_sizes[opcode];
     }
     return MT_HEAD_INVALID;
 }

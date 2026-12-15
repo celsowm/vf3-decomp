@@ -580,6 +580,86 @@ int vf3_fighter_view_draw_eyes(SDL_Renderer *renderer, vf3_fighter_view *view,
     return 0;
 }
 
+static int raster_mesh(vf3_fighter_view *view, const PolMesh *mesh, int mirror)
+{
+    const bool ignore_texture_alpha = (mesh->flags & (1u << 19)) != 0;
+    const vf3_fighter_texture *texture = mesh->texture_index == POL_TEXTURE_NONE
+        ? NULL : &view->cpu_textures[mesh->texture_index];
+    const bool translucent = texture && (mesh->flags & ~63u) == POL_MATERIAL_ALPHA_BILINEAR;
+    for (uint32_t i = 0; i + 2 < mesh->index_count; i += 3) {
+        const uint32_t *triangle = view->scene.indices + mesh->first_index + i;
+        const uint32_t a = triangle[0], b = triangle[1], c = triangle[2];
+        if (vf3_view_isp_culled(view, mesh->first_index + i, &view->vertices[a],
+                              &view->vertices[b], &view->vertices[c], mirror))
+            continue;
+        if (translucent) {
+            if (!vf3_view_queue_translucent_triangle(view->raster, texture, false, &view->vertices[a],
+                    &view->vertices[b], &view->vertices[c],
+                    view->vertex_depth[a], view->vertex_depth[b], view->vertex_depth[c]))
+                return -2;
+        } else {
+            vf3_view_raster_triangle(view->raster, texture, ignore_texture_alpha, false,
+                &view->vertices[a], &view->vertices[b], &view->vertices[c],
+                view->vertex_depth[a], view->vertex_depth[b], view->vertex_depth[c]);
+        }
+    }
+    return 0;
+}
+
+static int project_mesh(vf3_fighter_view *view, const PolMesh *mesh,
+    const float projection[3][4], const float light[4], const float origin[3],
+    float left, float scale)
+{
+    for (uint32_t j = mesh->first_index; j < mesh->first_index + mesh->index_count; ++j) {
+        const uint32_t index = view->scene.indices[j];
+        const PolMeshVertex *point = &view->scene.vertices[index];
+        float projected[3];
+        for (unsigned row = 0; row < 3; ++row)
+            projected[row] = projection[row][0] * (point->x + origin[0]) +
+                             projection[row][1] * (point->y + origin[1]) +
+                             projection[row][2] * (point->z + origin[2]) + projection[row][3];
+        if (projected[2] <= 0)
+            return -1;
+        const float brightness = fminf(1.0f, light[0] + fmaxf(0.0f,
+            light[1] * point->nx + light[2] * point->ny + light[3] * point->nz));
+        view->vertices[index] = (SDL_Vertex){
+            {left + scale * projected[0] / projected[2], scale * projected[1] / projected[2]},
+            {brightness, brightness, brightness, 1.0f},
+            {point->u, point->v}
+        };
+        view->vertex_depth[index] = projected[2];
+    }
+    return raster_mesh(view, mesh, 1);
+}
+
+int vf3_fighter_view_draw_projected_head(vf3_fighter_view *view,
+    const float projection[3][4], const float light[4], unsigned costume,
+    float left, float scale)
+{
+    const float origin[3] = {0};
+    for (uint32_t i = 0; i < view->scene.mesh_count; ++i) {
+        const PolMesh *mesh = &view->scene.meshes[i];
+        const unsigned slot = mesh->linked && mesh->chain < VF3_FACE_SLOT_COUNT
+            ? view->face_slot_by_chain[mesh->chain] : mesh->slot_index;
+        if ((slot == 3 || slot == 1) &&
+            project_mesh(view, mesh, projection, light, origin, left, scale) != 0)
+            return -1;
+    }
+    const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    const uint16_t neutral[2] = {0};
+    for (unsigned side = 0; side < 2; ++side) {
+        float eye[16];
+        vf3_native_eye_matrix(identity, costume, side, neutral, eye);
+        for (uint32_t i = 0; i < view->scene.mesh_count; ++i) {
+            const PolMesh *mesh = &view->scene.meshes[i];
+            if (!mesh->linked && mesh->slot_index == 16 &&
+                project_mesh(view, mesh, projection, light, &eye[12], left, scale) != 0)
+                return -1;
+        }
+    }
+    return 0;
+}
+
 int vf3_fighter_view_draw_attachment_mesh(
     SDL_Renderer *renderer, vf3_fighter_view *view,
     const vf3_native_fighter *fighter, uint32_t mesh_index,
@@ -723,33 +803,8 @@ int vf3_fighter_view_draw_attachment_mesh(
         }
     }
 
-    if (view->raster) {
-        /* The mesh's texture/shading control word sets bit 19 for surfaces
-         * that use the texture's RGB channels independently of its alpha. */
-        const bool ignore_texture_alpha = (mesh->flags & (1u << 19)) != 0;
-        const vf3_fighter_texture *texture = mesh->texture_index == POL_TEXTURE_NONE
-            ? NULL : &view->cpu_textures[mesh->texture_index];
-        /* 0x94002440 is the bilinear source-alpha material used by the hair. */
-        const bool translucent = texture && (mesh->flags & ~63u) == POL_MATERIAL_ALPHA_BILINEAR;
-        for (uint32_t i = 0; i + 2 < mesh->index_count; i += 3) {
-            const uint32_t *triangle = view->scene.indices + mesh->first_index + i;
-            const uint32_t a = triangle[0], b = triangle[1], c = triangle[2];
-            if (vf3_view_isp_culled(view, mesh->first_index + i, &view->vertices[a],
-                           &view->vertices[b], &view->vertices[c], fighter->facing))
-                continue;
-            if (translucent) {
-                if (!vf3_view_queue_translucent_triangle(view->raster, texture, false, &view->vertices[a],
-                        &view->vertices[b], &view->vertices[c],
-                        view->vertex_depth[a], view->vertex_depth[b], view->vertex_depth[c]))
-                    return -2;
-            } else {
-                vf3_view_raster_triangle(view->raster, texture, ignore_texture_alpha, false,
-                    &view->vertices[a], &view->vertices[b], &view->vertices[c],
-                    view->vertex_depth[a], view->vertex_depth[b], view->vertex_depth[c]);
-            }
-        }
-        return 0;
-    }
+    if (view->raster)
+        return raster_mesh(view, mesh, fighter->facing);
 
     SDL_Texture *texture = mesh->texture_index == POL_TEXTURE_NONE
         ? NULL : view->textures[mesh->texture_index];

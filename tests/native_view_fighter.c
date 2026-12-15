@@ -240,8 +240,9 @@ int check_fighter_assembly(SDL_Renderer *renderer, vf3_asset_pack *pack)
         vf3_native_motion_player animation = {0};
         if (vf3_native_motion_bank_load(&bank, &motions, fighter.fighter_kind) != 0)
             goto done;
-        bank.mothead = motion_events.data;
-        bank.mothead_size = motion_events.size;
+        if (vf3_native_motion_bank_load_events(&bank, motion_events.data, motion_events.size) != 0)
+            goto done;
+        fighter.strikes = bank.strikes;
         const vf3_native_action actions[VF3_NATIVE_POSE_COUNT] = {
             [VF3_NATIVE_POSE_PUNCH] = VF3_NATIVE_ACTION_PUNCH,
             [VF3_NATIVE_POSE_KICK] = VF3_NATIVE_ACTION_KICK,
@@ -250,6 +251,11 @@ int check_fighter_assembly(SDL_Renderer *renderer, vf3_asset_pack *pack)
             [VF3_NATIVE_POSE_KNOCKOUT] = VF3_NATIVE_KNOCKOUT,
         };
         for (unsigned pose = 0; pose < VF3_NATIVE_POSE_COUNT; ++pose) {
+            const bool reaction = pose == VF3_NATIVE_POSE_COUNTER_STAGGER ||
+                                  pose == VF3_NATIVE_POSE_COUNTER_FALL ||
+                                  pose == VF3_NATIVE_POSE_COUNTER_LOW_FALL;
+            if (reaction)
+                animation = (vf3_native_motion_player){0};
             fighter.pose = (vf3_native_pose_state)pose;
             fighter.action = actions[pose];
             for (uint32_t tick = 0; tick < 96; ++tick) {
@@ -261,7 +267,27 @@ int check_fighter_assembly(SDL_Renderer *renderer, vf3_asset_pack *pack)
                             fighter.fighter_kind, pose, tick);
                     goto done;
                 }
-                for (unsigned axis = 0; axis < 21; ++axis) {
+                if (reaction) {
+                    const vf3_native_motion_stream *stream = &bank.streams[pose];
+                    const unsigned frame = tick < stream->cycle ? tick + 1 : stream->cycle;
+                    float authored[VF3_NATIVE_MOTION_CHANNELS];
+                    if (animation.face_frame != frame ||
+                        vf3_native_motion_eval(stream, (int32_t)(frame << 8), authored) != 0)
+                        goto done;
+                    for (unsigned channel = 0; channel < VF3_NATIVE_MOTION_CHANNELS; ++channel) {
+                        float delta = animation.current[channel] - authored[channel];
+                        const unsigned axis = channel % 3;
+                        /* Preview root travel shifts the seven points only in X and Z. */
+                        if (channel < 21 && axis != 1)
+                            delta -= animation.current[axis] - authored[axis];
+                        if (fabsf(delta) > 0.00001f) {
+                            fprintf(stderr, "reaction pose %u frame %u channel %u delta %g\n",
+                                    pose, frame, channel, delta);
+                            goto done;
+                        }
+                    }
+                }
+                for (unsigned axis = 0; !reaction && axis < 21; ++axis) {
                     const float jump = animation.current[axis] - animation.previous[axis];
                     if (fabsf(jump) > 0.65f) {
                         fprintf(stderr, "motion jump %g for kind %u pose %u at tick %u, channel %u\n",
@@ -409,36 +435,57 @@ int check_fight_contacts(const char *archive)
     vf3_asset_pack pack;
     if (vf3_asset_pack_open(&pack, archive) != 0)
         return 1;
-    blob data = {0};
+    blob data = {0}, events = {0};
     const int loaded = load(&pack, "MTAKIWOL.BIN", &data);
+    const int loaded_events = load(&pack, "MOTHEAD.BIN", &events);
     vf3_asset_pack_close(&pack);
     vf3_native_pose_workspace *workspace = vf3_native_pose_workspace_create();
     vf3_native_motion_bank banks[2];
     MtFile motions;
     int status = 1;
-    if (loaded != 0 || !workspace || mt_parse(data.data, (uint32_t)data.size, &motions) != 0 ||
+    if (loaded != 0 || loaded_events != 0 || !workspace ||
+        mt_parse(data.data, (uint32_t)data.size, &motions) != 0 ||
         vf3_native_motion_bank_load(&banks[0], &motions, 0) != 0 ||
-        vf3_native_motion_bank_load(&banks[1], &motions, 7) != 0)
+        vf3_native_motion_bank_load(&banks[1], &motions, 7) != 0 ||
+        vf3_native_motion_bank_load_events(&banks[0], events.data, events.size) != 0 ||
+        vf3_native_motion_bank_load_events(&banks[1], events.data, events.size) != 0)
         goto done;
+
+    static const vf3_native_strike expected[2][VF3_NATIVE_BASIC_STRIKES] = {
+        {{8, 10, 32, 12, true, 0x80000000u}, {13, 15, 49, 25, true, 0x44000001u}},
+        {{11, 13, 34, 14, true, 0x80000000u}, {15, 17, 51, 30, true, 0x44000001u}}
+    };
+    for (unsigned i = 0; i < 2; ++i) {
+        for (unsigned j = 0; j < VF3_NATIVE_BASIC_STRIKES; ++j) {
+            const vf3_native_strike *strike = &banks[i].strikes[j], *want = &expected[i][j];
+            if (strike->first != want->first || strike->end != want->end ||
+                strike->duration != want->duration || strike->damage != want->damage ||
+                strike->counter_vulnerable != want->counter_vulnerable || strike->hit_flags != want->hit_flags) {
+                fprintf(stderr, "fight contacts: wrong MT/MOTHEAD strike record %u:%u\n", i, j);
+                goto done;
+            }
+        }
+    }
 
     const vf3_native_motion_player player = {0};
     vf3_native_fighter attacker = {.facing = 1, .action = VF3_NATIVE_ACTION_PUNCH,
-                                   .pose = VF3_NATIVE_POSE_PUNCH, .pose_frame = 9};
+                                   .pose = VF3_NATIVE_POSE_PUNCH, .pose_frame = 8,
+                                   .strikes = banks[0].strikes};
     vf3_native_fighter defender = {.facing = -1, .fighter_kind = 7};
     const float center[3] = {0}, close[3] = {0.45f, 0, 0}, sidestep[3] = {0.45f, 0, 1.5f};
     vf3_native_capsule strike[VF3_NATIVE_CAPSULE_LIMIT], body[VF3_NATIVE_CAPSULE_LIMIT];
     vf3_native_collision_result result;
     if (vf3_native_fight_motion_capsules(workspace, &attacker, &banks[0], &player,
-                                        center, attacker.action, strike) != 0 ||
+                                        center, attacker.action, strike, NULL) != 0 ||
         vf3_native_fight_motion_capsules(workspace, &defender, &banks[1], &player,
-                                        close, VF3_NATIVE_IDLE, body) != 0 ||
+                                        close, VF3_NATIVE_IDLE, body, NULL) != 0 ||
         vf3_native_capsule_collide(strike, VF3_NATIVE_CAPSULE_LIMIT,
                                    body, VF3_NATIVE_CAPSULE_LIMIT, &result) != 0)
         goto done;
     const float close_gap = result.minimum_surface_gap;
     const float standing_foot = body[19].first[1];
     if (vf3_native_fight_motion_capsules(workspace, &defender, &banks[1], &player,
-                                        sidestep, VF3_NATIVE_IDLE, body) != 0 ||
+                                        sidestep, VF3_NATIVE_IDLE, body, NULL) != 0 ||
         vf3_native_capsule_collide(strike, VF3_NATIVE_CAPSULE_LIMIT,
                                    body, VF3_NATIVE_CAPSULE_LIMIT, &result) != 0)
         goto done;
@@ -447,7 +494,7 @@ int check_fight_contacts(const char *archive)
     defender.pose = VF3_NATIVE_POSE_LAUNCHED;
     defender.pose_frame = 27;
     if (vf3_native_fight_motion_capsules(workspace, &defender, &banks[1], &player,
-                                        close, VF3_NATIVE_IDLE, body) != 0)
+                                        close, VF3_NATIVE_IDLE, body, NULL) != 0)
         goto done;
     const float foot_rise = body[19].first[1] - standing_foot;
     if (vf3_native_capsule_collide(strike, VF3_NATIVE_CAPSULE_LIMIT, body,
@@ -456,14 +503,14 @@ int check_fight_contacts(const char *archive)
     const float air_gap = result.minimum_surface_gap;
     attacker.action = VF3_NATIVE_ACTION_KICK;
     attacker.pose = VF3_NATIVE_POSE_KICK;
-    attacker.pose_frame = 16;
+    attacker.pose_frame = banks[0].strikes[1].first;
     defender.action = VF3_NATIVE_IDLE;
     defender.pose = VF3_NATIVE_POSE_IDLE;
     defender.pose_frame = 0;
     if (vf3_native_fight_motion_capsules(workspace, &attacker, &banks[0], &player,
-                                        center, attacker.action, strike) != 0 ||
+                                        center, attacker.action, strike, NULL) != 0 ||
         vf3_native_fight_motion_capsules(workspace, &defender, &banks[1], &player,
-                                        close, VF3_NATIVE_IDLE, body) != 0 ||
+                                        close, VF3_NATIVE_IDLE, body, NULL) != 0 ||
         vf3_native_capsule_collide(strike, VF3_NATIVE_CAPSULE_LIMIT, body,
                                    VF3_NATIVE_CAPSULE_LIMIT, &result) != 0)
         goto done;
@@ -476,5 +523,6 @@ int check_fight_contacts(const char *archive)
 done:
     vf3_native_pose_workspace_destroy(workspace);
     free(data.data);
+    free(events.data);
     return status;
 }

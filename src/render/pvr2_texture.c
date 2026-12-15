@@ -240,6 +240,21 @@ static uint32_t texel_at(const vf3_pvr2 *p, const texinfo *t, int x, int y)
 
 /* The texture at (u, v).  Point sampling takes the texel the coordinate
  * lands in; the bilinear filters weigh the four texels around it. */
+/* Diagnostic only: VF3_PVR_TEXEL_BIAS="du,dv" shifts point-sampled
+ * coordinates, in texels, to tell texel-boundary ties from other
+ * differences (tools/frontend_video_replay.py --ties).  Unset means none. */
+static const float *texel_bias(void)
+{
+    static float bias[2];
+    static int loaded;
+    if (!loaded) {
+        const char *text = getenv("VF3_PVR_TEXEL_BIAS");
+        if (text && sscanf(text, "%f,%f", &bias[0], &bias[1]) != 2) bias[0] = bias[1] = 0.0f;
+        loaded = 1;
+    }
+    return bias;
+}
+
 void vf3_pvr2_sample_filtered(const vf3_pvr2 *p, const texinfo *t, float u, float v,
                               float rgba[4])
 {
@@ -247,7 +262,8 @@ void vf3_pvr2_sample_filtered(const vf3_pvr2 *p, const texinfo *t, float u, floa
     const float fv = v * (float)t->height;
     static const unsigned shift[] = {16u, 8u, 0u, 24u};
     if (t->filter == 0) {
-        const uint32_t texel = texel_at(p, t, (int)floorf(fu), (int)floorf(fv));
+        const float *bias = texel_bias();
+        const uint32_t texel = texel_at(p, t, (int)floorf(fu + bias[0]), (int)floorf(fv + bias[1]));
         for (unsigned channel = 0; channel < 4; ++channel)
             rgba[channel] = (float)((texel >> shift[channel]) & 0xFFu) / 255.0f;
         return;

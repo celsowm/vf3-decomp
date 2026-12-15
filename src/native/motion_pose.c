@@ -503,28 +503,8 @@ int vf3_native_motion_finish_frame(vf3_native_pose_workspace *workspace,
     return 0;
 }
 
-static void pose_bone_parameters(vf3_native_aim *a, uint8_t kind)
-{
-    const int wolf = kind == 7;
-    pose_store_float(a, POSE_ACTOR + 0xc0, wolf ? 0.39f : 0.37f);
-    for (unsigned side = 0; side < 2; ++side) {
-        const float sign = side ? 1.0f : -1.0f;
-        const uint32_t arm = POSE_ACTOR + 0xcc + 0x30 * side;
-        const uint32_t leg = POSE_ACTOR + 0x138 + 0x24 * side;
-        pose_store_float(a, arm, wolf ? 0.30f : 0.28f);
-        pose_store_float(a, arm + 0x08, sign * (wolf ? 0.13f : 0.12f));
-        pose_store_float(a, arm + 0x14, sign * (wolf ? 0.13f : 0.12f));
-        pose_store_float(a, arm + 0x18, wolf ? 0.26f : 0.25f);
-        pose_store_float(a, arm + 0x24, wolf ? 0.27f : 0.25f);
-        pose_store_float(a, leg, 0.19f);
-        pose_store_float(a, leg + 0x08, sign * (wolf ? 0.10f : 0.09f));
-        pose_store_float(a, leg + 0x0c, 0.39f);
-        pose_store_float(a, leg + 0x18, 0.44f);
-    }
-}
-
-/* The preview chooses these clips by their decoded motion paths. Their
- * IDs are not a claim about which clip the retail action dispatcher selects. */
+/* The basic standing strikes, guard entry and two reaction clips were observed
+ * in Normal Mode. Locomotion and transitions still include preview behavior. */
 typedef struct {
     uint16_t id;
     uint8_t cycle;
@@ -536,13 +516,16 @@ static const fight_clip akira_clips[VF3_NATIVE_POSE_COUNT] = {
     [VF3_NATIVE_POSE_ADVANCE]      = {0x6f1, 28, 0},
     [VF3_NATIVE_POSE_STEP_FORWARD] = {0x921, 32, 0},
     [VF3_NATIVE_POSE_STEP_BACK]    = {0x922, 32, 0},
-    [VF3_NATIVE_POSE_GUARD]       = {0x6c9, 20, 6},
-    [VF3_NATIVE_POSE_PUNCH]       = {0x62e, 30, 10},
-    [VF3_NATIVE_POSE_KICK]        = {0x8f5, 57, 18},
+    [VF3_NATIVE_POSE_GUARD]       = {0x93, 0, 10},
+    [VF3_NATIVE_POSE_PUNCH]       = {0x62f, 0, 9},
+    [VF3_NATIVE_POSE_KICK]        = {0x1b3, 0, 14},
     [VF3_NATIVE_POSE_THROW]       = {0x52b, 35, 9},
     [VF3_NATIVE_POSE_HIT]         = {0x783, 41, 12},
     [VF3_NATIVE_POSE_KNOCKOUT]    = {0x56a, 75, 0},
     [VF3_NATIVE_POSE_LAUNCHED]    = {0x87b, VF3_NATIVE_PREVIEW_LAUNCH_CYCLE, 0},
+    [VF3_NATIVE_POSE_COUNTER_STAGGER] = {0x0a3, VF3_NATIVE_COUNTER_STAGGER_CYCLE, 0},
+    [VF3_NATIVE_POSE_COUNTER_FALL] = {0x60f, VF3_NATIVE_COUNTER_FALL_CYCLE, 0},
+    [VF3_NATIVE_POSE_COUNTER_LOW_FALL] = {0x1a3, VF3_NATIVE_COUNTER_LOW_FALL_CYCLE, 0},
 };
 
 static const fight_clip wolf_clips[VF3_NATIVE_POSE_COUNT] = {
@@ -550,13 +533,16 @@ static const fight_clip wolf_clips[VF3_NATIVE_POSE_COUNT] = {
     [VF3_NATIVE_POSE_ADVANCE]      = {0x753, 28, 0},
     [VF3_NATIVE_POSE_STEP_FORWARD] = {0x921, 32, 0},
     [VF3_NATIVE_POSE_STEP_BACK]    = {0x922, 32, 0},
-    [VF3_NATIVE_POSE_GUARD]       = {0x6c9, 20, 6},
-    [VF3_NATIVE_POSE_PUNCH]       = {0x610, 30, 14},
-    [VF3_NATIVE_POSE_KICK]        = {0x1b4, 49, 16},
+    [VF3_NATIVE_POSE_GUARD]       = {0x93, 0, 10},
+    [VF3_NATIVE_POSE_PUNCH]       = {0x611, 0, 12},
+    [VF3_NATIVE_POSE_KICK]        = {0x220, 0, 16},
     [VF3_NATIVE_POSE_THROW]       = {0x52b, 35, 9},
     [VF3_NATIVE_POSE_HIT]         = {0x7b5, 30, 8},
     [VF3_NATIVE_POSE_KNOCKOUT]    = {0x7c6, 62, 0},
     [VF3_NATIVE_POSE_LAUNCHED]    = {0x87b, VF3_NATIVE_PREVIEW_LAUNCH_CYCLE, 0},
+    [VF3_NATIVE_POSE_COUNTER_STAGGER] = {0x0a3, VF3_NATIVE_COUNTER_STAGGER_CYCLE, 0},
+    [VF3_NATIVE_POSE_COUNTER_FALL] = {0x60f, VF3_NATIVE_COUNTER_FALL_CYCLE, 0},
+    [VF3_NATIVE_POSE_COUNTER_LOW_FALL] = {0x1a3, VF3_NATIVE_COUNTER_LOW_FALL_CYCLE, 0},
 };
 
 int vf3_native_motion_bank_load(vf3_native_motion_bank *bank, const MtFile *file,
@@ -573,8 +559,40 @@ int vf3_native_motion_bank_load(vf3_native_motion_bank *bank, const MtFile *file
         if (vf3_native_motion_load(file, clip.id, clip.cycle,
                 &bank->views[pose], &bank->streams[pose]) != 0)
             return -2;
+        if (!clip.cycle)
+            bank->streams[pose].cycle = bank->views[pose].initial_cycle;
         bank->strike_keys[pose] = clip.strike_key;
     }
+    return 0;
+}
+
+int vf3_native_motion_bank_load_events(vf3_native_motion_bank *bank, const void *data, size_t size)
+{
+    if (!bank)
+        return -1;
+    static const vf3_native_pose_state poses[VF3_NATIVE_BASIC_STRIKES] = {
+        VF3_NATIVE_POSE_PUNCH, VF3_NATIVE_POSE_KICK
+    };
+    vf3_native_strike strikes[VF3_NATIVE_BASIC_STRIKES];
+    for (unsigned i = 0; i < VF3_NATIVE_BASIC_STRIKES; ++i) {
+        const vf3_native_pose_state pose = poses[i];
+        const unsigned cycle = bank->streams[pose].cycle;
+        MtHeadStrike strike;
+        if (!mt_head_strike(data, size, bank->views[pose].motion_id, &strike) || strike.end > cycle)
+            return -1;
+        /* A retail motion starts on frame 1, while action ticks start at 0. */
+        strikes[i] = (vf3_native_strike){
+            .first = strike.first - 1u,
+            .end = strike.end - 1u,
+            .duration = cycle,
+            .damage = strike.damage,
+            .counter_vulnerable = strike.counter_vulnerable,
+            .hit_flags = strike.hit_flags
+        };
+    }
+    memcpy(bank->strikes, strikes, sizeof strikes);
+    bank->mothead = data;
+    bank->mothead_size = size;
     return 0;
 }
 
@@ -615,6 +633,8 @@ static float animation_frame(const vf3_native_fighter *fighter,
                              unsigned cycle, unsigned strike_key)
 {
     const uint32_t frame = fighter->pose_frame;
+    if (vf3_native_fight_strike(fighter))
+        return fminf((float)cycle, 1.0f + (float)frame);
     unsigned impact, duration;
     if (vf3_native_fight_action_timing(fighter->action, &impact, &duration) == 0 &&
         strike_key > 1u) {
@@ -629,6 +649,9 @@ static float animation_frame(const vf3_native_fighter *fighter,
         return fminf((float)strike_key, 1.0f + (float)frame);
     case VF3_NATIVE_POSE_KNOCKOUT:
     case VF3_NATIVE_POSE_LAUNCHED:
+    case VF3_NATIVE_POSE_COUNTER_STAGGER:
+    case VF3_NATIVE_POSE_COUNTER_FALL:
+    case VF3_NATIVE_POSE_COUNTER_LOW_FALL:
         return fminf((float)cycle, 1.0f + (float)frame);
     case VF3_NATIVE_POSE_RETREAT:
         return (float)(cycle - frame % (cycle - 1u));
@@ -649,15 +672,19 @@ static void blend_motion_channels(const float from[VF3_NATIVE_MOTION_CHANNELS],
     }
 }
 
-static void step_fight_face(vf3_native_motion_player *player, const vf3_native_motion_bank *bank,
-                            uint16_t motion, uint16_t frame)
+static void step_fight_motion_events(vf3_native_motion_player *player,
+    const vf3_native_motion_bank *bank, uint8_t kind, uint16_t motion, uint16_t frame)
 {
+    if (!player->initialized)
+        vf3_native_title_hands_init(kind, player->hands);
     if (!bank->mothead)
         return;
     if (!player->initialized || motion != player->motion_id || frame < player->face_frame) {
         player->face_events = (MtHeadCursor){0};
         mt_head_open(bank->mothead, bank->mothead_size, motion, &player->face_events);
+        player->hand_events = player->face_events;
     }
+    vf3_native_title_hands_step(kind, player->hands, &player->hand_events, frame, false);
     player->face_frame = frame;
     MtHeadCommand command;
     while (mt_head_next(&player->face_events, frame, &command) == MT_HEAD_COMMAND) {
@@ -703,7 +730,7 @@ int vf3_native_motion_player_step(vf3_native_motion_player *player,
         if (!isfinite(target[i]))
             return -2;
     const uint16_t motion = (uint16_t)bank->views[clip].motion_id;
-    step_fight_face(player, bank, motion, (uint16_t)frame);
+    step_fight_motion_events(player, bank, fighter->fighter_kind, motion, (uint16_t)frame);
     player->motion_id = motion;
 
     /* The simulation already moves the fighter around the ring. Keep the
@@ -745,40 +772,6 @@ int vf3_native_motion_player_step(vf3_native_motion_player *player,
     return 0;
 }
 
-/* Fit the visible mesh to the intervals the pose builder leaves between
- * attachment origins. The X axis runs along each of these segmented pieces.
- * Keep the untouched endpoint in place while moving the seam under its
- * neighbor. This adjustment is applied only after the joints are solved. */
-static void fit_piece(float matrix[16], float from_start, float from_end,
-                      float to_start, float to_end)
-{
-    const float scale = (to_end - to_start) / (from_end - from_start);
-    const float shift = to_start - from_start * scale;
-    for (unsigned axis = 0; axis < 3; ++axis) {
-        matrix[12 + axis] += matrix[axis] * shift;
-        matrix[axis] *= scale;
-    }
-}
-
-static void fit_fighter_pieces(uint8_t kind, float matrices[][16])
-{
-    if (kind == 7) {
-        /* Retain the existing hem adjustment for the preview poses. The
-         * indexed strips now supply the joins along the arms and legs. */
-        fit_piece(matrices[0], 0.062f, 0.468f, -0.115f, 0.468f);
-        return;
-    }
-    for (unsigned side = 0; side < 2; ++side) {
-        const unsigned arm = 3 + 4 * side;
-        const unsigned leg = 12 + 3 * side;
-        fit_piece(matrices[arm], -0.031f, 0.206f, -0.046f, 0.272f);
-        fit_piece(matrices[arm + 1], 0.049f, 0.279f,
-                  -0.040f, 0.279f);
-        fit_piece(matrices[leg], -0.020f, 0.374f, -0.113f, 0.421f);
-        fit_piece(matrices[leg + 1], 0.023f, 0.460f, -0.054f, 0.460f);
-    }
-}
-
 static vf3_native_aim prepare_pose(vf3_native_pose_workspace *workspace,
     uint8_t kind, uint16_t yaw, const float channels[VF3_NATIVE_MOTION_CHANNELS],
     const uint16_t fields[VF3_NATIVE_POSE_FIELDS])
@@ -809,6 +802,14 @@ static int solve_pose(vf3_native_aim *aim, float matrices[VF3_NATIVE_ATTACHMENT_
     return 0;
 }
 
+static void load_pose_kind(vf3_native_aim *aim, uint8_t kind, const float *record,
+                           const float *bones)
+{
+    const size_t kind_bytes = VF3_NATIVE_POSE_KIND_WORDS * sizeof(float);
+    memcpy(vf3_aim_p(aim, POSE_KIND_TABLE + kind * kind_bytes), record, kind_bytes);
+    memcpy(vf3_aim_p(aim, POSE_ACTOR + 0xc0), bones, VF3_NATIVE_TITLE_BONE_WORDS * sizeof(float));
+}
+
 int vf3_native_title_motion_pose(vf3_native_pose_workspace *workspace,
     const float channels[VF3_NATIVE_MOTION_CHANNELS], uint8_t kind,
     const float position[3], uint16_t yaw, uint32_t actor_flags,
@@ -823,9 +824,7 @@ int vf3_native_title_motion_pose(vf3_native_pose_workspace *workspace,
         return -1;
     vf3_native_aim aim = prepare_pose(workspace, kind, yaw, channels, fields);
     vf3_aim_set_u32(&aim, POSE_ACTOR, actor_flags);
-    const size_t kind_bytes = VF3_NATIVE_POSE_KIND_WORDS * sizeof(float);
-    memcpy(vf3_aim_p(&aim, POSE_KIND_TABLE + kind * kind_bytes), record, kind_bytes);
-    memcpy(vf3_aim_p(&aim, POSE_ACTOR + 0xc0), bones, VF3_NATIVE_TITLE_BONE_WORDS * sizeof(float));
+    load_pose_kind(&aim, kind, record, bones);
     memcpy(vf3_aim_p(&aim, POSE_ACTOR + 0x10), position, 3 * sizeof(float));
     if (adjustments) {
         memcpy(vf3_aim_p(&aim, POSE_ACTOR + 0x208c), adjustments->offsets, sizeof adjustments->offsets);
@@ -848,8 +847,12 @@ int vf3_native_fight_motion_pose(vf3_native_pose_workspace *workspace,
     vf3_camera_actor *camera_actor)
 {
     if (!workspace || !fighter || !player || !player->initialized || !height ||
-        !matrices || !vf3_native_pose_kind_words(fighter->fighter_kind) ||
-        !isfinite(fraction))
+        !matrices || !isfinite(fraction))
+        return -1;
+    const uint8_t kind = fighter->fighter_kind;
+    const float *record = vf3_native_title_pose_kind_words(kind);
+    const float *bones = vf3_native_title_bone_words(kind);
+    if (!record || !bones)
         return -1;
     fraction = fmaxf(0.0f, fminf(1.0f, fraction));
     float channels[VF3_NATIVE_MOTION_CHANNELS];
@@ -860,12 +863,8 @@ int vf3_native_fight_motion_pose(vf3_native_pose_workspace *workspace,
 
     /* Use the look anchor from this motion frame with zero dynamic offsets.
      * The preview has no separate tracked head target. */
-    vf3_native_aim aim = prepare_pose(workspace, fighter->fighter_kind, (uint16_t)-10923,
-                                       channels, fields);
-    const size_t kind_bytes = VF3_NATIVE_POSE_KIND_WORDS * sizeof(float);
-    memcpy(vf3_aim_p(&aim, POSE_KIND_TABLE + fighter->fighter_kind * kind_bytes),
-           vf3_native_pose_kind_words(fighter->fighter_kind), kind_bytes);
-    pose_bone_parameters(&aim, fighter->fighter_kind);
+    vf3_native_aim aim = prepare_pose(workspace, kind, (uint16_t)-10923, channels, fields);
+    load_pose_kind(&aim, kind, record, bones);
     if (solve_pose(&aim, matrices) != 0)
         return -3;
     if (camera_actor) {
@@ -879,7 +878,6 @@ int vf3_native_fight_motion_pose(vf3_native_pose_workspace *workspace,
         memcpy(camera_actor->attachment_10, &matrices[10][12], sizeof camera_actor->attachment_10);
     }
     /* The scene projection places this height above the arena floor. */
-    fit_fighter_pieces(fighter->fighter_kind, matrices);
     *height = matrices[0][13];
     return 0;
 }
@@ -887,7 +885,7 @@ int vf3_native_fight_motion_pose(vf3_native_pose_workspace *workspace,
 int vf3_native_fight_motion_capsules(vf3_native_pose_workspace *workspace,
     const vf3_native_fighter *fighter, const vf3_native_motion_bank *bank,
     const vf3_native_motion_player *player, const float origin[3], vf3_native_action strike,
-    vf3_native_capsule capsules[VF3_NATIVE_CAPSULE_LIMIT])
+    vf3_native_capsule capsules[VF3_NATIVE_CAPSULE_LIMIT], float attachment_10[3])
 {
     vf3_native_motion_player sample = *player;
     float joints[VF3_NATIVE_ATTACHMENT_COUNT][16], height;
@@ -895,5 +893,10 @@ int vf3_native_fight_motion_capsules(vf3_native_pose_workspace *workspace,
         vf3_native_fight_motion_pose(workspace, fighter, &sample, 1.0f, &height, joints, NULL) != 0)
         return -1;
     vf3_native_pose_capsules(capsules, fighter, origin, joints, strike);
+    if (attachment_10) {
+        attachment_10[0] = origin[0] + (float)fighter->facing * joints[10][12];
+        attachment_10[1] = origin[1] + joints[10][13];
+        attachment_10[2] = origin[2] + joints[10][14];
+    }
     return 0;
 }

@@ -54,7 +54,7 @@ static uint16_t only(uint16_t bit)
 
 int main(void)
 {
-    if (!SDL_Init(SDL_INIT_EVENTS)) {
+    if (!SDL_Init(SDL_INIT_GAMEPAD)) {
         fprintf(stderr, "sdl3_input_replay: SDL_Init failed: %s\n", SDL_GetError());
         return 2;
     }
@@ -108,6 +108,33 @@ int main(void)
         expect("the second D-pad's Y", pad->joy2y, 0x80u);
         expect("the left trigger", pad->ltrig, 0u);
         expect("the right trigger", pad->rtrig, 0u);
+    }
+
+    /* A disconnected gamepad must leave triggers released, not half pressed. */
+    {
+        SDL_VirtualJoystickDesc desc;
+        SDL_zero(desc);
+        SDL_INIT_INTERFACE(&desc);
+        desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        desc.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1u;
+        desc.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1u;
+        SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+        if (!id || vf3_sdl3_input_open() != 0) {
+            fprintf(stderr, "sdl3_input_replay: cannot attach virtual gamepad: %s\n", SDL_GetError());
+            ++failures;
+        } else {
+            SDL_Event ev;
+            SDL_zero(ev);
+            ev.type = SDL_EVENT_GAMEPAD_REMOVED;
+            ev.gdevice.which = id;
+            vf3_sdl3_input_event(&ev);
+            expect("left trigger after disconnect", vf3_sdl3_input_pad()->ltrig, 0u);
+            expect("right trigger after disconnect", vf3_sdl3_input_pad()->rtrig, 0u);
+        }
+        vf3_sdl3_input_close();
+        if (id) SDL_DetachVirtualJoystick(id);
     }
 
     SDL_Quit();

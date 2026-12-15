@@ -33,6 +33,7 @@ typedef struct {
     vf3_fighter_translucent_triangle *translucent;
     size_t translucent_count, translucent_capacity;
     bool fog;          /* apply the Great Wall's PVR table fog */
+    const vf3_fighter_fog_state *fog_state; /* NULL = the usual registers */
     uint8_t *shadow;   /* modifier-volume bits, one byte per pixel */
     const float *key_light; /* world light of the fighters; NULL = preview light */
     uint8_t *receiver; /* opaque pixels that take shadows */
@@ -89,6 +90,12 @@ int vf3_fighter_raster_init(SDL_Renderer *renderer, int width, int height,
                             vf3_fighter_raster *raster);
 bool vf3_fighter_raster_enable_gpu(SDL_Renderer *renderer, vf3_fighter_raster *raster);
 void vf3_fighter_raster_clear(vf3_fighter_raster *raster);
+/* The registers at TA `ta` once the demo starts fading to white, or NULL while
+ * the opening still uses its usual fog. */
+const vf3_fighter_fog_state *vf3_opening_fade_fog(uint32_t ta);
+/* Coefficient under `state`; NULL selects the opening's usual fog. */
+float vf3_fighter_fog_at(const vf3_fighter_fog_state *state, float inverse_depth);
+
 /* Table-fog coefficient for a surface at this reciprocal view depth, and the
  * fog colour it blends toward. */
 float vf3_fighter_fog(float inverse_depth);
@@ -192,6 +199,10 @@ int vf3_fighter_view_draw_eyes(SDL_Renderer *renderer, vf3_fighter_view *view,
     const vf3_native_fighter *fighter, const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
     const float scene_matrix[16], unsigned costume, const uint16_t turns[2][2],
     float center_x, float ground_y, float scale);
+/* Projection rows map POL-local XYZ1 to screen_x*w, screen_y*w and w. */
+int vf3_fighter_view_draw_projected_head(vf3_fighter_view *view,
+    const float projection[3][4], const float light[4], unsigned costume,
+    float left, float scale);
 
 int vf3_fighter_view_draw_attachment_mesh(
     SDL_Renderer *renderer, vf3_fighter_view *view,

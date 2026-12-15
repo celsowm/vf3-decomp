@@ -34,6 +34,7 @@
 #include "fight/native_tick.h"
 #include "host/sdl3_audio.h"
 #include "host/sdl3_input.h"
+#include "host/pad_script.h"
 #include "host/sdl3_options.h"
 #include "render/pvr2.h"
 #include "render/ta.h"
@@ -80,6 +81,26 @@ static int g_aica_bus_accessed;
 /* ---------------------------------------------------------------- the frame loop */
 
 static uint8_t *g_ram;                 /* the machine's RAM */
+static vf3_pad_script g_pad_script;
+static FILE *g_pad_trace;
+
+/* Match the reference observer at each port-A GET_CONDITION, before the
+ * response reaches the game. The frame and scene fields are retail RAM. */
+static uint16_t scripted_buttons(uint16_t buttons, void *context)
+{
+    vf3_pad_script *script = context;
+    uint16_t wire = vf3_pad_script_buttons(buttons, context);
+    if (g_pad_trace && g_ram) {
+        uint32_t frame, scene;
+        memcpy(&frame, g_ram + 0x1fd7c8u, sizeof frame);
+        memcpy(&scene, g_ram + 0x29b86cu, sizeof scene);
+        fprintf(g_pad_trace, "%u,%u,%u,%u,%u,%u\n", script->poll, frame,
+                scene & 255u, scene >> 24, (scene >> 16) & 255u,
+                (unsigned)(~wire & 0x06feu));
+        fflush(g_pad_trace);
+    }
+    return wire;
+}
 static uint32_t g_gbr;                  /* the global-state block */
 static vf3_pvr2 *g_pvr2;                /* the PVR2 model */
 static SDL_Renderer *g_renderer;
@@ -638,6 +659,16 @@ int main(int argc, char **argv)
         return 2;
     if (options.preview)
         return preview_pvr(options.preview, options.frames, options.dump);
+    if (options.pad_script) {
+        if (!vf3_pad_script_load(&g_pad_script, options.pad_script)) return 2;
+        const char *trace = getenv("VF3_PAD_TRACE");
+        if (trace && *trace) {
+            g_pad_trace = fopen(trace, "w");
+            if (!g_pad_trace) { fprintf(stderr, "vf3sdl: cannot open pad trace %s\n", trace); return 2; }
+            fputs("poll,game_frame,scene,substate,next_scene,dc_pressed\n", g_pad_trace);
+        }
+        vf3_maple_set_buttons_hook(scripted_buttons, &g_pad_script);
+    }
     if (options.headless && !options.frames_given)
         options.frames = 1;
     const int cold_boot = options.state == NULL;
@@ -994,6 +1025,9 @@ int main(int argc, char **argv)
     if (renderer) SDL_DestroyRenderer(renderer);
     if (window) SDL_DestroyWindow(window);
     if (!headless) SDL_Quit();
+    vf3_maple_set_buttons_hook(NULL, NULL);
+    if (g_pad_trace && fclose(g_pad_trace) != 0) status = 1;
+    vf3_pad_script_close(&g_pad_script);
     free(ram);
     return status;
 }

@@ -183,7 +183,8 @@ void vf3_sdl3_input_event(const SDL_Event *ev)
             g_gamepad = NULL;
             g_gamepad_buttons = 0;
             g_pad.joyx = g_pad.joyy = g_pad.joy2x = g_pad.joy2y = 0x80u;
-            g_pad.ltrig = g_pad.rtrig = 0x80u;
+            /* Triggers are unsigned and rest at zero, unlike the sticks. */
+            g_pad.ltrig = g_pad.rtrig = 0u;
         }
     }
 }

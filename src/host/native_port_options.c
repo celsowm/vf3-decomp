@@ -75,7 +75,7 @@ int vf3_port_parse_options(int argc, char **argv, const char **assets,
             return 0;
         }
     }
-    if ((*physics_trace || *physics_input) && (!*frames || *title || *title_field != UINT64_MAX))
+    if ((*physics_trace || *physics_input) && (!*frames || *title_field != UINT64_MAX))
         return 0;
     if (*title_field != UINT64_MAX)
         return !*frames && *capture;

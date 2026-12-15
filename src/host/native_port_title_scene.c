@@ -75,6 +75,26 @@ static bool draw_title_slot(SDL_Renderer *renderer, vf3_fighter_view *view, uint
     return !required;
 }
 
+bool vf3_port_draw_wolf_hat(SDL_Renderer *renderer, vf3_fighter_view *head,
+    const vf3_native_fighter *fighter, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
+    vf3_stage_projection root)
+{
+    /* WO2 slot 20 relative to the head while attached (retail opening TA 277).
+     * The live fight uses this attached pose until the hat physics is ported. */
+    static const float local[16] = {
+        -0.000383763783f, -0.999999541f, -0.000765739619f, 0,
+         0.173229173f, -0.000820751684f, 0.984881124f, 0,
+        -0.98488133f, 0.000245398578f, 0.173229405f, 0,
+         0.0241713257f, 0.000000949228242f, 0.229499285f, 1,
+    };
+    float parent[16];
+    memcpy(parent, matrices[1], sizeof parent);
+    vf3_native_matrix_multiply(parent, local, matrices[1]);
+    const bool drawn = draw_title_slot(renderer, head, 20, fighter, matrices, 1, root, true);
+    memcpy(matrices[1], parent, sizeof parent);
+    return drawn;
+}
+
 static bool draw_title_head_parts(SDL_Renderer *renderer, vf3_fighter_view *view,
     vf3_fighter_view *body, const loaded_asset *parts, uint64_t ta, unsigned costume, const vf3_native_fighter *fighter,
     float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], vf3_stage_projection root, bool trace)
@@ -188,7 +208,7 @@ static bool draw_title_cloth(SDL_Renderer *renderer, title_cloth_view *cloth,
     return drawn;
 }
 
-static bool draw_title_hands(SDL_Renderer *renderer, vf3_fighter_view *body,
+bool vf3_port_costume_draw_hands(SDL_Renderer *renderer, vf3_fighter_view *body,
     const vf3_native_fighter *fighter, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
     vf3_stage_projection root, const vf3_native_hand_blend hands[2])
 {
@@ -200,14 +220,21 @@ static bool draw_title_hands(SDL_Renderer *renderer, vf3_fighter_view *body,
             turns[finger] = (vf3_native_finger_turns){row[0], row[1], row[2], row[3], row[4]};
         }
         const unsigned wrist = 5 + 4 * side;
-        float parts[VF3_NATIVE_HAND_PARTS][16];
-        vf3_native_hand_matrices(matrices[wrist], geometry, turns, side != 0, parts);
+        float parent[16], parts[VF3_NATIVE_HAND_PARTS][16];
+        memcpy(parent, matrices[wrist], sizeof parent);
+        vf3_native_hand_matrices(parent, geometry, turns, side != 0, parts);
+        bool drawn = true;
         for (unsigned part = 0; part < VF3_NATIVE_HAND_PARTS; ++part) {
             memcpy(matrices[wrist], parts[part], sizeof matrices[wrist]);
             if (!draw_title_slot(renderer, body, 1 + side * VF3_NATIVE_HAND_PARTS + part,
-                                 fighter, matrices, wrist, root, true))
-                return false;
+                                 fighter, matrices, wrist, root, true)) {
+                drawn = false;
+                break;
+            }
         }
+        memcpy(matrices[wrist], parent, sizeof parent);
+        if (!drawn)
+            return false;
     }
     return true;
 }
@@ -454,6 +481,29 @@ bool vf3_title_sample_cast(const vf3_title_data *data, title_cast *cast,
     return advance_title_cast(data, cast, workspace, time);
 }
 
+bool vf3_port_costume_draw(SDL_Renderer *renderer, title_costume_view *view,
+    unsigned costume, const vf3_native_fighter *fighter,
+    const float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], vf3_stage_projection root,
+    uint8_t face_slot, const uint16_t eye_turns[2][2], bool eyes_submitted)
+{
+    size_t count = 0;
+    if (vf3_fighter_view_queue_links(view->draws, &count, view->capacity,
+            &view->body, matrices, NULL) != 0 ||
+        vf3_fighter_view_queue_title_parts(view->draws, &count, view->capacity,
+            &view->body, &view->head, title_costumes[costume].body_start, matrices, NULL) != 0 ||
+        vf3_fighter_view_draw_queued(renderer, view->draws, count, fighter,
+            matrices, NULL, NULL, root.x, root.y, root.scale) != 0)
+        return false;
+    view->head.face_slot = face_slot;
+    count = 0;
+    return vf3_fighter_view_queue_face(view->draws, &count, view->capacity,
+                &view->head, matrices, NULL) == 0 &&
+        vf3_fighter_view_draw_queued(renderer, view->draws, count, fighter,
+                matrices, NULL, NULL, root.x, root.y, root.scale) == 0 &&
+        (!eyes_submitted || vf3_fighter_view_draw_eyes(renderer, &view->head, fighter,
+                matrices, NULL, costume, eye_turns, root.x, root.y, root.scale) == 0);
+}
+
 bool vf3_title_draw_actor(SDL_Renderer *renderer, vf3_fighter_raster *raster,
     title_cast *cast, vf3_native_pose_workspace *workspace,
     const vf3_stage_camera *camera, uint16_t time, uint64_t ta, unsigned actor, bool trace)
@@ -497,12 +547,6 @@ bool vf3_title_draw_actor(SDL_Renderer *renderer, vf3_fighter_raster *raster,
     }
     const vf3_stage_projection root = vf3_stage_project(camera, matrices[0][12],
                                                          matrices[0][13], matrices[0][14]);
-    size_t count = 0;
-    if (vf3_fighter_view_queue_links(view->draws, &count, view->capacity,
-            &view->body, matrices, NULL) != 0 ||
-        vf3_fighter_view_queue_title_parts(view->draws, &count, view->capacity,
-            &view->body, &view->head, title_costumes[costume].body_start, matrices, NULL) != 0)
-        return SDL_SetError("cannot assemble %s opening meshes", title_costumes[costume].suffix);
     const vf3_native_fighter fighter = { .fighter_kind = kind, .facing = 1, .action = VF3_NATIVE_IDLE };
     unsigned face_slot = 1;
     if (cast->faces.size && ta >= TITLE_FIRST_TA) {
@@ -515,7 +559,6 @@ bool vf3_title_draw_actor(SDL_Renderer *renderer, vf3_fighter_raster *raster,
                 face_slot = faces[at + 1];
         }
     }
-    view->head.face_slot = (uint8_t)face_slot;
     if (trace)
         fprintf(stderr, "title face TA=%u actor=%u costume=%u slot=%u\n",
                 (unsigned)ta, actor, costume, face_slot);
@@ -529,21 +572,13 @@ bool vf3_title_draw_actor(SDL_Renderer *renderer, vf3_fighter_raster *raster,
     raster->camera = camera;
     raster->actor_scale = 1.0f;
     raster->actor_depth = root.depth;
-    if (vf3_fighter_view_draw_queued(renderer, view->draws, count, &fighter,
-            matrices, NULL, NULL, root.x, root.y, root.scale) != 0)
-        return SDL_SetError("cannot draw %s opening meshes", title_costumes[costume].suffix);
-    count = 0;
-    if (vf3_fighter_view_queue_face(view->draws, &count, view->capacity, &view->head,
-            matrices, NULL) != 0 ||
-        vf3_fighter_view_draw_queued(renderer, view->draws, count, &fighter,
-            matrices, NULL, NULL, root.x, root.y, root.scale) != 0 ||
-        (eyes_submitted && vf3_fighter_view_draw_eyes(renderer, &view->head, &fighter, matrices, NULL,
-                                           costume, eye_turns, root.x, root.y, root.scale) != 0) ||
+    if (!vf3_port_costume_draw(renderer, view, costume, &fighter, matrices, root,
+                               (uint8_t)face_slot, eye_turns, eyes_submitted) ||
         !draw_title_head_parts(renderer, &view->head, &view->body, &cast->head_parts, ta, costume,
                                &fighter, matrices, root, trace) ||
         !draw_title_cloth(renderer, &cast->cloth[costume], &cast->cloth_parts, ta, costume,
                           &fighter, matrices, root) ||
-        !draw_title_hands(renderer, &view->body, &fighter, matrices, root, state->hands))
+        !vf3_port_costume_draw_hands(renderer, &view->body, &fighter, matrices, root, state->hands))
         return SDL_SetError("cannot draw %s opening meshes", title_costumes[costume].suffix);
     return true;
 }
