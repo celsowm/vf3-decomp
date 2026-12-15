@@ -738,9 +738,12 @@ differences and never grants coverage or automatically quarantines an owner.
 Original image, execution provenance and accounting still need their established
 audits. `selection_unlock_observable_audit.py` applies those checks to the two
 selection counterexamples and seals their owner-wide exclusion evidence.
-Instruction comparisons normalize cached and physical address aliases. The
-current oracle discovery run, including repeat-tool identity checks, passes
-all 351 tests (`extract/analysis/original_repeat_tools_tests_v2.log`).
+The comparator reports both raw and normalized instruction traces. A repeat
+recipe uses the first raw instruction PC rather than the canonicalized capsule
+header, because the execution alias can affect PC-relative addresses. The
+historical selection repeats used different raw entry aliases; new repeats with
+matching aliases still disagree with the historical outputs, as documented in
+`boot_offinv_and_pad.md`. The old 351-test log predates this correction.
 
 ## Measure candidate coverage margins
 
