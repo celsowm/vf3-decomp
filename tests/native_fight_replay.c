@@ -670,6 +670,70 @@ static void check_rendered_pose_capsules(void)
           "a body above the hand produced a phantom hit");
 }
 
+static void check_guard_followup(void)
+{
+    for (unsigned kind_index = 0; kind_index < 2; ++kind_index) {
+        vf3_native_fight fight;
+        vf3_native_fight_init(&fight);
+        fight.player.fighter_kind = kind_index ? 7 : 0;
+        /* Keep the AI in a launch recovery so it neither attacks nor moves. */
+        fight.cpu.action = VF3_NATIVE_LAUNCHED;
+        fight.cpu.action_frame = 0;
+
+        /* 0x93 entry: ten frames, then the stance clip for two. */
+        vf3_native_fight_step(&fight, VF3_NATIVE_GUARD);
+        CHECK(fight.player.pose == VF3_NATIVE_POSE_GUARD && fight.player.pose_frame == 0,
+              "guard press did not start the 0x93 entry");
+        for (unsigned i = 1; i < 10; ++i) {
+            vf3_native_fight_step(&fight, VF3_NATIVE_GUARD);
+            CHECK(fight.player.pose == VF3_NATIVE_POSE_GUARD,
+                  "guard entry clip ended before its tenth frame");
+        }
+        CHECK(fight.player.pose_frame == 9, "guard entry frame count mismatch");
+        vf3_native_fight_step(&fight, VF3_NATIVE_GUARD);
+        CHECK(fight.player.pose == VF3_NATIVE_POSE_GUARD_ENTRY && fight.player.pose_frame == 0,
+              "guard did not hand off to the stance entry clip");
+        vf3_native_fight_step(&fight, VF3_NATIVE_GUARD);
+        CHECK(fight.player.pose == VF3_NATIVE_POSE_GUARD_ENTRY && fight.player.pose_frame == 1,
+              "guard stance entry did not advance");
+        vf3_native_fight_step(&fight, VF3_NATIVE_GUARD);
+        CHECK(fight.player.pose == VF3_NATIVE_POSE_GUARD_HOLD && fight.player.pose_frame == 0,
+              "guard did not enter the hold clip");
+
+        /* Release during the hold: the current 20-frame cycle finishes. */
+        vf3_native_fight_step(&fight, 0);
+        CHECK(fight.player.pose == VF3_NATIVE_POSE_GUARD_HOLD,
+              "guard release cut the hold clip before its cycle ended");
+        unsigned held = 1;
+        while (fight.player.pose == VF3_NATIVE_POSE_GUARD_HOLD && held < 40) {
+            vf3_native_fight_step(&fight, 0);
+            ++held;
+        }
+        CHECK(fight.player.pose == VF3_NATIVE_POSE_IDLE,
+              "guard did not return to idle after the hold cycle");
+        CHECK(held == 20, "guard hold cycle length mismatch");
+
+        /* Holding keeps the hold clip looping past its cycle. */
+        vf3_native_fight_step(&fight, VF3_NATIVE_GUARD);
+        unsigned steps = 1;
+        while (fight.player.pose != VF3_NATIVE_POSE_GUARD_HOLD && steps < 40) {
+            vf3_native_fight_step(&fight, VF3_NATIVE_GUARD);
+            ++steps;
+        }
+        CHECK(fight.player.pose == VF3_NATIVE_POSE_GUARD_HOLD,
+              "second guard press did not reach the hold clip");
+        for (unsigned i = 0; i < 25; ++i)
+            vf3_native_fight_step(&fight, VF3_NATIVE_GUARD);
+        CHECK(fight.player.pose == VF3_NATIVE_POSE_GUARD_HOLD,
+              "guard hold clip did not persist while guarding");
+
+        /* A movement input on release pre-empts the guard tail. */
+        vf3_native_fight_step(&fight, VF3_NATIVE_MOVE_RIGHT);
+        CHECK(fight.player.pose == VF3_NATIVE_POSE_ADVANCE,
+              "movement on release did not leave the guard tail");
+    }
+}
+
 int main(void)
 {
     check_start_move_rematch();
@@ -686,6 +750,7 @@ int main(void)
     check_recovered_strike();
     check_counter_damage();
     check_queued_attack();
+    check_guard_followup();
     check_rendered_pose_capsules();
     puts(failures ? "native_fight_replay: FAIL" : "native_fight_replay: PASS");
     return failures ? 1 : 0;

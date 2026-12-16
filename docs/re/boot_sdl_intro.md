@@ -387,7 +387,18 @@ reaction selection, blend, and movement during contact still need to be
 recovered. In the held-guard
 captures, both fighters enter `0x093`. Akira and Wolf retain 201 life through
 their first blocked hit. The preview models zero damage on a blocked basic
-strike. The retail guard follow-up motions still need to be wired.
+strike. The guard follow-up is wired from the captured timelines and the
+per-character set table (`0x0c031938` Akira, `0x0c031998` Wolf, read through
+`0x8c074930`): pressing guard plays `0x093` for its ten authored frames, the
+stance entry (`0x6c6` Akira / `0x6cc` Wolf) for two, then the hold clip
+(`0x6c7` / `0x6cd`) at its twenty-frame cycle. Releasing lets the active clip
+finish (the hold completes its current cycle) unless a movement input leaves
+it. The clean Wolf capture shows the whole chain (`0x093` frames 1-10 at
+game frames 910-919, `0x6cc` 1-2, `0x6cd` 2-20, idle at 943 after release at
+933). Akira's held-guard capture happens to be a block-reaction run (Pai's
+`0x966`/`0x968`/`0x969` are blocked), so Akira's variant-0 clips are the
+data-derived prediction. The three variants per group and the byte that
+selects them are still unresolved; a block keeps the hold clip.
 
 ```powershell
 python tools/normal_fight_probe.py akira neutral extract/analysis/normal-fight-akira-neutral

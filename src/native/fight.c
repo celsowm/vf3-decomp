@@ -12,6 +12,13 @@
 #define DEPTH_SPEED        0.0037f
 #define HIT_STUN_FRAMES    20
 #define RECOVERY_POSE_FRAMES 12u
+/* Guard follow-up timing observed in Normal Mode (docs/re/boot_sdl_intro.md).
+ * 0x93 plays its ten authored frames, then the guard stance clip (0x6c6/0x6cc)
+ * runs two frames and the hold clip (0x6c7/0x6cd) loops at its twenty-frame
+ * cycle. Releasing the button lets the current clip finish before idle. */
+#define GUARD_ENTRY_FRAMES  10u
+#define GUARD_STANCE_FRAMES 2u
+#define GUARD_HOLD_FRAMES   20u
 /* Preview reaction 0x87b has both foot anchors above 0.175 on MT frames 20–33. */
 #define LAUNCH_FIRST_AIR_FRAME 19
 #define LAUNCH_LAST_AIR_FRAME  32
@@ -217,6 +224,47 @@ static void separate_grounded_fighters(vf3_native_fight *fight)
     cpu->depth = center_z + offset_z;
 }
 
+static int is_guard_pose(vf3_native_pose_state pose)
+{
+    return pose == VF3_NATIVE_POSE_GUARD ||
+           pose == VF3_NATIVE_POSE_GUARD_ENTRY ||
+           pose == VF3_NATIVE_POSE_GUARD_HOLD;
+}
+
+static vf3_native_pose_state guard_followup_pose(const vf3_native_fighter *fighter,
+                                                 int guarding)
+{
+    const uint32_t frame = fighter->pose_frame;
+    if (guarding) {
+        switch (fighter->pose) {
+        case VF3_NATIVE_POSE_GUARD:
+            return frame + 1u >= GUARD_ENTRY_FRAMES ? VF3_NATIVE_POSE_GUARD_ENTRY
+                                                    : VF3_NATIVE_POSE_GUARD;
+        case VF3_NATIVE_POSE_GUARD_ENTRY:
+            return frame + 1u >= GUARD_STANCE_FRAMES ? VF3_NATIVE_POSE_GUARD_HOLD
+                                                     : VF3_NATIVE_POSE_GUARD_ENTRY;
+        case VF3_NATIVE_POSE_GUARD_HOLD:
+            return VF3_NATIVE_POSE_GUARD_HOLD;
+        default:
+            return VF3_NATIVE_POSE_GUARD;
+        }
+    }
+    /* Released: let the active guard clip run to the end of its span. */
+    switch (fighter->pose) {
+    case VF3_NATIVE_POSE_GUARD:
+        return frame + 1u >= GUARD_ENTRY_FRAMES ? VF3_NATIVE_POSE_IDLE
+                                                : VF3_NATIVE_POSE_GUARD;
+    case VF3_NATIVE_POSE_GUARD_ENTRY:
+        return frame + 1u >= GUARD_STANCE_FRAMES ? VF3_NATIVE_POSE_IDLE
+                                                 : VF3_NATIVE_POSE_GUARD_ENTRY;
+    case VF3_NATIVE_POSE_GUARD_HOLD:
+        return (frame % GUARD_HOLD_FRAMES) + 1u >= GUARD_HOLD_FRAMES ? VF3_NATIVE_POSE_IDLE
+                                                                     : VF3_NATIVE_POSE_GUARD_HOLD;
+    default:
+        return VF3_NATIVE_POSE_IDLE;
+    }
+}
+
 static void update_pose(vf3_native_fighter *fighter, vf3_native_pose_state locomotion, int tick)
 {
     static const vf3_native_pose_state action_pose[] = {
@@ -229,15 +277,26 @@ static void update_pose(vf3_native_fighter *fighter, vf3_native_pose_state locom
         fighter->reaction_pose != VF3_NATIVE_POSE_IDLE)
         pose = fighter->reaction_pose;
     if (pose == VF3_NATIVE_POSE_IDLE) {
-        if (fighter->guarding) pose = VF3_NATIVE_POSE_GUARD;
-        else if (locomotion != VF3_NATIVE_POSE_IDLE) pose = locomotion;
-        else if (fighter->pose == VF3_NATIVE_POSE_HIT || fighter->pose == VF3_NATIVE_POSE_LAUNCHED ||
-                 fighter->pose == VF3_NATIVE_POSE_COUNTER_STAGGER ||
-                 fighter->pose == VF3_NATIVE_POSE_COUNTER_FALL ||
-                 fighter->pose == VF3_NATIVE_POSE_COUNTER_LOW_FALL ||
-                 (fighter->pose == VF3_NATIVE_POSE_RECOVERY &&
-                  (!tick || fighter->pose_frame < RECOVERY_POSE_FRAMES - 1u)))
-            pose = VF3_NATIVE_POSE_RECOVERY;
+        /* Advance the guard follow-up on the main tick only; the second
+         * update_pose call (tick 0) syncs reaction poses and must not consume
+         * an extra guard clip frame. */
+        if (fighter->guarding) {
+            pose = tick || !is_guard_pose(fighter->pose)
+                ? guard_followup_pose(fighter, 1) : fighter->pose;
+        } else if (is_guard_pose(fighter->pose) && locomotion == VF3_NATIVE_POSE_IDLE) {
+            pose = tick ? guard_followup_pose(fighter, 0) : fighter->pose;
+        }
+        if (pose == VF3_NATIVE_POSE_IDLE) {
+            if (locomotion != VF3_NATIVE_POSE_IDLE) pose = locomotion;
+            else if (fighter->pose == VF3_NATIVE_POSE_HIT ||
+                     fighter->pose == VF3_NATIVE_POSE_LAUNCHED ||
+                     fighter->pose == VF3_NATIVE_POSE_COUNTER_STAGGER ||
+                     fighter->pose == VF3_NATIVE_POSE_COUNTER_FALL ||
+                     fighter->pose == VF3_NATIVE_POSE_COUNTER_LOW_FALL ||
+                     (fighter->pose == VF3_NATIVE_POSE_RECOVERY &&
+                      (!tick || fighter->pose_frame < RECOVERY_POSE_FRAMES - 1u)))
+                pose = VF3_NATIVE_POSE_RECOVERY;
+        }
     }
     if (fighter->pose != pose) {
         fighter->pose = pose;

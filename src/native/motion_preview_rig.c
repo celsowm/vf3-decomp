@@ -372,6 +372,8 @@ int vf3_native_preview_pose(const vf3_native_fighter *fighter,
         break;
     }
     case VF3_NATIVE_POSE_GUARD:
+    case VF3_NATIVE_POSE_GUARD_ENTRY:
+    case VF3_NATIVE_POSE_GUARD_HOLD:
         turns[4][2] += 24.0f;
         turns[8][2] -= 24.0f;
         turns[1][0] += 12.0f;

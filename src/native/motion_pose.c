@@ -517,6 +517,8 @@ static const fight_clip akira_clips[VF3_NATIVE_POSE_COUNT] = {
     [VF3_NATIVE_POSE_STEP_FORWARD] = {0x921, 32, 0},
     [VF3_NATIVE_POSE_STEP_BACK]    = {0x922, 32, 0},
     [VF3_NATIVE_POSE_GUARD]       = {0x93, 0, 10},
+    [VF3_NATIVE_POSE_GUARD_ENTRY] = {0x6c6, 0, 2},
+    [VF3_NATIVE_POSE_GUARD_HOLD]  = {0x6c7, 0, 0},
     [VF3_NATIVE_POSE_PUNCH]       = {0x62f, 0, 9},
     [VF3_NATIVE_POSE_KICK]        = {0x1b3, 0, 14},
     [VF3_NATIVE_POSE_THROW]       = {0x52b, 35, 9},
@@ -534,6 +536,8 @@ static const fight_clip wolf_clips[VF3_NATIVE_POSE_COUNT] = {
     [VF3_NATIVE_POSE_STEP_FORWARD] = {0x921, 32, 0},
     [VF3_NATIVE_POSE_STEP_BACK]    = {0x922, 32, 0},
     [VF3_NATIVE_POSE_GUARD]       = {0x93, 0, 10},
+    [VF3_NATIVE_POSE_GUARD_ENTRY] = {0x6cc, 0, 2},
+    [VF3_NATIVE_POSE_GUARD_HOLD]  = {0x6cd, 0, 0},
     [VF3_NATIVE_POSE_PUNCH]       = {0x611, 0, 12},
     [VF3_NATIVE_POSE_KICK]        = {0x220, 0, 16},
     [VF3_NATIVE_POSE_THROW]       = {0x52b, 35, 9},
@@ -646,7 +650,10 @@ static float animation_frame(const vf3_native_fighter *fighter,
     }
     switch (fighter->pose) {
     case VF3_NATIVE_POSE_GUARD:
+    case VF3_NATIVE_POSE_GUARD_ENTRY:
         return fminf((float)strike_key, 1.0f + (float)frame);
+    case VF3_NATIVE_POSE_GUARD_HOLD:
+        return 1.0f + (float)(frame % (unsigned)cycle);
     case VF3_NATIVE_POSE_KNOCKOUT:
     case VF3_NATIVE_POSE_LAUNCHED:
     case VF3_NATIVE_POSE_COUNTER_STAGGER:
