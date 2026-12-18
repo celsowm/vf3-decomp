@@ -1,0 +1,10 @@
+{
+  "player": 6,
+  "opponent": 19,
+  "stage": 9,
+  "cases": [
+    {"id": "throw-far", "inputs": [[2450, 2455, 1028]], "end": 2530, "player_motions": [147, 1323], "forbidden_player_motions": [1221], "opponent_motions_exact": true, "opponent_life_unchanged": true},
+    {"id": "throw-after-approach", "inputs": [[2630, 2710, 128], [2730, 2735, 1028]], "end": 2830, "player_motions": [1777, 2386, 1221], "opponent_motions": [1222], "paired_entry": true},
+    {"id": "throw-follow-up-no-pair", "inputs": [[3040, 3045, 1028]], "end": 3070, "forbidden_player_motions": [1221], "opponent_motions_exact": true}
+  ]
+}

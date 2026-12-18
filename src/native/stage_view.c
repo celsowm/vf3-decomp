@@ -185,6 +185,12 @@ vf3_stage_camera vf3_stage_camera_track(vf3_stage_camera camera,
     vf3_native_camera_frame(&framing, &camera.filter,
                                 &camera.profile,
                                 camera_ground_height, terrain, eye, target);
+    if (terrain->stage == 0x0b) {
+        /* Anchor the preview to the floor without changing the view angle. */
+        const float floor = vf3_stage_height(terrain, target[0], target[2]);
+        eye[1] += floor;
+        target[1] += floor;
+    }
     /* The standalone combat loop is the regular two-actor view. Retail
      * applies the profile after framing and before advancing these channels. */
     const vf3_camera_profile_actor actors[2] = {{0}};
@@ -600,8 +606,8 @@ bool vf3_stage_view_draw_flags(SDL_Renderer *renderer, vf3_fighter_view *view,
     return true;
 }
 
-void vf3_stage_view_draw(SDL_Renderer *renderer, vf3_fighter_view *view,
-                         vf3_stage_camera camera)
+static void draw_stage_background(SDL_Renderer *renderer, vf3_fighter_view *view,
+    vf3_stage_camera camera, uint32_t first_slot)
 {
     if (!renderer || !view || !view->vertices || !view->vertex_depth ||
         !view->scene.vertex_count)
@@ -610,9 +616,27 @@ void vf3_stage_view_draw(SDL_Renderer *renderer, vf3_fighter_view *view,
         project_stage_vertex(view, i, &camera, NULL);
     /* Render the raised arena over scenery that extends beneath it. */
     for (uint32_t i = 0; i < view->scene.mesh_count; ++i)
-        if (view->scene.meshes[i].slot_index != 0)
+        if (view->scene.meshes[i].slot_index >= first_slot && view->scene.meshes[i].slot_index != 0)
             (void)draw_stage_mesh(renderer, view, &view->scene.meshes[i], 1.0f);
+}
+
+void vf3_stage_view_draw(SDL_Renderer *renderer, vf3_fighter_view *view,
+                         vf3_stage_camera camera)
+{
+    if (!renderer || !view || !view->vertices || !view->vertex_depth || !view->scene.vertex_count)
+        return;
+    draw_stage_background(renderer, view, camera, 1);
     for (uint32_t i = 0; i < view->scene.mesh_count; ++i)
         if (view->scene.meshes[i].slot_index == 0)
             (void)draw_stage_mesh(renderer, view, &view->scene.meshes[i], 1.0f);
+}
+
+bool vf3_stage_view_draw_platforms(SDL_Renderer *renderer, vf3_fighter_view *view,
+    vf3_stage_camera camera, const vf3_st0b_platform platforms[VF3_ST0B_PLATFORM_COUNT])
+{
+    draw_stage_background(renderer, view, camera, VF3_ST0B_PLATFORM_COUNT);
+    for (uint32_t slot = 0; slot < VF3_ST0B_PLATFORM_COUNT; ++slot)
+        if (!vf3_stage_view_draw_model(renderer, view, &camera, slot, platforms[slot].matrix))
+            return false;
+    return true;
 }

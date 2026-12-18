@@ -3,17 +3,20 @@
 
 import argparse
 import json
+import math
+import mmap
 import struct
 from pathlib import Path
 
 from aica_state import load_state
 from oracle.entry_patch_builder import build as build_entry_patch
-from flycast_ram import DEFAULT_IMAGE_ADDRESS, locate_ram, read_ram
+from flycast_ram import ADDRESS_MASK, DEFAULT_IMAGE_ADDRESS, RAM_BASE, RAM_SIZE, locate_ram, read_ram
 
 
 PLATFORM_INIT = 0x8c087cdc
 PLATFORM_TICK = 0x0c087e04
 PLATFORM_TICK_CAPSULE = PLATFORM_TICK | 0x80000000
+PLATFORM_TICK_RETURN = 0x0c088136
 PLATFORM_DRAW = 0x0c08814c
 MODEL_DRAW = 0x0c0a7662
 TERRAIN_HEIGHT = 0x0c068e0e
@@ -373,6 +376,168 @@ def export_height_inputs(directory, out):
     out.write_bytes(output)
 
 
+def checkpoint_field(state, address, fmt):
+    """Read a field from the main RAM window of a full reference checkpoint."""
+    base = (address & ADDRESS_MASK) - RAM_BASE
+    size = struct.calcsize(fmt)
+    if not 0 <= base <= RAM_SIZE - size:
+        raise ValueError(f'field {address:#x} outside captured RAM')
+    start = 59 * 8 + (base & ~3) * 2
+    word_bytes = (size + base % 4 + 3) // 4 * 8
+    data = b''.join(state[i:i + 4] for i in range(start, start + word_bytes, 8))
+    return struct.unpack_from(fmt, data, base % 4)
+
+
+def training_platform_frames(directory, sample_count, *, checkpoint=PLATFORM_TICK_RETURN, skip=0):
+    paths = sorted(directory.glob('reference_state.bin.[0-9][0-9][0-9][0-9][0-9][0-9]'))
+    paths = paths[skip:skip + sample_count]
+    if len(paths) < sample_count:
+        raise ValueError(f'expected {sample_count} captures after skipping {skip} in {directory}, got {len(paths)}')
+    previous_phase = None
+    for index, path in enumerate(paths):
+        if index and int(path.suffix[1:]) != int(paths[index - 1].suffix[1:]) + 1:
+            raise ValueError(f'{path}: gap in captured callback hits')
+        with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as state:
+            header = struct.unpack_from('<59Q', state)
+            expected_pc = checkpoint + 2
+            if (header[0] & 0xffff != 0xfa30 or (header[0] >> 16) & ADDRESS_MASK != expected_pc or
+                    header[55] & 0xffff != 0xfa50 or header[56:] != (1, RAM_BASE, RAM_SIZE) or
+                    len(state) != 59 * 8 + 2 * RAM_SIZE):
+                raise ValueError(f'{path}: missing complete platform return capture')
+
+            def field(address, fmt):
+                return checkpoint_field(state, address, fmt)
+
+            scene, = field(0x0c29b86c, '<I')
+            if (scene & 255, scene >> 24) != (7, 9):
+                raise ValueError(f'{path}: expected an active Training match, got {scene:#010x}')
+            stage_object, = field(0x0c29bbc8, '<I')
+            if field(stage_object + 0x10, '<B')[0] & 15 != 11:
+                raise ValueError(f'{path}: expected ST0B')
+            platform_object, = field(stage_object + 0x94, '<I')
+            step, phase = field(platform_object + 0xcc, '<2i')
+            if not step or (previous_phase is not None and phase != previous_phase + step):
+                raise ValueError(f'{path}: discontinuous platform phase {previous_phase} -> {phase}')
+            previous_phase = phase
+            platforms = list(platform_records(platform_object, field))
+            for slot, record in enumerate(platforms):
+                values = (*record['matrix'], *record['origin'], *record['size_xz'])
+                if (int(record['model'], 16) != 0xf20 + slot or not all(map(math.isfinite, values)) or
+                        min(record['size_xz']) <= 0):
+                    raise ValueError(f'{path}: invalid platform region {slot}')
+            actors, actor_y_addresses = [], []
+            for slot in range(2):
+                actor, = field(0x0c29bb94 + 4 * slot, '<I')
+                if not field(actor, '<I')[0] & 0x01000000:
+                    raise ValueError(f'{path}: inactive Training actor {slot}')
+                actor_y_addresses.append((actor & ADDRESS_MASK) + 0x14)
+                actors.append(dict(identity=field(actor + 0x60, '<B')[0],
+                                   position=field(actor + 0x10, '<3f'),
+                                   motion=field(actor + 0x3c, '<H')[0],
+                                   motion_frame=field(actor + 0x3e, '<H')[0],
+                                   health=field(actor + 0x46, '<H')[0]))
+            yield dict(game_frame=field(0x0c1fd7c8, '<I')[0], phase=phase, actors=actors, platforms=platforms,
+                       hit=int(path.suffix[1:]), phase_step=step, actor_y_addresses=actor_y_addresses)
+
+
+def export_platform_replay(directory, out, sample_count):
+    frames = list(training_platform_frames(directory, sample_count))
+    output = bytearray(b'VFPR\x01\0\0\0')
+    for frame in frames:
+        for record in frame['platforms']:
+            output.extend(struct.pack('<21f', *record['matrix'], *record['origin'], *record['size_xz']))
+    out.write_bytes(output)
+    first_height, last_height = (frame['platforms'][0]['matrix'][13] for frame in (frames[0], frames[-1]))
+    print(f'{sample_count} Training platform samples, slot 0 Y {first_height:.8f} -> {last_height:.8f}: {out}')
+
+
+def export_actor_height_inputs(directory, out, sample_count, offset):
+    frames = list(training_platform_frames(directory, sample_count))
+    output = bytearray()
+    for index in range(max(0, -offset), min(sample_count, sample_count - offset)):
+        frame = frames[index]
+        platforms = frames[index + offset]['platforms']
+        matrices = b''.join(struct.pack('<21f', *region['matrix'], *region['origin'], *region['size_xz'])
+                            for region in platforms)
+        for slot, actor in enumerate(frame['actors']):
+            x, y, z = actor['position']
+            output.extend(struct.pack('<II3f', frame['game_frame'], slot, x, z, y))
+            output.extend(matrices)
+    out.write_bytes(output)
+    print(f'{(sample_count - abs(offset)) * 2} actor roots, platform frame offset {offset:+d}: {out}')
+
+
+def compare_platform_series(neutral, pulse, out, sample_count):
+    from physics_audit import load_arcade
+
+    baseline = list(training_platform_frames(neutral, sample_count))
+    observed = list(training_platform_frames(pulse, sample_count))
+    neutral_rows, pulse_rows = (load_arcade(path / 'arcade_polls.csv') for path in (neutral, pulse))
+    first_frame, last_frame = baseline[0]['game_frame'], baseline[-1]['game_frame']
+    baseline_polls = {poll: row for (poll, actor), row in neutral_rows.items() if actor == 0 and
+                      first_frame <= row['game_frame'] <= last_frame and (row['scene'], row['substate']) == (7, 9)}
+    delivered = [(poll, pulse_rows[poll, 0]['dc_pressed']) for poll in sorted(baseline_polls)
+                 if (poll, 0) in pulse_rows and pulse_rows[poll, 0]['dc_pressed']]
+    if not delivered or any(row['dc_pressed'] for row in baseline_polls.values()):
+        raise ValueError('expected one pulse and a neutral comparison window')
+    start, mask = delivered[0]
+    end = delivered[-1][0] + 1
+    if start == min(baseline_polls) or end > max(baseline_polls) or delivered != [
+            (poll, mask) for poll in range(start, end)]:
+        raise ValueError('expected a complete uninterrupted input pulse with neutral boundaries')
+    pre_fields = ('game_frame', 'identity', 'motion', 'motion_frame', 'x', 'y', 'z', 'health', 'stage')
+    for poll in range(min(baseline_polls), start + 1):
+        for actor in range(2):
+            if any(neutral_rows[poll, actor][key] != pulse_rows[poll, actor][key] for key in pre_fields):
+                raise ValueError(f'pre-input actor state differs at poll {poll}, actor {actor}')
+
+    input_frame = pulse_rows[start, 0]['game_frame']
+    model_diffs = {p['model']: dict(changed_frames=0, max_translation_delta=0.0,
+                                   max_y_delta=0.0, max_basis_coefficient_delta=0.0)
+                   for p in baseline[0]['platforms']}
+    actor_diffs = [dict(identity=actor['identity'], changed_frames=0, max_horizontal_delta=0.0,
+                        max_y_delta=0.0) for actor in baseline[0]['actors']]
+    result_frames = []
+    for expected, actual in zip(baseline, observed, strict=True):
+        tick = expected['game_frame']
+        if (actual['game_frame'], actual['phase']) != (tick, expected['phase']):
+            raise ValueError(f'platform frames or phases differ at game frame {tick}')
+        if [a['identity'] for a in actual['actors']] != [a['identity'] for a in expected['actors']]:
+            raise ValueError(f'actor identities differ at game frame {tick}')
+        for stats, prior, current in zip(actor_diffs, expected['actors'], actual['actors'], strict=True):
+            if prior != current:
+                dx, dy, dz = (b - a for a, b in zip(prior['position'], current['position'], strict=True))
+                stats.setdefault('first_changed_frame', tick)
+                stats['changed_frames'] += 1
+                stats['max_horizontal_delta'] = max(stats['max_horizontal_delta'], math.hypot(dx, dz))
+                stats['max_y_delta'] = max(stats['max_y_delta'], abs(dy))
+        differences = []
+        for prior, current in zip(expected['platforms'], actual['platforms'], strict=True):
+            model = current['model']
+            if any(prior[k] != current[k] for k in ('model', 'origin', 'size_xz')):
+                raise ValueError(f'platform layout differs for {model} at game frame {tick}')
+            delta = [b - a for a, b in zip(prior['matrix'], current['matrix'], strict=True)]
+            if any(delta) or prior['second_matrix'] != current['second_matrix']:
+                stats = model_diffs[model]
+                stats.setdefault('first_changed_frame', tick)
+                stats['changed_frames'] += 1
+                stats['max_translation_delta'] = max(stats['max_translation_delta'], math.hypot(*delta[12:15]))
+                stats['max_y_delta'] = max(stats['max_y_delta'], abs(delta[13]))
+                stats['max_basis_coefficient_delta'] = max(stats['max_basis_coefficient_delta'],
+                                                          *map(abs, delta[:12]))
+                differences.append(dict(model=model, neutral=prior, pulse=current))
+        if tick < input_frame and (differences or expected['actors'] != actual['actors']):
+            raise ValueError(f'model or actor state differs before input at game frame {tick}')
+        result_frames.append(dict(game_frame=tick, phase=actual['phase'], neutral_actors=expected['actors'],
+                                  pulse_actors=actual['actors'], changed_platforms=differences))
+    out.write_text(json.dumps(dict(neutral=str(neutral), pulse=str(pulse), frames=sample_count,
+                                   input=dict(start=start, end=end, mask=hex(mask), game_frame=input_frame),
+                                   pre_input_frames=sum(row['game_frame'] < input_frame for row in baseline),
+                                   actors=actor_diffs, platforms=model_diffs, samples=result_frames),
+                              indent=2, allow_nan=False) + '\n', encoding='utf-8')
+    print(f'{sample_count} matched Training frames, input {mask:#x} at poll {start}: {out}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", type=Path, default=Path("extract/exe/1ST_READ.unsc.bin"))
@@ -396,7 +561,18 @@ def main():
                           help="probe the retail terrain lookup from captured ST0B platform transforms")
     captures.add_argument("--height-inputs", nargs=2, type=Path, metavar=("HEIGHT_CASES", "OUT"),
                           help="export captured ST0B terrain queries and expected heights")
+    captures.add_argument('--platform-replay', nargs=2, type=Path, metavar=('STATE_SERIES', 'OUT'),
+                          help='export consecutive platform snapshots from an active Training match')
+    captures.add_argument('--compare-platform-series', nargs=3, type=Path, metavar=('NEUTRAL', 'PULSE', 'OUT'),
+                          help='compare matched Training captures with and without a controller pulse')
+    captures.add_argument('--actor-height-inputs', nargs=2, type=Path, metavar=('STATE_SERIES', 'OUT'),
+                          help='export actor positions and same-frame platform regions for a ground-height audit')
+    parser.add_argument('--samples', type=int, help='number of completed states from a platform capture series')
+    parser.add_argument('--height-frame-offset', type=int, default=0,
+                        help='offset the platform samples relative to the actor roots')
     args = parser.parse_args()
+    if args.height_frame_offset and not args.actor_height_inputs:
+        parser.error('--height-frame-offset requires --actor-height-inputs')
     if not 0 <= args.stage <= 15 or (args.stage != 11 and
                                      any((args.state, args.init_cases, args.tick_fixture,
                                           args.tick_cases, args.draw_fixture, args.draw_inputs,
@@ -407,6 +583,18 @@ def main():
     if (args.registration_fixture or args.registration_cases) and (args.stage != 11 or not args.gamedata):
         parser.error("registration captures require --stage 0b and --gamedata")
     try:
+        if args.platform_replay or args.compare_platform_series or args.actor_height_inputs:
+            if args.stage != 11 or not args.samples or args.samples < 1:
+                raise ValueError('the platform series needs a positive --samples count for ST0B')
+            if args.platform_replay:
+                export_platform_replay(*args.platform_replay, args.samples)
+            elif args.compare_platform_series:
+                compare_platform_series(*args.compare_platform_series, args.samples)
+            else:
+                if abs(args.height_frame_offset) >= args.samples:
+                    raise ValueError('the actor height offset must leave at least one sample')
+                export_actor_height_inputs(*args.actor_height_inputs, args.samples, args.height_frame_offset)
+            return
         image = args.image.read_bytes()
         if args.height_inputs:
             export_height_inputs(*args.height_inputs)

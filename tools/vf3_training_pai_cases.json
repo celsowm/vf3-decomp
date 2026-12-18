@@ -1,0 +1,10 @@
+{
+  "player": 6,
+  "opponent": 19,
+  "stage": 9,
+  "cases": [
+    {"id": "punch", "inputs": [[2600, 2605, 1024]], "end": 2650, "player_motions": [2406]},
+    {"id": "kick", "inputs": [[2850, 2855, 512]], "end": 2910, "player_motions": [2035]},
+    {"id": "guard", "inputs": [[3100, 3105, 4]], "end": 3130, "player_motions": [147]}
+  ]
+}

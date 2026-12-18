@@ -22,6 +22,7 @@ import re
 import shutil
 import struct
 import tempfile
+import time
 import subprocess
 import sys
 import wave
@@ -142,6 +143,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--reference-state-pc-series", action="append", default=[],
                         metavar="PC:EVERY:SKIP[:NORAM]",
                         help="dump a repeated PC series; EVERY=1 records each hit, NORAM=1 keeps only registers")
+    parser.add_argument("--reference-state-limit", type=int,
+                        help="stop after this many completed states from a single PC series")
     parser.add_argument("--reference-aica-state-pc", type=lambda value: int(value, 0), metavar="PC",
                         help="dump Flycast's serialized AICA state when this SH-4 PC executes")
     parser.add_argument("--reference-state-ta", type=int, metavar="INDEX",
@@ -259,6 +262,9 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("state PC capture supports at most eight targets")
         if args.reference_state_pc_series and args.reference_frame is None:
             raise ValueError("--reference-state-pc-series requires --reference-frame")
+        if args.reference_state_limit is not None and (len(state_pc_specs) != 1 or
+                not args.reference_state_pc_series or args.reference_state_limit < 1):
+            raise ValueError("--reference-state-limit needs one PC series and a positive count")
         if args.reference_state_ta is not None and (not state_pc_specs or
                 not 0 <= args.reference_state_ta < args.reference_frame):
             raise ValueError("--reference-state-ta requires a state PC and a marker before --reference-frame")
@@ -433,11 +439,29 @@ def main(argv: list[str] | None = None) -> int:
         command.extend(("-config", "record:rawvid=reference_rgb.bin"))
     command.append(str(rom))
     timed_out = False
+    state_limit_reached = False
     try:
         with log_path.open("w", encoding="utf-8", errors="replace") as log:
-            result = subprocess.run(command, cwd=out,
-                                    env=env, stdout=log, stderr=subprocess.STDOUT,
-                                    timeout=args.timeout, check=False)
+            if args.reference_state_limit is None:
+                result = subprocess.run(command, cwd=out, env=env, stdout=log,
+                                        stderr=subprocess.STDOUT, timeout=args.timeout, check=False)
+            else:
+                deadline = time.monotonic() + args.timeout
+                with subprocess.Popen(command, cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT) as process:
+                    try:
+                        while process.poll() is None:
+                            # The next file starting guarantees the prior ones have closed.
+                            if len(list(out.glob('reference_state.bin.*'))) > args.reference_state_limit:
+                                state_limit_reached = True
+                                break
+                            if time.monotonic() >= deadline:
+                                raise subprocess.TimeoutExpired(command, args.timeout)
+                            time.sleep(0.1)
+                    finally:
+                        if process.poll() is None:
+                            process.kill()
+                        process.wait()
+                result = subprocess.CompletedProcess(command, process.returncode)
     except subprocess.TimeoutExpired:
         timed_out = True
     except OSError as exc:
@@ -453,6 +477,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"reference Maple poll trace: {trace}")
         if args.reference_frame is None:
             return 0 if timed_out else result.returncode
+    if state_limit_reached:
+        print(f"reference state series: {args.reference_state_limit} completed states in {out}")
+        return 0
+    if args.reference_state_limit is not None:
+        print(f"flycast_capture: state series did not reach {args.reference_state_limit}; log={log_path}",
+              file=sys.stderr)
+        return 2
     if args.reference_metadata and (timed_out or result.returncode == 0):
         last_marker = -1
         has_gd = False

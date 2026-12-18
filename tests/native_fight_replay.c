@@ -2,6 +2,7 @@
 #include "fight.h"
 #include "collision.h"
 #include "matrix.h"
+#include "motion_pose.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -384,6 +385,33 @@ static void check_motion_step(void)
           fight.player.pose == VF3_NATIVE_POSE_IDLE, "release lost the final step displacement");
 }
 
+static void check_diagonal_motion_step(void)
+{
+    vf3_native_fight fight;
+    vf3_native_fight_init(&fight);
+    fight.step_distance = test_step_distance;
+    const uint32_t horizontal = VF3_NATIVE_MOVE_LEFT;
+    const uint32_t diagonal = horizontal | VF3_NATIVE_MOVE_FWD;
+    for (unsigned tick = 0; tick < 4; ++tick)
+        vf3_native_fight_step_pair(&fight, horizontal, 0, NULL, NULL);
+    const float start = fight.player.depth;
+    vf3_native_fight_step_pair(&fight, diagonal, 0, NULL, NULL);
+    vf3_native_fight_step_pair(&fight, diagonal, 0, NULL, NULL);
+    CHECK(fight.player.depth == start && fight.player.pose_frame == 4,
+          "adding depth input skipped its first sample or restarted the horizontal step");
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_MOVE_FWD, 0, NULL, NULL);
+    const float moved = start + 0.125f / VF3_NATIVE_RING_SCENE_DEPTH;
+    CHECK(fight.player.depth == moved, "depth used the horizontal step's phase");
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_MOVE_BACK, 0, NULL, NULL);
+    const float depth_only = moved + 0.25f / VF3_NATIVE_RING_SCENE_DEPTH;
+    CHECK(fight.player.depth == depth_only && fight.player.pose == VF3_NATIVE_POSE_STEP_FORWARD,
+          "leaving diagonal movement restarted the depth step");
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_MOVE_BACK, 0, NULL, NULL);
+    CHECK(fight.player.depth == depth_only && fight.player.stride_depth == 0.0f &&
+          fight.player.pose == VF3_NATIVE_POSE_STEP_BACK,
+          "reversing the depth input applied travel from the previous step");
+}
+
 static void check_launch_contacts(void)
 {
     vf3_native_fight fight;
@@ -623,13 +651,13 @@ static void check_queued_attack(void)
     fight.cpu.action = VF3_NATIVE_LAUNCHED;
     fight.cpu.action_frame = 20;
     vf3_native_fight_step(&fight, VF3_NATIVE_PUNCH);
-    CHECK(fight.queued_attack == VF3_NATIVE_ACTION_PUNCH &&
+    CHECK(fight.queued_attack.action == VF3_NATIVE_ACTION_PUNCH &&
           fight.player.action == VF3_NATIVE_ACTION_KICK,
           "a punch pressed during kick recovery was dropped or interrupted the kick");
     vf3_native_fight_step(&fight, 0);
     vf3_native_fight_step(&fight, 0);
     CHECK(fight.player.action == VF3_NATIVE_ACTION_PUNCH && fight.player.pose_frame == 0 &&
-          fight.queued_attack == VF3_NATIVE_IDLE, "the buffered punch did not start on the first free tick");
+          fight.queued_attack.action == VF3_NATIVE_IDLE, "the buffered punch did not start on the first free tick");
     int overlap = 1;
     for (unsigned i = 0; i < 8; ++i)
         vf3_native_fight_step_with_contact(&fight, 0, fixed_pose_contact, &overlap);
@@ -641,8 +669,478 @@ static void check_queued_attack(void)
     fight.cpu.action = VF3_NATIVE_ACTION_PUNCH;
     fight.cpu.action_frame = 8;
     vf3_native_fight_step_with_contact(&fight, VF3_NATIVE_KICK, fixed_pose_contact, &overlap);
-    CHECK(fight.player.action == VF3_NATIVE_HIT && fight.queued_attack == VF3_NATIVE_IDLE,
+    CHECK(fight.player.action == VF3_NATIVE_HIT && fight.queued_attack.action == VF3_NATIVE_IDLE,
           "an interrupted attack left a stale buffered command");
+}
+
+static void check_scripted_pair(void)
+{
+    /* Synthetic records keep the cases independent of assets and CPU decisions. */
+    static const vf3_native_strike strikes[] = {
+        {.first = 2, .end = 4, .duration = 6, .damage = 12, .counter_vulnerable = true},
+        {.first = 3, .end = 5, .duration = 7, .damage = 20}
+    };
+    for (unsigned side = 0; side < 2; ++side) {
+        for (unsigned scenario = 0; scenario < 5; ++scenario) {
+            vf3_native_fight fight;
+            vf3_native_fight_init(&fight);
+            vf3_native_fight_step_pair(&fight, VF3_NATIVE_START, 0, NULL, NULL);
+            vf3_native_fighter *attacker = side ? &fight.cpu : &fight.player;
+            vf3_native_fighter *defender = side ? &fight.player : &fight.cpu;
+            const vf3_native_contact_event *event = side ? &fight.cpu_contact : &fight.player_contact;
+            const bool guard = scenario == 1 || scenario == 4;
+            const bool kick = scenario == 2;
+            const bool whiff = scenario == 3;
+            const bool throw = scenario == 4;
+            const bool counter = kick;
+            const unsigned impact = kick ? 4 : throw ? 8 : 3;
+            const vf3_native_action action = kick ? VF3_NATIVE_ACTION_KICK
+                : throw ? VF3_NATIVE_ACTION_THROW : VF3_NATIVE_ACTION_PUNCH;
+            const uint32_t button = kick ? VF3_NATIVE_KICK
+                : throw ? VF3_NATIVE_PUNCH | VF3_NATIVE_GUARD : VF3_NATIVE_PUNCH;
+            const int damage = scenario == 0 ? 12 : kick ? 26 : throw ? 24 : 0;
+            attacker->strikes = defender->strikes = strikes;
+            const int initial_health = defender->health;
+            const float initial_x = defender->x;
+            int overlap = whiff ? 0 : 1;
+            unsigned contacts = 0;
+            for (unsigned tick = 1; tick <= 40; ++tick) {
+                const uint32_t attack_input = tick == 1 ? button : 0;
+                const uint32_t defend_input = guard ? VF3_NATIVE_GUARD
+                    : counter && tick == impact ? VF3_NATIVE_PUNCH : 0;
+                vf3_native_fight_step_pair(&fight, side ? defend_input : attack_input,
+                    side ? attack_input : defend_input, fixed_pose_contact, &overlap);
+                if (tick == 1)
+                    CHECK(attacker->action == action, "scripted command selected the wrong action");
+                if (event->attack != VF3_NATIVE_IDLE) {
+                    ++contacts;
+                    CHECK(tick == impact && event->attack == action,
+                          "scripted contact occurred on the wrong tick or action");
+                    CHECK(event->blocked == (guard && !throw) && event->counter == counter &&
+                          event->damage == damage, "scripted contact reported the wrong outcome");
+                    CHECK(defender->health == initial_health - damage,
+                          "scripted contact applied the wrong life change");
+                }
+                if (tick == 6 && !kick && !throw)
+                    CHECK(attacker->action == VF3_NATIVE_IDLE, "punch recovery ended on the wrong tick");
+            }
+            CHECK(contacts == (whiff ? 0u : 1u), "scripted case had a missing or repeated contact");
+            CHECK(defender->health == initial_health - damage, "scripted result changed after contact");
+            CHECK(damage ? defender->x != initial_x : defender->x == initial_x,
+                  "scripted contact displaced the wrong target");
+        }
+    }
+}
+
+static void check_preview_directional_commands(void)
+{
+    const uint32_t retreat = VF3_NATIVE_MOVE_LEFT;
+    const uint32_t advance = VF3_NATIVE_MOVE_RIGHT;
+    const uint32_t diagonal = VF3_NATIVE_MOVE_RIGHT | VF3_NATIVE_MOVE_FWD;
+    const uint32_t punch = VF3_NATIVE_PUNCH;
+    const uint32_t sequence[] = {retreat, 0, diagonal};
+    const uint32_t suffix[] = {0, diagonal};
+    const vf3_native_preview_command commands[] = {
+        {.directions = sequence, .direction_count = 3, .window = 4,
+         .trigger = VF3_NATIVE_ACTION_PUNCH, .action = VF3_NATIVE_ACTION_KICK},
+        {.directions = suffix, .direction_count = 2, .window = 2,
+         .trigger = VF3_NATIVE_ACTION_PUNCH, .action = VF3_NATIVE_ACTION_THROW}
+    };
+    const struct {
+        uint32_t input[5];
+        vf3_native_action action;
+    } cases[] = {
+        {{0, retreat, retreat, 0, diagonal | punch}, VF3_NATIVE_ACTION_KICK},
+        {{retreat, 0, 0, 0, diagonal | punch}, VF3_NATIVE_ACTION_THROW},
+        {{0, retreat, advance, 0, diagonal | punch}, VF3_NATIVE_ACTION_THROW},
+        {{0, retreat, 0, 0, advance | punch}, VF3_NATIVE_ACTION_PUNCH},
+        {{0, retreat, 0, punch, diagonal | punch}, VF3_NATIVE_ACTION_PUNCH},
+        {{0, retreat, retreat, retreat | advance, diagonal | punch}, VF3_NATIVE_ACTION_KICK},
+        {{0, retreat, 0, 0, diagonal | punch | VF3_NATIVE_GUARD}, VF3_NATIVE_ACTION_THROW}
+    };
+    int overlap = 0;
+    for (unsigned side = 0; side < 2; ++side) {
+        for (unsigned scenario = 0; scenario < sizeof cases / sizeof cases[0]; ++scenario) {
+            vf3_native_fight fight;
+            vf3_native_fight_init(&fight);
+            vf3_native_fighter *actor = side ? &fight.cpu : &fight.player;
+            vf3_native_fighter *other = side ? &fight.player : &fight.cpu;
+            actor->preview_commands = other->preview_commands = commands;
+            actor->preview_command_count = other->preview_command_count = 2;
+            for (unsigned tick = 0; tick < VF3_NATIVE_PREVIEW_DIRECTION_WINDOW - 2; ++tick)
+                vf3_native_fight_step_pair(&fight, 0, 0, fixed_pose_contact, &overlap);
+            for (unsigned tick = 0; tick < 5; ++tick) {
+                const uint32_t input = cases[scenario].input[tick];
+                const uint32_t other_input = tick == 4 ? punch : 0;
+                vf3_native_fight_step_pair(&fight, side ? other_input : input,
+                    side ? input : other_input, fixed_pose_contact, &overlap);
+            }
+            CHECK(actor->action == cases[scenario].action &&
+                  other->action == VF3_NATIVE_ACTION_PUNCH,
+                  "directional command selected the wrong action or crossed sides");
+        }
+    }
+
+    vf3_native_fight fight;
+    vf3_native_fight_init(&fight);
+    fight.player.preview_commands = commands;
+    fight.player.preview_command_count = 1;
+    fight.hitstop_remaining = 3;
+    vf3_native_fight_step_pair(&fight, retreat, 0, fixed_pose_contact, &overlap);
+    vf3_native_fight_step_pair(&fight, 0, 0, fixed_pose_contact, &overlap);
+    vf3_native_fight_step_pair(&fight, diagonal | punch, 0, fixed_pose_contact, &overlap);
+    CHECK(fight.hitstop_tick && fight.player.action == VF3_NATIVE_IDLE &&
+          fight.queued_attack.action == VF3_NATIVE_ACTION_KICK, "hitstop lost the directional command");
+    vf3_native_fight_step_pair(&fight, diagonal | punch, 0, fixed_pose_contact, &overlap);
+    CHECK(fight.player.action == VF3_NATIVE_ACTION_KICK && fight.queued_attack.action == VF3_NATIVE_IDLE,
+          "directional command did not execute on the first resumed tick");
+
+    vf3_native_fight_step_pair(&fight, retreat, 0, fixed_pose_contact, &overlap);
+    vf3_native_fight_step_pair(&fight, 0, 0, fixed_pose_contact, &overlap);
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_REMATCH, 0, fixed_pose_contact, &overlap);
+    vf3_native_fight_step_pair(&fight, diagonal | punch, 0, fixed_pose_contact, &overlap);
+    CHECK(fight.player.action == VF3_NATIVE_ACTION_PUNCH,
+          "direction history survived a rematch");
+
+    const vf3_native_preview_command reusable_window = {
+        .directions = sequence, .direction_count = 3, .window = 5,
+        .trigger = VF3_NATIVE_ACTION_PUNCH, .action = VF3_NATIVE_ACTION_KICK
+    };
+    const vf3_native_strike brief_strikes[VF3_NATIVE_BASIC_STRIKES] = {{0}, {.duration = 1}};
+    vf3_native_fight_init(&fight);
+    fight.player.preview_commands = &reusable_window;
+    fight.player.preview_command_count = 1;
+    fight.player.strikes = brief_strikes;
+    vf3_native_fight_step_pair(&fight, retreat, 0, fixed_pose_contact, &overlap);
+    vf3_native_fight_step_pair(&fight, 0, 0, fixed_pose_contact, &overlap);
+    vf3_native_fight_step_pair(&fight, diagonal | punch, 0, fixed_pose_contact, &overlap);
+    CHECK(fight.player.action == VF3_NATIVE_IDLE, "one-tick command failed to finish");
+    vf3_native_fight_step_pair(&fight, diagonal, 0, fixed_pose_contact, &overlap);
+    vf3_native_fight_step_pair(&fight, diagonal | punch, 0, fixed_pose_contact, &overlap);
+    CHECK(fight.player.action == VF3_NATIVE_ACTION_PUNCH,
+          "a new press reused a consumed directional command");
+}
+
+static void check_preview_strike_profiles(void)
+{
+    const uint32_t advance = VF3_NATIVE_MOVE_RIGHT;
+    const vf3_native_strike basic[VF3_NATIVE_BASIC_STRIKES] = {
+        {.first = 1, .end = 2, .duration = 4, .damage = 5}
+    };
+    const vf3_native_strike custom = {.first = 2, .end = 4, .duration = 6, .damage = 17};
+    const vf3_native_strike invalid = {.first = 3, .end = 2, .duration = 6, .damage = 99};
+    const vf3_native_preview_command commands[] = {
+        {.directions = &advance, .direction_count = 1, .window = 1,
+         .trigger = VF3_NATIVE_ACTION_PUNCH, .action = VF3_NATIVE_ACTION_PUNCH, .strike = &invalid},
+        {.directions = &advance, .direction_count = 1, .window = 1,
+         .trigger = VF3_NATIVE_ACTION_PUNCH, .action = VF3_NATIVE_ACTION_PUNCH, .strike = &custom}
+    };
+    for (unsigned side = 0; side < 2; ++side) {
+        for (unsigned pause = 0; pause < 2; ++pause) {
+            vf3_native_fight fight;
+            vf3_native_fight_init(&fight);
+            vf3_native_fighter *actor = side ? &fight.cpu : &fight.player;
+            const vf3_native_fighter *target = side ? &fight.player : &fight.cpu;
+            const vf3_native_contact_event *event = side ? &fight.cpu_contact : &fight.player_contact;
+            const vf3_native_attack_request *queue = side ? &fight.queued_opponent_attack : &fight.queued_attack;
+            actor->strikes = basic;
+            actor->preview_commands = commands;
+            actor->preview_command_count = 2;
+            int overlap = 1;
+            for (unsigned tick = 1; tick <= 10 + pause; ++tick) {
+                const uint32_t input = tick == 1 ? VF3_NATIVE_PUNCH
+                    : tick == 3 ? advance | VF3_NATIVE_PUNCH : 0;
+                if (tick == 3)
+                    fight.hitstop_remaining = pause;
+                vf3_native_fight_step_pair(&fight, side ? 0 : input, side ? input : 0,
+                                           fixed_pose_contact, &overlap);
+                const unsigned impact = 7 + pause;
+                CHECK(event->damage == (tick == 2 ? 5 : tick == impact ? 17 : 0),
+                      "custom strike used the wrong damage or active ticks");
+                if (tick == 3)
+                    CHECK(queue->strike == &custom && vf3_native_fight_strike(actor) == basic,
+                          "buffer lost the custom strike or replaced the active strike early");
+                if (tick == 5 + pause)
+                    CHECK(queue->action == VF3_NATIVE_IDLE && vf3_native_fight_strike(actor) == &custom,
+                          "queued custom strike did not start after recovery");
+                if (tick == impact + 2)
+                    CHECK(actor->action == VF3_NATIVE_ACTION_PUNCH,
+                          "custom recovery ended early");
+            }
+            CHECK(target->health == 78 && actor->action == VF3_NATIVE_IDLE &&
+                  !actor->active_preview_strike, "custom strike repeated or survived recovery");
+            vf3_native_fight_step_pair(&fight, side ? 0 : VF3_NATIVE_PUNCH,
+                side ? VF3_NATIVE_PUNCH : 0, fixed_pose_contact, &overlap);
+            CHECK(vf3_native_fight_strike(actor) == basic,
+                  "a basic attack inherited the custom strike");
+        }
+    }
+}
+
+static void check_preview_throw_profile(void)
+{
+    const vf3_native_strike timing = {.first = 1, .end = 3, .duration = 5, .damage = 19};
+    const vf3_native_preview_command command = {
+        .trigger = VF3_NATIVE_ACTION_THROW, .action = VF3_NATIVE_ACTION_THROW, .strike = &timing
+    };
+    for (unsigned side = 0; side < 2; ++side) {
+        vf3_native_fight fight;
+        vf3_native_fight_init(&fight);
+        vf3_native_fighter *actor = side ? &fight.cpu : &fight.player;
+        const vf3_native_fighter *target = side ? &fight.player : &fight.cpu;
+        const vf3_native_contact_event *event = side ? &fight.cpu_contact : &fight.player_contact;
+        actor->preview_commands = &command;
+        actor->preview_command_count = 1;
+        int overlap = 1;
+        for (unsigned tick = 1; tick <= timing.duration; ++tick) {
+            const uint32_t attack = tick == 1 ? VF3_NATIVE_THROW | VF3_NATIVE_MOVE_LEFT : 0;
+            vf3_native_fight_step_pair(&fight, side ? VF3_NATIVE_GUARD : attack,
+                side ? attack : VF3_NATIVE_GUARD, fixed_pose_contact, &overlap);
+            CHECK(event->damage == (tick == 2 ? 19 : 0) && !event->blocked && !event->counter,
+                  "custom throw used the wrong window or lost its guard bypass");
+        }
+        CHECK(target->health == 81 && actor->action == VF3_NATIVE_IDLE &&
+              !actor->active_preview_strike, "custom throw used the wrong duration or repeated");
+    }
+}
+
+static void check_preview_move_chain(void)
+{
+    const vf3_native_strike first = {.first = 2, .end = 4, .duration = 8, .damage = 7};
+    const vf3_native_strike followup = {.first = 0, .end = 1, .duration = 4, .damage = 13};
+    const vf3_native_preview_command commands[] = {
+        {.trigger = VF3_NATIVE_ACTION_PUNCH, .action = VF3_NATIVE_ACTION_PUNCH,
+         .strike = &first, .id = 10},
+        {.trigger = VF3_NATIVE_ACTION_KICK, .action = VF3_NATIVE_ACTION_PUNCH, .strike = &followup,
+         .chain_from = 10, .chain_first = 3, .chain_end = 5}
+    };
+    for (unsigned side = 0; side < 2; ++side) {
+        for (unsigned scenario = 0; scenario < 4; ++scenario) {
+            vf3_native_fight fight;
+            vf3_native_fight_init(&fight);
+            vf3_native_fighter *actor = side ? &fight.cpu : &fight.player;
+            const vf3_native_contact_event *event = side ? &fight.cpu_contact : &fight.player_contact;
+            actor->preview_commands = commands;
+            actor->preview_command_count = 2;
+            const unsigned command_tick = scenario == 0 ? 2 : scenario == 1 ? 4 : scenario == 2 ? 4 : 6;
+            const unsigned pause = scenario == 2;
+            int overlap = 1;
+            for (unsigned tick = 1; tick <= 8; ++tick) {
+                if (tick == command_tick)
+                    fight.hitstop_remaining = pause;
+                const uint32_t input = tick == 1 ? VF3_NATIVE_PUNCH
+                    : tick == command_tick ? VF3_NATIVE_KICK : 0;
+                vf3_native_fight_step_pair(&fight, side ? 0 : input, side ? input : 0,
+                                           fixed_pose_contact, &overlap);
+                const bool chained = (scenario == 1 || scenario == 2) && tick == command_tick + pause;
+                CHECK(event->damage == (tick == 3 ? 7 : chained ? 13 : 0),
+                      "chain activated outside its window or lost the buffered command");
+                if (chained)
+                    CHECK(actor->active_preview_command == &commands[1] && actor->pose_frame == 0,
+                          "chain did not restart the attack and its pose");
+            }
+        }
+    }
+}
+
+static void check_preview_multiple_impacts(void)
+{
+    const vf3_native_strike strike = {.first = 1, .end = 3, .duration = 9, .damage = 7};
+    const vf3_native_hit_window windows[] = {{3, 5, 11}, {6, 8, 13}};
+    const vf3_native_preview_command command = {
+        .trigger = VF3_NATIVE_ACTION_PUNCH, .action = VF3_NATIVE_ACTION_PUNCH, .strike = &strike,
+        .extra_hits = windows, .extra_hit_count = 2
+    };
+    for (unsigned side = 0; side < 2; ++side) {
+        for (unsigned scenario = 0; scenario < 3; ++scenario) {
+            vf3_native_fight fight;
+            vf3_native_fight_init(&fight);
+            vf3_native_fighter *actor = side ? &fight.cpu : &fight.player;
+            const vf3_native_contact_event *event = side ? &fight.cpu_contact : &fight.player_contact;
+            actor->preview_commands = &command;
+            actor->preview_command_count = 1;
+            for (unsigned tick = 1; tick <= 9; ++tick) {
+                const uint32_t input = tick == 1 ? VF3_NATIVE_PUNCH : 0;
+                const uint32_t defense = scenario == 2 ? VF3_NATIVE_GUARD : 0;
+                int overlap = scenario != 1 || tick > 3;
+                vf3_native_fight_step_pair(&fight, side ? defense : input, side ? input : defense,
+                                           fixed_pose_contact, &overlap);
+                const bool contact = (tick == 2 && scenario != 1) || tick == 4 || tick == 7;
+                const int damage = scenario == 2 || !contact ? 0 : tick == 2 ? 7 : tick == 4 ? 11 : 13;
+                CHECK((event->attack != VF3_NATIVE_IDLE) == contact &&
+                      event->damage == damage && event->blocked == (contact && scenario == 2),
+                      "multiple-impact window was missed or resolved more than once");
+            }
+        }
+    }
+}
+
+static void check_preview_throw_escape(void)
+{
+    const vf3_native_strike strike = {.first = 3, .end = 5, .duration = 7, .damage = 19};
+    const vf3_native_preview_command command = {
+        .trigger = VF3_NATIVE_ACTION_THROW, .action = VF3_NATIVE_ACTION_THROW,
+        .strike = &strike, .escape_window = 2
+    };
+    for (unsigned side = 0; side < 2; ++side) {
+        for (unsigned scenario = 0; scenario < 4; ++scenario) {
+            vf3_native_fight fight;
+            vf3_native_fight_init(&fight);
+            vf3_native_fighter *actor = side ? &fight.cpu : &fight.player;
+            const vf3_native_fighter *target = side ? &fight.player : &fight.cpu;
+            const vf3_native_contact_event *event = side ? &fight.cpu_contact : &fight.player_contact;
+            actor->preview_commands = &command;
+            actor->preview_command_count = 1;
+            const unsigned pause = scenario == 3;
+            const unsigned escape_tick = scenario == 0 ? 2 : scenario == 1 ? 3 : 4;
+            int overlap = 1;
+            for (unsigned tick = 1; tick <= 7 + pause; ++tick) {
+                if (tick == 4)
+                    fight.hitstop_remaining = pause;
+                const uint32_t attack = tick == 1 ? VF3_NATIVE_THROW : 0;
+                const uint32_t defense = VF3_NATIVE_GUARD | (tick >= escape_tick ? VF3_NATIVE_ESCAPE : 0);
+                vf3_native_fight_step_pair(&fight, side ? defense : attack, side ? attack : defense,
+                                           fixed_pose_contact, &overlap);
+                const bool contact = tick == 4 + pause;
+                CHECK((event->attack != VF3_NATIVE_IDLE) == contact &&
+                      event->escaped == (contact && scenario != 0) &&
+                      event->damage == (contact && scenario == 0 ? 19 : 0),
+                      "throw escape rearmed on hold, was lost in hitstop or resolved twice");
+            }
+            CHECK(target->health == (scenario == 0 ? 81 : 100), "throw escape changed life");
+        }
+    }
+}
+
+static void check_preview_throw_damage(void)
+{
+    const vf3_native_move_motion victim_motion = {0};
+    const vf3_native_strike strike = {.first = 1, .end = 2, .duration = 8, .damage = 1};
+    const vf3_native_throw_damage damage[] = {{2, 5}, {4, 7}};
+    const vf3_native_preview_command command = {
+        .trigger = VF3_NATIVE_ACTION_THROW, .action = VF3_NATIVE_ACTION_THROW,
+        .strike = &strike, .escape_window = 1, .throw_reaction = &victim_motion,
+        .throw_reaction_ticks = 6, .throw_damage = damage, .throw_damage_count = 2
+    };
+    for (unsigned side = 0; side < 2; ++side) {
+        for (unsigned scenario = 0; scenario < 3; ++scenario) {
+            const bool escaped = scenario == 1;
+            const bool lethal = scenario == 2;
+            vf3_native_fight fight;
+            vf3_native_fight_init(&fight);
+            vf3_native_fighter *actor = side ? &fight.cpu : &fight.player;
+            vf3_native_fighter *target = side ? &fight.player : &fight.cpu;
+            actor->preview_commands = &command;
+            actor->preview_command_count = 1;
+            target->health = lethal ? 8 : 100;
+            for (unsigned tick = 1; tick <= 8; ++tick) {
+                const uint32_t attack = tick == 1 ? VF3_NATIVE_THROW : 0;
+                const uint32_t defense = escaped && tick == 2 ? VF3_NATIVE_ESCAPE : 0;
+                int overlap = tick <= 2;
+                if (tick == 3)
+                    fight.hitstop_remaining = 1;
+                vf3_native_fight_step_pair(&fight, side ? defense : attack, side ? attack : defense,
+                                          fixed_pose_contact, &overlap);
+                const int scheduled = escaped ? 0 : tick == 5 ? 5 : tick == 7 ? (lethal ? 2 : 7) : 0;
+                CHECK(target->preview_throw_damage_taken == scheduled,
+                      "throw damage did not follow the unpaused reaction ticks");
+            }
+            CHECK(target->health == (escaped ? 100 : lethal ? 0 : 87) && !target->preview_throw,
+                  "throw schedule did not finish or was applied on escape");
+            CHECK(!lethal || fight.round_result == VF3_NATIVE_RESULT_KNOCKOUT,
+                  "lethal throw damage did not end the round");
+        }
+    }
+}
+
+static void check_preview_hitstop(void)
+{
+    static const vf3_native_strike strikes[VF3_NATIVE_BASIC_STRIKES] = {
+        {.first = 1, .end = 3, .duration = 4, .damage = 12},
+        {.first = 2, .end = 3, .duration = 5, .damage = 20}
+    };
+    for (unsigned side = 0; side < 2; ++side) {
+        for (unsigned block = 0; block < 2; ++block) {
+            vf3_native_fight fight;
+            int overlap = 1;
+            vf3_native_fight_init(&fight);
+            fight.preview_hitstop_hit_ticks = 3;
+            fight.preview_hitstop_block_ticks = 2;
+            vf3_native_fighter *attacker = side ? &fight.cpu : &fight.player;
+            vf3_native_fighter *defender = side ? &fight.player : &fight.cpu;
+            const vf3_native_contact_event *event = side ? &fight.cpu_contact : &fight.player_contact;
+            attacker->strikes = defender->strikes = strikes;
+            const uint32_t guard = block ? VF3_NATIVE_GUARD : 0;
+            vf3_native_fight_step_pair(&fight, side ? guard : VF3_NATIVE_PUNCH,
+                side ? VF3_NATIVE_PUNCH : guard, fixed_pose_contact, &overlap);
+            CHECK(!fight.hitstop_remaining, "startup scheduled a pause before contact");
+            vf3_native_fight_step_pair(&fight, side ? guard : 0, side ? 0 : guard,
+                fixed_pose_contact, &overlap);
+            const unsigned duration = block ? 2 : 3;
+            const int life = defender->health;
+            const unsigned timer = fight.timer_frames;
+            const vf3_native_fighter saved_attacker = *attacker, saved_defender = *defender;
+            CHECK(event->attack == VF3_NATIVE_ACTION_PUNCH && event->blocked == block &&
+                  life == fight.health_limit - (block ? 0 : 12) &&
+                  !fight.hitstop_tick && fight.hitstop_remaining == duration,
+                  "strike selected the wrong preview pause");
+
+            for (unsigned paused = 0; paused < duration; ++paused) {
+                const uint32_t request = paused == 0 ? VF3_NATIVE_KICK : 0;
+                vf3_native_fight_step_pair(&fight, side ? guard : request,
+                    side ? request : guard, fixed_pose_contact, &overlap);
+                CHECK(fight.hitstop_tick && fight.hitstop_remaining == duration - paused - 1 &&
+                      fight.timer_frames == timer && event->attack == VF3_NATIVE_IDLE,
+                      "paused tick advanced the timer or repeated the contact");
+                CHECK(attacker->action_frame == saved_attacker.action_frame &&
+                      defender->action_frame == saved_defender.action_frame &&
+                      attacker->pose_frame == saved_attacker.pose_frame &&
+                      defender->pose_frame == saved_defender.pose_frame &&
+                      attacker->x == saved_attacker.x && defender->x == saved_defender.x &&
+                      defender->health == life, "paused tick advanced the fighters");
+            }
+            overlap = 0;
+            vf3_native_fight_step_pair(&fight, 0, 0, fixed_pose_contact, &overlap);
+            CHECK(!fight.hitstop_tick && fight.timer_frames == timer - 1 &&
+                  attacker->action_frame == saved_attacker.action_frame + 1,
+                  "fight did not resume on the first tick after hitstop");
+            vf3_native_fight_step_pair(&fight, 0, 0, fixed_pose_contact, &overlap);
+            CHECK(attacker->action == VF3_NATIVE_IDLE, "pause changed the remaining recovery");
+            vf3_native_fight_step_pair(&fight, 0, 0, fixed_pose_contact, &overlap);
+            CHECK(attacker->action == VF3_NATIVE_ACTION_KICK,
+                  "attack pressed during hitstop was lost before recovery ended");
+        }
+    }
+}
+
+static void check_scripted_match(void)
+{
+    static const vf3_native_strike strikes[VF3_NATIVE_BASIC_STRIKES] = {
+        {.first = 1, .end = 2, .duration = 4, .damage = 20}
+    };
+    vf3_native_fight fight;
+    int overlap = 1;
+    vf3_native_fight_init(&fight);
+    fight.player.strikes = strikes;
+    fight.preview_hitstop_hit_ticks = 3;
+    fight.health_limit = 12;
+    fight.phase = VF3_NATIVE_TITLE;
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_START, 0, NULL, NULL);
+
+    for (int round = 1; round <= 2; ++round) {
+        vf3_native_fight_step_pair(&fight, VF3_NATIVE_PUNCH, 0, fixed_pose_contact, &overlap);
+        CHECK(fight.phase == VF3_NATIVE_FIGHT, "scripted round ended before the active tick");
+        vf3_native_fight_step_pair(&fight, 0, 0, fixed_pose_contact, &overlap);
+        CHECK(fight.phase == VF3_NATIVE_ROUND_END && fight.round_result == VF3_NATIVE_RESULT_KNOCKOUT &&
+              fight.cpu.health == 0 && fight.player.rounds == round && fight.player_contact.damage == 12 &&
+              fight.hitstop_remaining == 0,
+              "scripted knockout failed to award the round or clamp damage");
+        vf3_native_fight_step_pair(&fight, VF3_NATIVE_START, 0, NULL, NULL);
+    }
+    CHECK(fight.phase == VF3_NATIVE_MATCH_END, "scripted match did not end after two wins");
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_REMATCH, 0, NULL, NULL);
+    CHECK(fight.phase == VF3_NATIVE_FIGHT && fight.round_number == 1 &&
+          fight.player.rounds == 0 && fight.cpu.health == 12, "scripted rematch did not reset the match");
 }
 
 static void check_rendered_pose_capsules(void)
@@ -745,11 +1243,22 @@ int main(void)
     check_preview_contact_units();
     check_fighter_separation();
     check_motion_step();
+    check_diagonal_motion_step();
     check_launch_contacts();
     check_posed_launch_contacts();
     check_recovered_strike();
     check_counter_damage();
     check_queued_attack();
+    check_scripted_pair();
+    check_preview_directional_commands();
+    check_preview_strike_profiles();
+    check_preview_throw_profile();
+    check_preview_move_chain();
+    check_preview_multiple_impacts();
+    check_preview_throw_escape();
+    check_preview_throw_damage();
+    check_preview_hitstop();
+    check_scripted_match();
     check_guard_followup();
     check_rendered_pose_capsules();
     puts(failures ? "native_fight_replay: FAIL" : "native_fight_replay: PASS");

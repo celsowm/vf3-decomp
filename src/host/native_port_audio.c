@@ -184,7 +184,7 @@ static void play(vf3_port_audio *audio, cue_id cue, float x, float gain)
 static void fighter_cues(vf3_port_audio *audio, const vf3_native_fighter *fighter,
                          vf3_native_contact_event contact)
 {
-    if (contact.attack) {
+    if (contact.attack && !contact.escaped) {
         const cue_id cue = contact.blocked ? BLOCK : contact.attack == VF3_NATIVE_ACTION_KICK
             ? KICK : contact.attack == VF3_NATIVE_ACTION_THROW ? THROW : PUNCH;
         play(audio, cue, fighter->x, 0.64f);

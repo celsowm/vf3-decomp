@@ -584,7 +584,35 @@ done:
     return ok;
 }
 
-bool check_st0b_heights(vf3_asset_pack *pack, const char *input_path)
+static bool check_platform_response_preview(vf3_stage_heightmap terrain)
+{
+    vf3_st0b_platform base[VF3_ST0B_PLATFORM_COUNT] = {{0}};
+    vf3_st0b_platform active[VF3_ST0B_PLATFORM_COUNT];
+    float offsets[VF3_ST0B_PLATFORM_COUNT] = {0};
+    const float separate[2][2] = {{-7.0f, 0.0f}, {-5.0f, 0.0f}};
+    const float together[2][2] = {{-7.0f, 0.0f}, {-7.0f, 0.0f}};
+    for (unsigned slot = 0; slot < VF3_ST0B_PLATFORM_COUNT; ++slot) {
+        base[slot].matrix[0] = base[slot].matrix[5] = base[slot].matrix[10] = base[slot].matrix[15] = 1.0f;
+        base[slot].origin[0] = -7.0f + 2.0f * slot;
+        base[slot].size_xz[0] = base[slot].size_xz[1] = 1.5f;
+    }
+    terrain.platforms = base;
+    const float rest = vf3_stage_height(&terrain, -7.0f, 0.0f);
+    vf3_platform_response_preview(active, base, offsets, separate, 2);
+    terrain.platforms = active;
+    const float loaded = vf3_stage_height(&terrain, -7.0f, 0.0f);
+    if (fabsf(loaded - rest + 0.012f) > 0.000001f ||
+        fabsf(active[1].matrix[13] + 0.012f) > 0.000001f || active[2].matrix[13] != 0.0f)
+        return false;
+    vf3_platform_response_preview(active, base, offsets, together, 2);
+    if (fabsf(active[0].matrix[13] + 0.0342f) > 0.000001f ||
+        fabsf(active[1].matrix[13] + 0.0102f) > 0.000001f)
+        return false;
+    vf3_platform_response_preview(active, base, offsets, NULL, 0);
+    return fabsf(active[0].matrix[13] + 0.02907f) <= 0.000001f && base[0].matrix[13] == 0.0f;
+}
+
+bool check_st0b_heights(vf3_asset_pack *pack, const char *input_path, bool actor_audit)
 {
     enum { REGION_WORDS = 21, CASE_WORDS = 3 + VF3_ST0B_PLATFORM_COUNT * REGION_WORDS };
     size_t size = 0;
@@ -592,19 +620,31 @@ bool check_st0b_heights(vf3_asset_pack *pack, const char *input_path)
     blob collision = {0};
     vf3_stage_heightmap terrain;
     bool ok = false;
-    const size_t record_bytes = CASE_WORDS * sizeof *words;
+    const size_t prefix_words = actor_audit ? 2 : 0;
+    const size_t record_words = prefix_words + CASE_WORDS;
+    const size_t record_bytes = record_words * sizeof *words;
     if (!words || !size || size % record_bytes ||
         load(pack, "ST0B.CLI", &collision) != 0 ||
         !vf3_stage_heightmap_open(&terrain, 11, collision.data, collision.size))
         goto done;
 
+    if (!check_platform_response_preview(terrain)) {
+        fprintf(stderr, "native_view_replay: platform response preview failed\n");
+        goto done;
+    }
+    if (actor_audit)
+        puts("game_frame,actor,x,z,flycast_actor_y,sdl_ground_y");
+    else
+        printf("native_view_replay: platform response preview loads and releases the floor\n");
+
     size_t failed = 0;
     vf3_st0b_platform platforms[VF3_ST0B_PLATFORM_COUNT];
     terrain.platforms = platforms;
     for (size_t c = 0; c < size / record_bytes; ++c) {
+        const uint32_t *record = words + c * record_words;
         float values[CASE_WORDS];
         for (size_t i = 0; i < CASE_WORDS; ++i) {
-            const uint32_t bits = SDL_Swap32LE(words[c * CASE_WORDS + i]);
+            const uint32_t bits = SDL_Swap32LE(record[prefix_words + i]);
             memcpy(values + i, &bits, sizeof bits);
             if (!isfinite(values[i]))
                 goto done;
@@ -616,14 +656,20 @@ bool check_st0b_heights(vf3_asset_pack *pack, const char *input_path)
             memcpy(platforms[i].size_xz, region + 19, sizeof platforms[i].size_xz);
         }
         const float got = vf3_stage_height(&terrain, values[0], values[1]);
-        if (memcmp(&got, &values[2], sizeof got) != 0) {
+        if (actor_audit) {
+            const uint32_t frame = SDL_Swap32LE(record[0]), actor = SDL_Swap32LE(record[1]);
+            if (actor > 1 || printf("%u,%u,%.9g,%.9g,%.9g,%.9g\n",
+                    (unsigned)frame, (unsigned)actor, values[0], values[1], values[2], got) < 0)
+                goto done;
+        } else if (memcmp(&got, &values[2], sizeof got) != 0) {
             fprintf(stderr, "ST0B case %zu (%g, %g): got %.9g, Flycast %.9g\n",
                     c + 1, values[0], values[1], got, values[2]);
             ++failed;
         }
     }
-    printf("native_view_replay: ST0B height %zu/%zu match Flycast\n",
-           size / record_bytes - failed, size / record_bytes);
+    if (!actor_audit)
+        printf("native_view_replay: ST0B height %zu/%zu match Flycast\n",
+               size / record_bytes - failed, size / record_bytes);
     ok = !failed;
 done:
     release(&collision);

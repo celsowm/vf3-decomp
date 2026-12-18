@@ -63,6 +63,7 @@ int main(int argc, char **argv)
     const char *pose_path = NULL;
     const char *st0b_inputs = NULL;
     const char *st0b_heights = NULL;
+    const char *st0b_actor_heights = NULL;
     float pose_matrices[VF3_NATIVE_BONE_COUNT][VF3_NATIVE_BONE_MATRIX_FLOATS];
     const char *output_path = "build/vf3_native_preview.png";
     uint32_t bg_pixel;
@@ -106,10 +107,13 @@ int main(int argc, char **argv)
             st0b_inputs = argv[++i];
         } else if (strcmp(argv[i], "--st0b-heights") == 0 && i + 1 < argc) {
             st0b_heights = argv[++i];
+        } else if (strcmp(argv[i], "--st0b-actor-heights") == 0 && i + 1 < argc) {
+            st0b_actor_heights = argv[++i];
         } else if (strcmp(argv[i], "--output") == 0 && i + 1 < argc) {
             output_path = argv[++i];
         } else if (strcmp(argv[i], "--help") == 0) {
             printf("usage: vf3nativeviewtest [--slot N ... | --aki-slot N ... --jac-slot N ... | --grid-aki | --grid-jac | --jac-bone-candidate --pose-bin FILE | --st0b-platforms FILE] [--st0b-heights FILE] [--output PNG]\n");
+            printf("       vf3nativeviewtest --st0b-actor-heights FILE > audit.csv\n");
             return 0;
         } else {
             fprintf(stderr, "native_view_replay: unknown or incomplete argument: %s\n",
@@ -155,7 +159,11 @@ int main(int argc, char **argv)
         goto done;
     }
     pack_open = 1;
-    if (st0b_heights && !check_st0b_heights(&pack, st0b_heights))
+    if (st0b_actor_heights) {
+        result = check_st0b_heights(&pack, st0b_actor_heights, true) ? 0 : 1;
+        goto done;
+    }
+    if (st0b_heights && !check_st0b_heights(&pack, st0b_heights, false))
         goto done;
     if (!st0b_inputs && (load(&pack, "ST01.CLI", &collision) != 0 ||
         !vf3_stage_heightmap_open(&terrain, 1, collision.data, collision.size) ||

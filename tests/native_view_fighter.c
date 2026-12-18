@@ -515,6 +515,70 @@ int check_fight_contacts(const char *archive)
                                    VF3_NATIVE_CAPSULE_LIMIT, &result) != 0)
         goto done;
     const float kick_gap = result.minimum_surface_gap;
+    const vf3_native_strike preview = {.first = 2, .end = 4, .duration = 8, .damage = 17};
+    attacker.pose_frame = banks[0].strike_keys[VF3_NATIVE_POSE_KICK] - 1u;
+    if (vf3_native_fight_motion_capsules(workspace, &attacker, &banks[0], &player,
+                                        center, attacker.action, strike, NULL) != 0)
+        goto done;
+    attacker.active_preview_strike = &preview;
+    attacker.pose_frame = preview.first;
+    if (vf3_native_fight_motion_capsules(workspace, &attacker, &banks[0], &player,
+                                        center, attacker.action, body, NULL) != 0)
+        goto done;
+    for (unsigned i = 0; i < VF3_NATIVE_CAPSULE_LIMIT; ++i) {
+        if (memcmp(strike[i].first, body[i].first, sizeof strike[i].first) != 0 ||
+            memcmp(strike[i].second, body[i].second, sizeof strike[i].second) != 0 ||
+            strike[i].radius != body[i].radius || strike[i].enabled != body[i].enabled) {
+            fprintf(stderr, "preview strike geometry did not sample the clip's impact pose\n");
+            goto done;
+        }
+    }
+    vf3_native_move_motion custom_motion;
+    const uint16_t custom_id = (uint16_t)banks[0].views[VF3_NATIVE_POSE_PUNCH].motion_id;
+    if (vf3_native_move_motion_load(&custom_motion, &motions, custom_id, 0) == 0 ||
+        vf3_native_move_motion_load(&custom_motion, &motions, custom_id, UINT16_MAX) == 0 ||
+        vf3_native_move_motion_load(&custom_motion, &motions, custom_id, 9) != 0)
+        goto done;
+    const vf3_native_preview_command command = {
+        .trigger = VF3_NATIVE_ACTION_KICK, .action = VF3_NATIVE_ACTION_KICK,
+        .strike = &preview, .motion = &custom_motion
+    };
+    vf3_native_fight fight;
+    vf3_native_fight_init(&fight);
+    fight.player.preview_commands = &command;
+    fight.player.preview_command_count = 1;
+    fight.hitstop_remaining = 1;
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_KICK, 0, NULL, NULL);
+    if (fight.queued_attack.motion != &custom_motion)
+        goto done;
+    vf3_native_fight_step_pair(&fight, 0, 0, NULL, NULL);
+    vf3_native_motion_player custom_player = {0};
+    if (fight.player.action != VF3_NATIVE_ACTION_KICK ||
+        fight.player.active_preview_motion != &custom_motion ||
+        vf3_native_motion_player_step(&custom_player, &banks[0], &fight.player) != 0 ||
+        custom_player.motion_id != custom_id)
+        goto done;
+    vf3_native_strike authored;
+    if (vf3_native_move_motion_load_authored(&custom_motion, &authored, &motions,
+            custom_id, NULL, 0) == 0 ||
+        vf3_native_move_motion_load_authored(&custom_motion, &authored, &motions,
+            custom_id, events.data, events.size) != 0)
+        goto done;
+    const vf3_native_strike *basic = &banks[0].strikes[0];
+    if (authored.first != basic->first || authored.end != basic->end ||
+        authored.duration != basic->duration || authored.damage != basic->damage ||
+        authored.counter_vulnerable != basic->counter_vulnerable ||
+        authored.hit_flags != basic->hit_flags)
+        goto done;
+    attacker.action = VF3_NATIVE_ACTION_PUNCH;
+    attacker.pose = VF3_NATIVE_POSE_PUNCH;
+    attacker.pose_frame = authored.first + 1u;
+    attacker.active_preview_motion = &custom_motion;
+    attacker.active_preview_strike = &authored;
+    custom_player = (vf3_native_motion_player){0};
+    if (vf3_native_motion_player_step(&custom_player, &banks[0], &attacker) != 0 ||
+        custom_player.face_frame != authored.first + 2u)
+        goto done;
     printf("fight contacts: punch gap %.4f, sidestep gap %.4f, air gap %.4f, "
            "airborne foot rise %.4f, kick gap %.4f\n",
            close_gap, side_gap, air_gap, foot_rise, kick_gap);

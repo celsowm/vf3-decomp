@@ -31,6 +31,7 @@ uint32_t vf3_port_input_read(void)
     if (g_keys[SDL_SCANCODE_Z]) input |= VF3_NATIVE_PUNCH;
     if (g_keys[SDL_SCANCODE_X]) input |= VF3_NATIVE_KICK;
     if (g_keys[SDL_SCANCODE_V]) input |= VF3_NATIVE_THROW;
+    if (g_keys[SDL_SCANCODE_B]) input |= VF3_NATIVE_ESCAPE;
     if (g_keys[SDL_SCANCODE_C]) input |= VF3_NATIVE_GUARD;
     if (g_keys[SDL_SCANCODE_RETURN] || g_keys[SDL_SCANCODE_SPACE]) input |= VF3_NATIVE_START;
     int rematch_down = g_keys[SDL_SCANCODE_R] != 0;
@@ -54,6 +55,7 @@ uint32_t vf3_port_input_read(void)
     if (SDL_GetGamepadButton(g_gamepad, SDL_GAMEPAD_BUTTON_SOUTH)) input |= VF3_NATIVE_PUNCH;
     if (SDL_GetGamepadButton(g_gamepad, SDL_GAMEPAD_BUTTON_EAST)) input |= VF3_NATIVE_KICK;
     if (SDL_GetGamepadButton(g_gamepad, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)) input |= VF3_NATIVE_THROW;
+    if (SDL_GetGamepadButton(g_gamepad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)) input |= VF3_NATIVE_ESCAPE;
     if (SDL_GetGamepadButton(g_gamepad, SDL_GAMEPAD_BUTTON_WEST)) input |= VF3_NATIVE_GUARD;
     if (SDL_GetGamepadButton(g_gamepad, SDL_GAMEPAD_BUTTON_START)) input |= VF3_NATIVE_START;
     rematch_down = rematch_down ||

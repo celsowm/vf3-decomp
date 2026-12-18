@@ -1,5 +1,8 @@
 #include "native_port_assets.h"
+#include <SDL3/SDL.h>
+#include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 void vf3_port_assets_release(loaded_asset *assets, size_t count)
 {
@@ -25,5 +28,45 @@ int vf3_port_asset_load(const vf3_asset_pack *pack, const char *name, loaded_ass
     }
     *asset = (loaded_asset){bytes, size};
     return 0;
+}
+
+size_t vf3_port_load_platform_replay(const char *path, vf3_st0b_platform **out)
+{
+    enum { HEADER_BYTES = 8, RECORD_BYTES = 21 * 4 };
+    size_t size;
+    uint8_t *const file = SDL_LoadFile(path, &size);
+    vf3_st0b_platform *platforms = NULL;
+    size_t frames = 0;
+    if (!file || size <= HEADER_BYTES || memcmp(file, "VFPR\x01\0\0\0", HEADER_BYTES) != 0 ||
+        (size - HEADER_BYTES) % (RECORD_BYTES * VF3_ST0B_PLATFORM_COUNT) != 0)
+        goto done;
+    const size_t records = (size - HEADER_BYTES) / RECORD_BYTES;
+    platforms = calloc(records, sizeof *platforms);
+    if (!platforms)
+        goto done;
+    const uint8_t *cursor = file + HEADER_BYTES;
+    for (size_t i = 0; i < records; ++i) {
+        float values[21];
+        for (size_t j = 0; j < SDL_arraysize(values); ++j, cursor += 4) {
+            uint32_t bits;
+            memcpy(&bits, cursor, sizeof bits);
+            bits = SDL_Swap32LE(bits);
+            memcpy(&values[j], &bits, sizeof bits);
+            if (!isfinite(values[j]))
+                goto done;
+        }
+        if (values[19] <= 0.0f || values[20] <= 0.0f)
+            goto done;
+        memcpy(platforms[i].matrix, values, sizeof platforms[i].matrix);
+        memcpy(platforms[i].origin, values + 16, sizeof platforms[i].origin);
+        memcpy(platforms[i].size_xz, values + 19, sizeof platforms[i].size_xz);
+    }
+    frames = records / VF3_ST0B_PLATFORM_COUNT;
+    *out = platforms;
+done:
+    if (!frames)
+        free(platforms);
+    SDL_free(file);
+    return frames;
 }
 

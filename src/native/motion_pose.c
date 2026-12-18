@@ -570,6 +570,49 @@ int vf3_native_motion_bank_load(vf3_native_motion_bank *bank, const MtFile *file
     return 0;
 }
 
+int vf3_native_move_motion_load(vf3_native_move_motion *motion, const MtFile *file,
+                                uint16_t id, uint16_t impact_frame)
+{
+    if (!motion || !file || !id || !impact_frame)
+        return -1;
+    if (vf3_native_motion_load(file, id, 0, &motion->view, &motion->stream) != 0)
+        return -2;
+    const uint16_t cycle = motion->view.initial_cycle;
+    if (cycle < 2 || impact_frame > cycle)
+        return -2;
+    motion->stream.cycle = cycle;
+    motion->impact_frame = impact_frame;
+    return 0;
+}
+
+static bool load_strike(vf3_native_strike *out, const void *data, size_t size,
+                        unsigned id, unsigned cycle)
+{
+    MtHeadStrike strike;
+    if (!data || !mt_head_strike(data, size, id, &strike) || strike.end > cycle)
+        return false;
+    /* Motion records start at frame one. Action ticks start at zero. */
+    *out = (vf3_native_strike){
+        .first = strike.first - 1u,
+        .end = strike.end - 1u,
+        .duration = cycle,
+        .damage = strike.damage,
+        .counter_vulnerable = strike.counter_vulnerable,
+        .hit_flags = strike.hit_flags
+    };
+    return true;
+}
+
+int vf3_native_move_motion_load_authored(vf3_native_move_motion *motion, vf3_native_strike *strike,
+    const MtFile *file, uint16_t id, const void *events, size_t events_size)
+{
+    if (!strike || vf3_native_move_motion_load(motion, file, id, 1) != 0 ||
+        !load_strike(strike, events, events_size, id, motion->stream.cycle))
+        return -1;
+    motion->impact_frame = 0;
+    return 0;
+}
+
 int vf3_native_motion_bank_load_events(vf3_native_motion_bank *bank, const void *data, size_t size)
 {
     if (!bank)
@@ -580,19 +623,8 @@ int vf3_native_motion_bank_load_events(vf3_native_motion_bank *bank, const void 
     vf3_native_strike strikes[VF3_NATIVE_BASIC_STRIKES];
     for (unsigned i = 0; i < VF3_NATIVE_BASIC_STRIKES; ++i) {
         const vf3_native_pose_state pose = poses[i];
-        const unsigned cycle = bank->streams[pose].cycle;
-        MtHeadStrike strike;
-        if (!mt_head_strike(data, size, bank->views[pose].motion_id, &strike) || strike.end > cycle)
+        if (!load_strike(&strikes[i], data, size, bank->views[pose].motion_id, bank->streams[pose].cycle))
             return -1;
-        /* A retail motion starts on frame 1, while action ticks start at 0. */
-        strikes[i] = (vf3_native_strike){
-            .first = strike.first - 1u,
-            .end = strike.end - 1u,
-            .duration = cycle,
-            .damage = strike.damage,
-            .counter_vulnerable = strike.counter_vulnerable,
-            .hit_flags = strike.hit_flags
-        };
     }
     memcpy(bank->strikes, strikes, sizeof strikes);
     bank->mothead = data;
@@ -637,11 +669,18 @@ static float animation_frame(const vf3_native_fighter *fighter,
                              unsigned cycle, unsigned strike_key)
 {
     const uint32_t frame = fighter->pose_frame;
-    if (vf3_native_fight_strike(fighter))
+    const bool custom = fighter->active_preview_strike || fighter->active_preview_motion;
+    const vf3_native_strike *strike = fighter->active_preview_strike
+        ? fighter->active_preview_strike : vf3_native_fight_strike(fighter);
+    if (!custom && strike)
         return fminf((float)cycle, 1.0f + (float)frame);
     unsigned impact, duration;
-    if (vf3_native_fight_action_timing(fighter->action, &impact, &duration) == 0 &&
-        strike_key > 1u) {
+    if (strike) {
+        impact = strike->first;
+        duration = strike->duration;
+    }
+    if ((strike || vf3_native_fight_action_timing(fighter->action, &impact, &duration) == 0) &&
+        (custom ? strike_key > 0u : strike_key > 1u)) {
         if (frame < impact)
             return 1.0f + (float)(strike_key - 1u) * (float)frame / (float)impact;
         const float recover = fminf(1.0f, (float)(frame - impact) /
@@ -726,17 +765,22 @@ int vf3_native_motion_player_step(vf3_native_motion_player *player,
         clip = VF3_NATIVE_POSE_ADVANCE;
     else if (clip == VF3_NATIVE_POSE_RECOVERY)
         clip = VF3_NATIVE_POSE_IDLE;
-    const vf3_native_motion_stream *stream = &bank->streams[clip];
+    const vf3_native_move_motion *custom = fighter->active_preview_motion;
+    const vf3_native_motion_stream *stream = custom ? &custom->stream : &bank->streams[clip];
     if (stream->cycle < 2u)
         return -2;
-    const float frame = animation_frame(fighter, stream->cycle, bank->strike_keys[clip]);
+    const unsigned strike_key = custom ? custom->impact_frame : bank->strike_keys[clip];
+    const float frame = custom && !strike_key
+        ? fminf((float)stream->cycle, 1.0f + (float)fighter->pose_frame)
+        : animation_frame(fighter, stream->cycle, strike_key);
     float target[VF3_NATIVE_MOTION_CHANNELS];
     if (vf3_native_motion_eval(stream, (int32_t)(frame * 256.0f), target) != 0)
         return -2;
     for (unsigned i = 0; i < VF3_NATIVE_MOTION_CHANNELS; ++i)
         if (!isfinite(target[i]))
             return -2;
-    const uint16_t motion = (uint16_t)bank->views[clip].motion_id;
+    const uint16_t motion = (uint16_t)(custom ? custom->view.motion_id : bank->views[clip].motion_id);
+    const bool motion_changed = motion != player->motion_id;
     step_fight_motion_events(player, bank, fighter->fighter_kind, motion, (uint16_t)frame);
     player->motion_id = motion;
 
@@ -763,7 +807,8 @@ int vf3_native_motion_player_step(vf3_native_motion_player *player,
         return 0;
     }
     memcpy(player->previous, player->current, sizeof player->previous);
-    if (fighter->pose != player->pose || fighter->pose_frame < player->pose_frame) {
+    if (fighter->pose != player->pose || fighter->pose_frame < player->pose_frame ||
+        (custom && motion_changed)) {
         memcpy(player->transition_from, player->current, sizeof player->current);
         player->pose = fighter->pose;
         player->blend_tick = 0;

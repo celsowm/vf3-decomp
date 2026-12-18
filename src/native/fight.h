@@ -42,12 +42,63 @@ typedef enum {
 
 enum { VF3_NATIVE_BASIC_STRIKES = 2 };
 
+enum { VF3_NATIVE_PREVIEW_DIRECTION_WINDOW = 32 };
+enum { VF3_NATIVE_PREVIEW_EXTRA_HITS = 8 };
+
+typedef struct {
+    uint32_t samples[VF3_NATIVE_PREVIEW_DIRECTION_WINDOW];
+    unsigned next, count;
+} vf3_native_direction_history;
+
 typedef struct {
     unsigned first, end, duration;
     int damage;
     bool counter_vulnerable;
     uint32_t hit_flags;
 } vf3_native_strike;
+
+struct vf3_native_move_motion;
+
+typedef struct {
+    unsigned first, end;
+    int damage;
+} vf3_native_hit_window;
+
+typedef struct {
+    unsigned delay;
+    int damage;
+} vf3_native_throw_damage;
+
+typedef struct {
+    const uint32_t *directions;
+    unsigned direction_count;
+    unsigned window;
+    vf3_native_action trigger, action;
+    /* Optional timing, damage and clip for the selected attack. */
+    const vf3_native_strike *strike;
+    const struct vf3_native_move_motion *motion;
+    /* A nonzero chain_from selects the active command ID on [chain_first, chain_end). */
+    unsigned id, chain_from, chain_first, chain_end;
+    /* Optional later, nonoverlapping windows for punches and kicks. */
+    const vf3_native_hit_window *extra_hits;
+    unsigned extra_hit_count;
+    /* Live ticks of advance input accepted for escaping a standing throw. */
+    unsigned escape_window;
+    /* Optional reaction played by the target of a successful throw. */
+    const struct vf3_native_move_motion *throw_reaction;
+    unsigned throw_reaction_ticks;
+    const vf3_native_throw_damage *throw_damage;
+    unsigned throw_damage_count;
+} vf3_native_preview_command;
+
+typedef struct {
+    vf3_native_action action;
+    const vf3_native_strike *strike;
+    const struct vf3_native_move_motion *motion;
+    const vf3_native_preview_command *command;
+} vf3_native_attack_request;
+
+bool vf3_native_preview_command_valid(const vf3_native_preview_command *command);
 
 /* Timing used by the preview simulation and its motion player. */
 int vf3_native_fight_action_timing(vf3_native_action action,
@@ -56,6 +107,10 @@ int vf3_native_fight_action_timing(vf3_native_action action,
 typedef struct {
     vf3_native_action attack;
     uint8_t blocked;
+    bool counter;
+    int damage; /* Actual life removed, including clamping at zero. */
+    bool escaped;
+    unsigned move_id, window;
 } vf3_native_contact_event;
 
 typedef enum {
@@ -84,16 +139,32 @@ typedef struct {
     float x;                 /* stage position, 0..1 */
     float depth;             /* 0 is rear, 1 is front */
     float stride_x, stride_depth; /* travel relative to the current step origin */
+    uint32_t depth_step_frame;
+    int depth_step_direction;
     int health;
     int rounds;
     int facing;              /* -1 left, +1 right */
     uint8_t fighter_kind;    /* retail actor +0x61 pose-table selector */
     const vf3_native_strike *strikes; /* punch and kick records for this fighter */
+    /* Optional preview rules in priority order. The caller owns the table
+     * and its sequences for as long as they are installed. */
+    const vf3_native_preview_command *preview_commands;
+    unsigned preview_command_count;
+    const vf3_native_strike *active_preview_strike;
+    const struct vf3_native_move_motion *active_preview_motion;
+    const vf3_native_preview_command *active_preview_command;
+    unsigned started_move_id; /* Transient event, including one-tick attacks. */
+    unsigned last_contact_window;
+    unsigned escape_age;
+    bool escape_down;
     int guarding;
     int action_frame;
     int action_hit;
     vf3_native_action action;
     vf3_native_pose_state reaction_pose;
+    unsigned preview_reaction_ticks;
+    const vf3_native_preview_command *preview_throw;
+    int preview_throw_damage_taken;
     bool reaction_queued;
     float reaction_x, reaction_depth;
     vf3_native_pose_state pose;
@@ -121,12 +192,21 @@ typedef struct {
     unsigned cpu_move;
     unsigned cpu_depth;
     uint32_t previous_attack_buttons;
-    vf3_native_action queued_attack;
+    vf3_native_attack_request queued_attack;
     uint32_t previous_direction;
+    vf3_native_direction_history player_direction_history;
+    uint32_t previous_opponent_attack_buttons;
+    vf3_native_attack_request queued_opponent_attack;
+    uint32_t previous_opponent_direction;
+    vf3_native_direction_history opponent_direction_history;
     unsigned start_down;
     unsigned rematch_down;
     vf3_native_contact_event player_contact, cpu_contact;
     int round_started;
+    /* Optional preview pause after a strike. Zero disables each outcome. */
+    unsigned preview_hitstop_hit_ticks, preview_hitstop_block_ticks;
+    unsigned hitstop_remaining;
+    bool hitstop_tick;
     /* Conversion used by the standalone preview capsules and AI ranges. */
     float preview_units_per_ring_unit;
     vf3_native_step_distance step_distance;
@@ -145,9 +225,21 @@ enum {
     VF3_NATIVE_GUARD      = 1u << 6,
     VF3_NATIVE_START      = 1u << 7,
     VF3_NATIVE_REMATCH    = 1u << 8,
-    VF3_NATIVE_THROW      = 1u << 9
+    VF3_NATIVE_THROW      = 1u << 9,
+    VF3_NATIVE_ESCAPE     = 1u << 10,
+    VF3_NATIVE_INPUT_MASK = (VF3_NATIVE_ESCAPE << 1) - 1u
 };
 
+/* A preview sequence lists exact direction masks, oldest first. LEFT and
+ * RIGHT are relative to the opponent (retreat and advance); FWD and BACK
+ * select stage depth. Diagonals combine axes and zero denotes neutral.
+ * Opposite inputs on one axis cancel. Held directions count as one step.
+ * The window includes the tick of the trigger and is at most
+ * VF3_NATIVE_PREVIEW_DIRECTION_WINDOW samples, including during hitstop.
+ * Trigger and action use the existing attack actions (punch/kick/throw).
+ * An optional strike uses [first, end) active ticks within duration.
+ * The caller owns the strike and motion records through the attack.
+ * The base action supplies the geometry profile and reaction. */
 void vf3_native_fight_init(vf3_native_fight *fight);
 void vf3_native_fight_step(vf3_native_fight *fight, uint32_t input);
 
@@ -168,5 +260,9 @@ typedef int (*vf3_native_contact_test)(void *context,
 void vf3_native_fight_step_with_contact(vf3_native_fight *fight, uint32_t input,
                                       vf3_native_contact_test contact,
                                       void *context);
+/* Both masks use opponent-relative movement. Player one owns match controls. */
+void vf3_native_fight_step_pair(vf3_native_fight *fight, uint32_t input,
+                               uint32_t opponent_input,
+                               vf3_native_contact_test contact, void *context);
 
 #endif

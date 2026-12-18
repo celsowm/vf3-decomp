@@ -1208,8 +1208,10 @@ python tools/native_motion_corpus_audit.py `
    fold boundary. `python tools/native_stage_smoke.py` exercises the load
    and fight tick path for all twelve selectable floors. The new arenas
    still need visual comparisons and stage-specific sky and presentation.
-   ST0B has an environment package and a special stage-object terrain path
-   through `0x8C087ACE` that remains outside the standalone loader. The
+   `vf3port --stage ST0B` loads the environment package and base CLI grid
+   for a playable preview. An adjacent `.st0b-platforms` sidecar supplies
+   the captured region transforms to the platform renderer and terrain
+   lookup. The preview camera follows the sampled floor elevation. The
    available Flycast state inventory returned no visible ST0B camera record.
    `CP_ST0B.BIN` is the stage selection graphic (`CPIC_SEL_ST0B.BIN` in the
    build manifest). The original object table names six objects for ST0B.
@@ -1281,8 +1283,10 @@ python tools/native_motion_corpus_audit.py `
    passes 24/24. The probe sets `FPSCR=0x240001` from the platform tick
    captures because the draw-time trigger can have `SZ` set, which
    changes the width of the terrain routine's `FMOV` instructions.
-   A playable ST0B tick, the contact/normal path, and an in-match
-   comparison remain open.
+   The SDL loop replays 121 consecutive platform states from an active
+   Training match, then holds the last sample. `--platform-response-preview`
+   enables vertical compliance driven by the current actors from the first
+   sampled pose. The retail motion update and contact/normal path remain open.
 
    **ST0C boundary probe.** `0x8C0CAB30` calls `0x8C0CA6C6` in the Flycast
    capture. The native probe produces identical actor RAM for both calls

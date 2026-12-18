@@ -1,0 +1,10 @@
+{
+  "player": 0,
+  "opponent": 13,
+  "stage": 14,
+  "cases": [
+    {"id": "single-punch-control", "inputs": [[2600, 2605, 1024]], "end": 2690, "player_motions": [1583], "forbidden_player_motions": [1585]},
+    {"id": "double-punch", "inputs": [[2700, 2705, 1024], [2715, 2720, 1024]], "end": 2800, "player_motions": [1050, 1583, 1585], "opponent_motions": [162]},
+    {"id": "down-and-punch", "inputs": [[3000, 3015, 32], [3015, 3020, 1056]], "end": 3100, "player_motions": [39, 2119]}
+  ]
+}

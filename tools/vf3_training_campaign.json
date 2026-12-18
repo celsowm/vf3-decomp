@@ -1,0 +1,12 @@
+{
+  "akira": [
+    {"trace": "extract/analysis/training-route-v1/arcade_polls.csv", "suite": "tools/vf3_training_probe_cases.json"},
+    {"trace": "extract/analysis/training-controls-akira-v1/arcade_polls.csv", "suite": "tools/vf3_training_controls_akira.json"},
+    {"trace": "extract/analysis/training-grabs-akira-v1/arcade_polls.csv", "suite": "tools/vf3_training_grabs_akira.json"}
+  ],
+  "pai": [
+    {"trace": "extract/analysis/training-pai-v1/arcade_polls.csv", "suite": "tools/vf3_training_pai_cases.json"},
+    {"trace": "extract/analysis/training-controls-pai-v1/arcade_polls.csv", "suite": "tools/vf3_training_controls_pai.json"},
+    {"trace": "extract/analysis/training-grabs-pai-v1/arcade_polls.csv", "suite": "tools/vf3_training_grabs_pai.json"}
+  ]
+}

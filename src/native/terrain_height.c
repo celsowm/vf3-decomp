@@ -118,6 +118,40 @@ static int within_region(float coordinate, float center, float size)
     return upper < 0.01f && lower > -0.01f;
 }
 
+static unsigned platform_at(const vf3_st0b_platform platforms[VF3_ST0B_PLATFORM_COUNT],
+                            float x, float z)
+{
+    for (unsigned i = 0; i < VF3_ST0B_PLATFORM_COUNT; ++i) {
+        const vf3_st0b_platform *region = &platforms[i];
+        if (within_region(x, region->origin[0], region->size_xz[0]) &&
+            within_region(z, region->origin[2], region->size_xz[1]))
+            return i;
+    }
+    return VF3_ST0B_PLATFORM_COUNT;
+}
+
+void vf3_platform_response_preview(vf3_st0b_platform output[VF3_ST0B_PLATFORM_COUNT],
+    const vf3_st0b_platform base[VF3_ST0B_PLATFORM_COUNT], float offsets[VF3_ST0B_PLATFORM_COUNT],
+    const float anchors[][2], size_t anchor_count)
+{
+    /* Preview model: each load adds 0.08 world units of vertical compliance.
+     * The platform moves 15% of the remaining distance on each active tick. */
+    const float settle_fraction = 0.15f;
+    const float deflection_per_actor = 0.08f;
+    unsigned loads[VF3_ST0B_PLATFORM_COUNT] = {0};
+    for (size_t i = 0; i < anchor_count; ++i) {
+        const unsigned slot = platform_at(base, anchors[i][0], anchors[i][1]);
+        if (slot < VF3_ST0B_PLATFORM_COUNT)
+            ++loads[slot];
+    }
+    for (unsigned slot = 0; slot < VF3_ST0B_PLATFORM_COUNT; ++slot) {
+        const float target = -deflection_per_actor * loads[slot];
+        offsets[slot] += settle_fraction * (target - offsets[slot]);
+        output[slot] = base[slot];
+        output[slot].matrix[13] += offsets[slot];
+    }
+}
+
 float vf3_st0b_terrain_height(const uint8_t *grid,
     const vf3_st0b_platform platforms[VF3_ST0B_PLATFORM_COUNT], float x, float z)
 {
@@ -126,11 +160,9 @@ float vf3_st0b_terrain_height(const uint8_t *grid,
     x = fminf(12.0f, fmaxf(-12.0f, x));
     z = fminf(12.0f, fmaxf(-12.0f, z));
     float height = st0b_grid_height(grid, x, z);
-    for (unsigned i = 0; i < VF3_ST0B_PLATFORM_COUNT; ++i) {
-        const vf3_st0b_platform *region = &platforms[i];
-        if (!within_region(x, region->origin[0], region->size_xz[0]) ||
-            !within_region(z, region->origin[2], region->size_xz[1]))
-            continue;
+    const unsigned slot = platform_at(platforms, x, z);
+    if (slot < VF3_ST0B_PLATFORM_COUNT) {
+        const vf3_st0b_platform *region = &platforms[slot];
         /* 0x0C087ACE removes the base origin and negates local Z before
          * transforming the collision point with the first region matrix. */
         const float local_x = x - region->origin[0];
@@ -143,7 +175,6 @@ float vf3_st0b_terrain_height(const uint8_t *grid,
         y += m[13];
         volatile float transformed = (float)y;
         height = transformed;
-        break;
     }
     fesetround(rounding);
     return height;

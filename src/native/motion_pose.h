@@ -130,6 +130,22 @@ typedef struct {
     size_t mothead_size;
 } vf3_native_motion_bank;
 
+/* Keep the bound view, stream and MT bytes in place through playback. */
+typedef struct vf3_native_move_motion {
+    MtMotionView view;
+    vf3_native_motion_stream stream;
+    uint16_t impact_frame; /* Zero for playback at one frame per simulation tick. */
+} vf3_native_move_motion;
+
+/* Bind an individual move clip and its one-based impact frame. Use the MT
+ * file paired with the motion bank so clip IDs resolve the same events. */
+int vf3_native_move_motion_load(vf3_native_move_motion *motion, const MtFile *file,
+                                uint16_t id, uint16_t impact_frame);
+
+/* Bind the clip and timing from its companion motion event record. */
+int vf3_native_move_motion_load_authored(vf3_native_move_motion *motion, vf3_native_strike *strike,
+    const MtFile *file, uint16_t id, const void *events, size_t events_size);
+
 typedef struct {
     float previous[VF3_NATIVE_MOTION_CHANNELS];
     float current[VF3_NATIVE_MOTION_CHANNELS];

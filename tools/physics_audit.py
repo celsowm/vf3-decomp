@@ -14,6 +14,7 @@ import subprocess
 
 from flycast_ram import DEFAULT_IMAGE_ADDRESS, load_state, locate_ram, read_ram
 from native_motion_timeline_probe import parse_schedule
+from normal_fight_probe import MASKS, ROUTES, matched_samples
 from state_ram import RAM_BASE, entry_ram, entry_registers
 from title_travel import CAMERA_TIME, NEXT_PAIR, PAIR_SIZE, TITLE_PAIR_COUNT, TITLE_PAIRS_START
 
@@ -133,30 +134,35 @@ def load_arcade(path):
     return rows
 
 
-def reaction_timing(args):
-    rows = load_arcade(args.trace)
-    if args.start <= 0 or args.poll_stride < 1 or args.ticks < 4:
+def arcade_frame_samples(rows, start, stride, ticks, actors):
+    if start <= 0 or stride < 1 or ticks < 4:
         raise ValueError('use a positive start and poll stride and at least four samples')
     fields = ('identity', 'motion', 'motion_frame', 'health')
     samples = []
-    actors = (args.attacker, 1 - args.attacker)
-    for tick in range(args.ticks):
-        poll = args.start + tick * args.poll_stride
-        frame = rows[args.start, args.attacker]['game_frame'] + tick
+    for tick in range(ticks):
+        poll = start + tick * stride
+        frame = rows[start, actors[0]]['game_frame'] + tick
         pair = []
         for actor in actors:
             if rows[poll, actor]['game_frame'] != frame & 0xffffffff:
                 raise ValueError(f'poll {poll}: gameplay samples must be one frame apart')
             sample = tuple(rows[poll, actor][name] for name in fields)
-            for packet in range(poll, poll + args.poll_stride):
+            for packet in range(poll, poll + stride):
                 row = rows[packet, actor]
                 # The frame counter can advance on a poll before either actor
                 # updates. Check the sampled counter and the whole pose group.
                 if ((row['scene'], row['substate']) != (7, 9) or
-                    tuple(row[name] for name in fields) != sample or sample[0] != rows[args.start, actor]['identity']):
+                    tuple(row[name] for name in fields) != sample or sample[0] != rows[start, actor]['identity']):
                     raise ValueError(f'poll {packet}: unstable Arcade motion sample')
             pair.append(sample)
         samples.append(pair)
+    return samples
+
+
+def reaction_timing(args):
+    rows = load_arcade(args.trace)
+    samples = arcade_frame_samples(rows, args.start, args.poll_stride, args.ticks,
+                                   (args.attacker, 1 - args.attacker))
 
     hit = next((tick for tick in range(1, len(samples))
                 if samples[tick][1][3] < samples[tick - 1][1][3]), None)
@@ -174,6 +180,163 @@ def reaction_timing(args):
             'reaction_poll': args.start + (hit + 1) * args.poll_stride, 'delay_ticks': 1,
             'reaction': args.reaction, 'attacker_frames': attack_frames,
             'defender_frames': [pair[1][2] for pair in (before, impact, first, second)]}
+
+
+def throw_timing(args):
+    rows = load_arcade(args.trace)
+    first = rows[args.start, 0]
+    _, neutral = matched_samples(args.trace.parent, args.neutral, first['identity'], args.start)
+    if first['dc_pressed'] != MASKS['throw'] or int(neutral[args.start, 0]['dc_pressed']):
+        raise ValueError('the starting poll must deliver P+G against a neutral control run')
+    samples = arcade_frame_samples(rows, args.start, args.poll_stride, args.ticks, (0, 1))
+    entry = next((tick for tick, (attacker, target) in enumerate(samples[1:], 1)
+                  if attacker[2] == target[2] == 1 and target[1] != samples[tick - 1][1][1]
+                  and attacker[1] != samples[tick - 1][0][1]), None)
+    if entry is None:
+        raise ValueError('no synchronized entry into paired motions')
+    motions = tuple(actor[1] for actor in samples[entry])
+    release = next((tick for tick, pair in enumerate(samples[entry + 1:], entry + 1)
+                    if tuple(actor[1] for actor in pair) != motions), None)
+    if release is None:
+        raise ValueError('capture must include the end of the paired motions')
+    health = samples[entry][1][3]
+    damage = []
+    for tick in range(entry, release):
+        attacker, target = samples[tick]
+        clip_frame = tick - entry + 1
+        if attacker[2] != clip_frame or target[2] != clip_frame:
+            raise ValueError('paired motions must advance one clip frame per gameplay frame')
+        if target[3] > health:
+            raise ValueError('target life increased during the paired motions')
+        if target[3] < health:
+            damage.append(dict(poll=args.start + tick * args.poll_stride, clip_frame=clip_frame,
+                               damage=health - target[3], target_health=target[3]))
+        health = target[3]
+    if not damage:
+        raise ValueError('no target life loss during the paired motions')
+    return dict(input_poll=args.start, paired_start_poll=args.start + entry * args.poll_stride,
+                attacker_motion=motions[0], target_motion=motions[1],
+                paired_frames=release - entry, damage=damage,
+                total_damage=sum(event['damage'] for event in damage),
+                paired_end_poll=args.start + release * args.poll_stride,
+                target_motion_after_pair=samples[release][1][1])
+
+
+def training_entry(rows):
+    previous = None
+    for (poll, actor), row in sorted(rows.items()):
+        if actor != 0:
+            continue
+        state = row['scene'], row['substate']
+        if state == (7, 9):
+            break
+        if previous == (23, 3) and state == (6, 3):
+            return poll
+        previous = state
+    raise ValueError('trace does not include the Training selection to stage transition')
+
+
+def training_case(rows, setup, case):
+    inputs = case['inputs']
+    if not isinstance(inputs, list) or not inputs or any(
+        not isinstance(item, list) or len(item) != 3 or any(type(value) is not int for value in item)
+        for item in inputs
+    ):
+        raise ValueError('provide controller ranges as [first poll, end poll, mask]')
+    start = inputs[0][0]
+    end = case['end']
+    if type(end) is not int:
+        raise ValueError('end poll must be an integer')
+    expected_input = {}
+    previous_end = start
+    for first, last, mask in inputs:
+        if not 1 < start <= first < last <= end or first < previous_end or mask & ~0x06fe:
+            raise ValueError('invalid or overlapping controller ranges')
+        expected_input.update((poll, mask) for poll in range(first, last))
+        previous_end = last
+    expected = [case.get('player_motions', []), case.get('opponent_motions', [])]
+    forbidden = [case.get('forbidden_player_motions', []), case.get('forbidden_opponent_motions', [])]
+    if not any(expected + forbidden) or any(
+        not isinstance(motions, list) or any(type(motion) is not int or not 0 <= motion <= 0xffff
+                                            for motion in motions)
+        for motions in expected + forbidden
+    ):
+        raise ValueError('provide expected or forbidden motion IDs')
+    require_opponent_life = case.get('opponent_life_unchanged', False)
+    exact_opponent = case.get('opponent_motions_exact', False)
+    paired_entry = case.get('paired_entry', False)
+    if any(type(value) is not bool for value in (require_opponent_life, exact_opponent, paired_entry)):
+        raise ValueError('opponent_life_unchanged, opponent_motions_exact and paired_entry must be boolean')
+    if paired_entry and not all(expected):
+        raise ValueError('paired_entry requires expected motions for both actors')
+    observed = [[], []]
+    prior = [rows[start - 1, actor] for actor in (0, 1)]
+    initial_life = prior[1]['health']
+    opponent_life_changed = False
+    for poll in range(start - 1, end):
+        for actor, identity in enumerate((setup['player'], setup['opponent'])):
+            row = rows[poll, actor]
+            if (row['scene'], row['substate'], row['stage'], row['identity']) != (7, 9, setup['stage'], identity):
+                raise ValueError(f'poll {poll}: left the expected Training matchup')
+            if row['dc_pressed'] != expected_input.get(poll, 0):
+                raise ValueError(f'poll {poll}: delivered controller mask differs from the case')
+            if actor == 1:
+                opponent_life_changed |= row['health'] != initial_life
+            motion, frame = row['motion'], row['motion_frame']
+            # An idle loop can wrap while the command is being processed.
+            restarted = observed[actor] and frame == 1 and prior[actor]['motion_frame'] > 1
+            if motion != prior[actor]['motion'] or restarted:
+                observed[actor].append(dict(poll=poll, game_frame=row['game_frame'], motion=motion, frame=frame))
+            prior[actor] = row
+    matched = all([event['motion'] for event in events[:len(want)]] == want
+                  for events, want in zip(observed, expected))
+    forbidden_observed = [[event for event in events if event['motion'] in banned]
+                          for events, banned in zip(observed, forbidden)]
+    matched &= not any(forbidden_observed) and not (require_opponent_life and opponent_life_changed)
+    if exact_opponent:
+        matched &= [event['motion'] for event in observed[1]] == expected[1]
+    paired_poll = None
+    if paired_entry and matched:
+        attacker = observed[0][len(expected[0]) - 1]
+        target = observed[1][0]
+        if attacker['poll'] == target['poll'] and attacker['frame'] == target['frame'] == 1:
+            paired_poll = attacker['poll']
+        matched = paired_poll is not None
+    return dict(id=case['id'], passed=matched, expected_player=expected[0], expected_opponent=expected[1],
+                player=observed[0], opponent=observed[1], forbidden_observed=forbidden_observed,
+                opponent_life_changed=opponent_life_changed, paired_entry_poll=paired_poll)
+
+
+def load_training_suite(path):
+    suite = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(suite, dict) or any(type(suite.get(key)) is not int for key in ('player', 'opponent', 'stage')):
+        raise ValueError('provide player, opponent and stage as numeric identities')
+    cases = suite['cases']
+    if not isinstance(cases, list) or not cases or any(
+        not isinstance(case, dict) or not isinstance(case.get('id'), str) or not case['id'] for case in cases
+    ):
+        raise ValueError('provide one or more Training cases with nonempty string IDs')
+    ids = {case['id'] for case in cases}
+    if len(ids) != len(cases):
+        raise ValueError('Training case IDs must be unique')
+    return suite
+
+
+def training_check(args):
+    suite = load_training_suite(args.cases)
+    rows = load_arcade(args.trace)
+    entry = training_entry(rows)
+    results = []
+    for case in suite['cases']:
+        try:
+            results.append(training_case(rows, suite, case))
+        except (KeyError, ValueError) as error:
+            results.append(dict(id=case['id'], passed=False, issue=str(error)))
+    passed = sum(case['passed'] for case in results)
+    print(json.dumps(dict(trace=str(args.trace), training_stage_select_poll=entry,
+                          player=suite['player'], opponent=suite['opponent'], stage=suite['stage'],
+                          passed=passed, total=len(results), cases=results), indent=2))
+    return 0 if passed == len(results) else 1
 
 
 def arcade_rows(args):
@@ -405,6 +568,8 @@ def physics_report(native, reference, epsilon, required_events=()):
         actual, original = native[key], reference[key]
         if original.get('match') != 'versus_cpu' or not original.get('control_evidence'):
             blockers.setdefault('control', f"original control is {original.get('match', 'unverified')}")
+        if actor == 1 and actual.get('actor_input_driven') == '1':
+            blockers.setdefault('control', f'tick {tick}: scripted opponent versus original CPU')
         if original.get('clock') != 'retail_frame':
             blockers.setdefault('clock', 'the original physics frame counter was not verified')
         if int(original.get('mixed_packets', 0)):
@@ -462,6 +627,307 @@ def comparison(args):
         result['response_to_input'] = compare_response(
             native, reference, load_trace(args.native_neutral), load_trace(args.reference_neutral), args.epsilon)
     return result
+
+
+def compare_native_replays(first, second, required_events):
+    expected = load_trace(first)
+    actual = load_trace(second)
+    last = max((tick for tick, _ in expected), default=0)
+    if not last or expected.keys() != {(tick, actor) for tick in range(last + 1) for actor in (0, 1)}:
+        raise ValueError('expected a complete replay starting at tick zero with two actor rows per tick')
+    if expected.keys() != actual.keys():
+        raise ValueError('replays have different ticks or actor rows')
+    coverage = {}
+    for key in sorted(expected):
+        a, b = expected[key], actual[key]
+        fields = sorted(name for name in a.keys() | b.keys() if a.get(name) != b.get(name))
+        if fields:
+            return dict(tick=key[0], actor=key[1], differences={
+                name: [a.get(name), b.get(name)] for name in fields
+            }), 1
+        if int(a.get('contact', 0)):
+            coverage.setdefault('contact', key[0])
+        for event in ('blocked', 'counter', 'damage', 'ring_out', 'hitstop', 'escaped'):
+            if int(a.get(event, 0)):
+                coverage.setdefault(event, key[0])
+    missing = sorted(set(required_events) - coverage.keys())
+    return dict(ticks=last, first_event_ticks=coverage, missing_events=missing), 2 if missing else 0
+
+
+def repertoire_expectations(path):
+    expected = {}
+    victims = {}
+    for line_number, line in enumerate(path.read_text(encoding='ascii').splitlines(), 1):
+        fields = line.split('#', 1)[0].split()
+        if not fields:
+            continue
+        fixed_fields = 6 if len(fields) > 4 and fields[4].startswith('clip=') else 12
+        if len(fields) < fixed_fields:
+            raise ValueError(f'{path}:{line_number}: incomplete move row')
+        options = {}
+        for field in fields[fixed_fields:]:
+            name, separator, value = field.partition('=')
+            if not separator or name not in ('id', 'chain', 'hits', 'escape', 'victim') or name in options:
+                raise ValueError(f'{path}:{line_number}: invalid move option {field!r}')
+            options[name] = value
+        side, move_id = int(fields[0]), int(options.get('id', '0'))
+        if side not in (1, 2) or move_id <= 0:
+            raise ValueError(f'{path}:{line_number}: coverage requires a positive id for each move')
+        if (side, move_id) in expected:
+            raise ValueError(f'{path}:{line_number}: duplicate move id {move_id} for side {side}')
+        extra_hits = len(options['hits'].split('/')) if 'hits' in options else 0
+        expected[side, move_id] = {
+            'started': None,
+            **{f'window_{window}': None for window in range(1, 2 + extra_hits)}
+        }
+        if 'escape' in options:
+            expected[side, move_id]['escaped'] = None
+        if 'victim' in options:
+            expected[side, move_id]['victim_animation'] = None
+            victims[side, move_id] = int(options['victim'])
+    if not expected:
+        raise ValueError(f'{path}: no moves to verify')
+    return expected, victims
+
+
+def run_sdl_replay(args, script, trace, ticks, *, moves=None):
+    env = dict(os.environ, SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy')
+    command = [str(args.exe.resolve()), str(args.assets.resolve()),
+               '--stage', args.stage, '--frames', str(ticks),
+               '--physics-input', str(script.resolve()), '--physics-trace', str(trace.resolve())]
+    if moves is not None:
+        command.extend(('--preview-moves', str(moves.resolve())))
+    subprocess.run(command, cwd=ROOT, env=env, check=True, capture_output=True, text=True,
+                   timeout=max(30, ticks / 5 + 15))
+    rows = load_trace(trace)
+    if len(rows) != (ticks + 1) * 2 or max(tick for tick, _ in rows) != ticks:
+        raise ValueError(f'{trace}: incomplete replay')
+    return rows
+
+
+def locomotion_check(args):
+    stages = (1, 2, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15)
+    # Retreat, add depth, release horizontal, reverse depth, stop, advance, stop.
+    sequence = ((18, '1,1'), (15, '9,9'), (8, '8,8'), (16, '4,4'),
+                (6, '0,0'), (12, '2,2'), (8, '0,0'))
+    ticks = sum(duration for duration, _ in sequence)
+    args.out.mkdir(parents=True, exist_ok=True)
+    script = args.out / 'movement.txt'
+    script.write_text(''.join((mask + '\n') * duration for duration, mask in sequence), encoding='ascii')
+    results = []
+    for stage in stages:
+        args.stage = f'ST{stage:02X}'
+        trace = args.out / f'{args.stage}.csv'
+        try:
+            rows = run_sdl_replay(args, script, trace, ticks)
+            if any(row['stage'] != stage or row['phase'] != '1' for row in rows.values()):
+                raise ValueError('unexpected stage or fight phase')
+            for actor, direction in enumerate((1, -1)):
+                positions = [(float(rows[tick, actor]['effective_x']), float(rows[tick, actor]['effective_z']))
+                             for tick in range(ticks + 1)]
+                checks = (
+                    ('retreat', direction * (positions[18][0] - positions[0][0]) < 0),
+                    ('depth during diagonal', positions[33][1] < positions[18][1]),
+                    ('depth after horizontal release', positions[40][1] < positions[33][1]),
+                    ('depth reversal', positions[57][1] > positions[43][1]),
+                    ('advance', direction * (positions[75][0] - positions[63][0]) > 0),
+                    ('settled after release', all(point == positions[77] for point in positions[77:])),
+                )
+                for description, passed in checks:
+                    if not passed:
+                        raise ValueError(f'actor {actor}: {description}')
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            results.append(dict(stage=args.stage, passed=False, error=getattr(error, 'stderr', None) or str(error)))
+        else:
+            results.append(dict(stage=args.stage, passed=True))
+    passed = sum(result['passed'] for result in results)
+    path = args.out / 'report.json'
+    path.write_text(json.dumps(dict(ticks=ticks, passed=passed, stages=results), indent=2) + '\n', encoding='utf-8')
+    print(f'{passed}/{len(results)} stages passed: {path}')
+    return int(passed != len(results))
+
+
+def basic_strikes_check(args):
+    # ST0C fixtures, cross-checked against the MT/MOTHEAD bank test.
+    strikes = (
+        ('Akira', 0, 1, 1583, 8, 32, 12, 'akira-x', 'akira-neutral', 1900),
+        ('Akira', 0, 2, 435, 13, 49, 25, 'akira-early-kick', 'akira-neutral', 1890),
+        ('Wolf', 1, 1, 1553, 11, 34, 14, 'wolf-confirmed-x', 'wolf-confirmed-neutral', 2020),
+        ('Wolf', 1, 2, 544, 15, 51, 30, 'wolf-200', 'wolf-confirmed-neutral', 2020),
+    )
+    start_tick, ticks = 25, 80
+    args.out.mkdir(parents=True, exist_ok=True)
+    cases = []
+    retail_checks = []
+    for fighter, side, action, motion, first, duration, damage, capture, neutral, press in strikes:
+        attack = 'punch' if action == 1 else 'kick'
+        if args.retail_captures is not None:
+            retail_checks.append(retail_strike_motion(args.retail_captures, fighter, attack,
+                                                      capture, neutral, press, motion))
+        for outcome in ('hit', 'block', 'whiff'):
+            case = args.out / f'{fighter.lower()}-{attack}-{outcome}'
+            script = case.with_suffix('.txt')
+            masks = []
+            for tick in range(1, ticks + 1):
+                if tick < start_tick and outcome != 'whiff':
+                    masks.append('2,2')
+                    continue
+                attack_input = ('10' if action == 1 else '20') if tick == start_tick else '0'
+                defense = '40' if outcome == 'block' else '0'
+                inputs = (defense, attack_input) if side else (attack_input, defense)
+                masks.append(','.join(inputs))
+            script.write_text('\n'.join(masks) + '\n', encoding='ascii')
+            rows = run_sdl_replay(args, script, case.with_suffix('.csv'), ticks)
+            observed = [(tick, actor, int(row['contact']), int(row['motion']),
+                         int(row['damage']), int(row['blocked']), int(row['counter']))
+                        for (tick, actor), row in sorted(rows.items()) if int(row['contact'])]
+            expected = [] if outcome == 'whiff' else [
+                (start_tick + first, side, action, motion, damage if outcome == 'hit' else 0,
+                 int(outcome == 'block'), 0)]
+            end_tick = start_tick + duration - 1
+            expected_action = [(action, motion)] * (duration - 1)
+            played = [(int(rows[tick, side]['action']), int(rows[tick, side]['motion']))
+                      for tick in range(start_tick, end_tick)]
+            life_lost = rows[0, side ^ 1]['health'] - rows[ticks, side ^ 1]['health']
+            expected_loss = damage if outcome == 'hit' else 0
+            problems = []
+            if observed != expected or life_lost != expected_loss:
+                problems.append('contact or life loss')
+            if played != expected_action or int(rows[end_tick, side]['action']) != 0:
+                problems.append('move, clip or recovery duration')
+            cases.append(dict(fighter=fighter, attack=attack, outcome=outcome,
+                              expected_contacts=expected, observed_contacts=observed,
+                              life_lost=life_lost, issues=problems))
+    failures = sum(bool(case['issues']) for case in cases)
+    retail_failures = sum(not case['matched'] for case in retail_checks)
+    report = args.out / 'report.json'
+    report.write_text(json.dumps(dict(cases=cases, failures=failures, retail_motion=retail_checks,
+                                      retail_motion_failures=retail_failures), indent=2) + '\n',
+                      encoding='utf-8')
+    print(f'{len(cases) - failures}/{len(cases)} SDL strike cases passed: {report}')
+    if retail_checks:
+        print(f'{len(retail_checks) - retail_failures}/{len(retail_checks)} retail motion IDs matched')
+    return 1 if failures or retail_failures else 0
+
+
+def retail_move_samples(root, fighter, attack, capture, neutral, press):
+    path = root / f'normal-fight-{capture}'
+    kind = ROUTES[fighter.lower()][0]
+    rows, baseline = matched_samples(path, root / f'normal-fight-{neutral}', kind, press)
+    if int(rows[press, 0]['dc_pressed']) != MASKS[attack] or int(baseline[press, 0]['dc_pressed']):
+        raise ValueError(f'{path}: expected {attack} pulse against neutral at poll {press}')
+    return path, rows, baseline
+
+
+def retail_strike_motion(root, fighter, attack, capture, neutral, press, motion):
+    path, rows, baseline = retail_move_samples(root, fighter, attack, capture, neutral, press)
+    changed = next((row for key, row in sorted(rows.items())
+                    if key[0] >= press and key[1] == 0 and key in baseline
+                    and row['motion'] != baseline[key]['motion']), None)
+    observed = int(changed['motion']) if changed is not None else None
+    return dict(fighter=fighter, attack=attack, capture=str(path), input_poll=press,
+                observed_motion=observed, expected_motion=motion,
+                transition_poll=int(changed['poll']) if changed is not None else None,
+                matched=observed == motion)
+
+
+def basic_throws_check(args):
+    start, contact, recovery, ticks = 25, 32, 62, 69
+    throw_motion = 0x52b
+    args.out.mkdir(parents=True, exist_ok=True)
+    cases, retail = [], []
+    for side, fighter, neutral in ((0, 'akira', 'akira-neutral'),
+                                   (1, 'wolf', 'wolf-confirmed-neutral')):
+        if args.retail_captures is not None:
+            press = ROUTES[fighter][1]
+            path, rows, _ = retail_move_samples(args.retail_captures, fighter, 'throw',
+                                                 f'{fighter}-404', neutral, press)
+            opener = [rows[press + offset, 0] for offset in (2, 5)]
+            sequence = [(int(row['motion']), int(row['motion_frame'])) for row in opener]
+            target_life = sorted({int(row['health']) for (poll, actor), row in rows.items()
+                                  if poll >= press and actor == 1})
+            retail.append(dict(fighter=fighter, capture=str(path), input_poll=press,
+                               sequence=sequence, target_life=target_life,
+                               matched=(sequence == [(0x93, 1), (throw_motion, 1)]
+                                        and len(target_life) == 1)))
+        for guarded in (True, False):
+            scenario = 'guarded' if guarded else 'out-of-range'
+            case = args.out / f'{fighter}-{scenario}'
+            script = case.with_suffix('.txt')
+            inputs = []
+            for tick in range(1, ticks + 1):
+                if guarded and tick < start:
+                    inputs.append('2,2')
+                    continue
+                masks = ['0', '0']
+                masks[side] = '50' if tick == start else '0'
+                masks[side ^ 1] = '40' if guarded else '0'
+                inputs.append(','.join(masks))
+            script.write_text('\n'.join(inputs) + '\n', encoding='ascii')
+            rows = run_sdl_replay(args, script, case.with_suffix('.csv'), ticks)
+            observed = [(tick, actor, int(row['contact']), int(row['blocked']), int(row['damage']))
+                        for (tick, actor), row in sorted(rows.items()) if int(row['contact'])]
+            begin = rows[start, side]
+            lost = rows[0, side ^ 1]['health'] - rows[ticks, side ^ 1]['health']
+            expected = [(contact, side, 3, 0, 24)] if guarded else []
+            problems = []
+            if (int(begin['action']), int(begin['motion']), int(begin['motion_frame'])) != (3, throw_motion, 1):
+                problems.append('throw entry')
+            if int(rows[recovery - 1, side]['action']) != 3 or int(rows[recovery, side]['action']) != 0:
+                problems.append('throw recovery')
+            if observed != expected or lost != (24 if guarded else 0):
+                problems.append('contact or life loss')
+            if guarded and not int(rows[contact - 1, side ^ 1]['guarding']):
+                problems.append('defender did not enter guard')
+            cases.append(dict(fighter=fighter, scenario=scenario, observed_contacts=observed,
+                              expected_contacts=expected, life_lost=lost, issues=problems))
+    failed = sum(bool(case['issues']) for case in cases)
+    retail_failed = sum(not case['matched'] for case in retail)
+    report = args.out / 'report.json'
+    report.write_text(json.dumps(dict(sdl_preview=cases, retail_attempts=retail,
+                                      failures=failed + retail_failed), indent=2) + '\n', encoding='utf-8')
+    print(f'{len(cases) - failed}/{len(cases)} SDL throw preview cases passed: {report}')
+    if retail:
+        print(f'{len(retail) - retail_failed}/{len(retail)} retail throw attempts matched their capture sequence')
+    return 1 if failed or retail_failed else 0
+
+
+def repertoire_check(args):
+    expected, victims = repertoire_expectations(args.moves)
+    args.out.mkdir(parents=True, exist_ok=True)
+    for index, script in enumerate(args.scripts, 1):
+        with script.open(encoding='ascii') as stream:
+            ticks = sum(1 for _ in stream)
+        if not ticks:
+            raise ValueError(f'{script}: empty input script')
+        trace = args.out / f'replay-{index}.csv'
+        rows = run_sdl_replay(args, script, trace, ticks, moves=args.moves)
+        for (tick, actor), row in rows.items():
+            evidence = dict(replay=index, tick=tick)
+            started = int(row['move_started'])
+            if started:
+                events = expected[actor + 1, started]
+                events['started'] = events['started'] or evidence
+            move = int(row['contact_move'])
+            if move:
+                key = actor + 1, move
+                events = expected[key]
+                escaped = int(row['escaped'])
+                event = 'escaped' if escaped else f"window_{row['contact_window']}"
+                events[event] = events[event] or evidence
+                if key in victims and not escaped:
+                    target = rows[tick, actor ^ 1]
+                    if int(target['motion']) == victims[key]:
+                        events['victim_animation'] = events['victim_animation'] or evidence
+    moves = [dict(side=side, id=move_id, evidence=events,
+                  missing=[name for name, evidence in events.items() if evidence is None])
+             for (side, move_id), events in sorted(expected.items())]
+    missing = sum(bool(move['missing']) for move in moves)
+    report = dict(moves=moves, incomplete_moves=missing, scripts=[str(script) for script in args.scripts])
+    path = args.out / 'report.json'
+    path.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    print(f'{len(moves) - missing}/{len(moves)} moves covered: {path}')
+    return 2 if missing else 0
 
 
 def report_exit(result):
@@ -569,6 +1035,7 @@ def intro_check(args):
             base = address - RAM_BASE
             motion, frame = struct.unpack_from('<2H', ram, base + 0x3c)
             yaw, = struct.unpack_from('<H', ram, base + 0x1e)
+            reference_health, = struct.unpack_from('<H', ram, base + 0x46)
             sample = samples[actor]
             observed = int(sample[0], 16), int(sample[1]), int(sample[2], 16)
             errors = {}
@@ -577,7 +1044,8 @@ def intro_check(args):
                 original = struct.unpack_from('<3f', ram, base + offset)
                 errors[point] = max(abs(a - b) for a, b in zip(actual, original))
             result = {'ta': ta, 'pair': pair, 'actor': actor, 'motion': f'{motion:04x}', 'frame': frame,
-                      'yaw': f'{yaw:04x}', 'same_motion_frame_yaw': observed == (motion, frame, yaw),
+                      'yaw': f'{yaw:04x}', 'reference_health': reference_health,
+                      'same_motion_frame_yaw': observed == (motion, frame, yaw),
                       'max_axis_error': errors}
             if args.joints:
                 joints = matrices.get(actor, ())
@@ -623,6 +1091,36 @@ def main():
     arcade.add_argument('--key', action='append', default=[], metavar='DREAMCAST_BIT:NATIVE_MASK')
     arcade.add_argument('--native-input', type=Path)
     arcade.add_argument('--neutral-out', type=Path, help='export the aligned neutral trace')
+    native = commands.add_parser('compare-native', help='compare two SDL replays tick by tick')
+    native.add_argument('first', type=Path)
+    native.add_argument('second', type=Path)
+    native.add_argument('--require-event', action='append', default=[],
+                        choices=('contact', 'blocked', 'counter', 'damage', 'ring_out', 'hitstop', 'escaped'))
+    repertoire = commands.add_parser('repertoire-check', help='exercise a move table and verify each contact window')
+    repertoire.add_argument('moves', type=Path)
+    repertoire.add_argument('out', type=Path)
+    repertoire.add_argument('scripts', type=Path, nargs='+')
+    repertoire.add_argument('--stage', default='ST0C')
+    repertoire.add_argument('--exe', type=Path, default=ROOT / 'build/vf3port.exe')
+    repertoire.add_argument('--assets', type=Path, default=ROOT / 'build/vf3_assets.vfa')
+    basic = commands.add_parser('basic-strikes-check', help='verify the four default SDL strikes on ST0C')
+    basic.set_defaults(stage='ST0C')
+    basic.add_argument('out', type=Path)
+    basic.add_argument('--exe', type=Path, default=ROOT / 'build/vf3port.exe')
+    basic.add_argument('--assets', type=Path, default=ROOT / 'build/vf3_assets.vfa')
+    basic.add_argument('--retail-captures', type=Path, metavar='DIR',
+                       help='also check motion IDs against retained Normal Mode captures in DIR')
+    locomotion = commands.add_parser('locomotion-check', help='verify SDL directional movement on every selectable stage')
+    locomotion.add_argument('out', type=Path)
+    locomotion.add_argument('--exe', type=Path, default=ROOT / 'build/vf3port.exe')
+    locomotion.add_argument('--assets', type=Path, default=ROOT / 'build/vf3_assets.vfa')
+    throws = commands.add_parser('basic-throws-check', help='verify the default SDL throw preview on ST0C')
+    throws.set_defaults(stage='ST0C')
+    throws.add_argument('out', type=Path)
+    throws.add_argument('--exe', type=Path, default=ROOT / 'build/vf3port.exe')
+    throws.add_argument('--assets', type=Path, default=ROOT / 'build/vf3_assets.vfa')
+    throws.add_argument('--retail-captures', type=Path, metavar='DIR',
+                        help='also check the retained Normal Mode throw attempts in DIR')
     diff = commands.add_parser('compare', help='report first divergence and coverage as JSON')
     diff.add_argument('native', type=Path)
     diff.add_argument('reference', type=Path)
@@ -671,6 +1169,15 @@ def main():
     reaction.add_argument('--poll-stride', type=int, default=3, help='Maple polls per gameplay sample')
     reaction.add_argument('--attacker', type=int, default=0, choices=(0, 1))
     reaction.add_argument('--reaction', type=integer, required=True, help='expected retail reaction motion ID')
+    throw = commands.add_parser('throw-timing', help='measure paired motions and life loss in a retail throw')
+    throw.add_argument('trace', type=Path, help='arcade_polls.csv with both live actors')
+    throw.add_argument('--neutral', type=Path, required=True, help='directory of the matching neutral capture')
+    throw.add_argument('--start', type=int, required=True, help='first Maple poll delivering P+G')
+    throw.add_argument('--ticks', type=int, required=True, help='gameplay samples including the end of the pair')
+    throw.add_argument('--poll-stride', type=int, default=3, help='Maple polls per gameplay sample')
+    training = commands.add_parser('training-check', help='verify declared commands in a cold Training replay')
+    training.add_argument('trace', type=Path, help='arcade_polls.csv from the Dreamcast Training route')
+    training.add_argument('cases', type=Path, help='JSON matchup and controller cases')
     for command in (diff, check):
         command.add_argument('--require-event', action='append', default=[], choices=EVENTS,
                              help='require an observed event of this type in the original case')
@@ -688,9 +1195,26 @@ def main():
         if args.command == 'reaction-timing':
             print(json.dumps(reaction_timing(args), indent=2))
             return 0
+        if args.command == 'throw-timing':
+            print(json.dumps(throw_timing(args), indent=2))
+            return 0
+        if args.command == 'training-check':
+            return training_check(args)
         if args.command in ('root-writes', 'life-writes'):
             print(json.dumps(actor_writes(args), indent=2, allow_nan=False))
             return 0
+        if args.command == 'compare-native':
+            result, code = compare_native_replays(args.first, args.second, args.require_event)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return code
+        if args.command == 'repertoire-check':
+            return repertoire_check(args)
+        if args.command == 'basic-strikes-check':
+            return basic_strikes_check(args)
+        if args.command == 'locomotion-check':
+            return locomotion_check(args)
+        if args.command == 'basic-throws-check':
+            return basic_throws_check(args)
         if args.command == 'compare':
             if bool(args.native_neutral) != bool(args.reference_neutral):
                 raise ValueError('provide both neutral replays for response comparison')

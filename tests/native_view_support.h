@@ -61,7 +61,7 @@ int check_st01_reference_projection(void);
 int check_stage_depth(SDL_Renderer *renderer);
 int check_st0c_stage(vf3_asset_pack *pack);
 int check_st01_sky(void);
-bool check_st0b_heights(vf3_asset_pack *pack, const char *input_path);
+bool check_st0b_heights(vf3_asset_pack *pack, const char *input_path, bool actor_audit);
 bool draw_st0b_platforms(SDL_Renderer *renderer, vf3_fighter_view *view,
                          const char *input_path);
 int check_wall_alpha(void);

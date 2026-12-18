@@ -6766,6 +6766,11 @@ target_include_directories(vf3polmesh PRIVATE src/media)
 # not link the guest runtime or the reverse-engineering core.
 add_library(vf3nativegame STATIC
     src/native/fight.c
+    src/native/fight_combat.c
+    src/native/fight_cpu.c
+    src/native/fight_input.c
+    src/native/fight_movement.c
+    src/native/fight_pose.c
     src/native/collision.c
     src/native/matrix.c
     src/native/motion.c
@@ -7768,7 +7773,8 @@ if (VF3_NATIVE_PORT)
     target_link_libraries(vf3dtpkplayer PRIVATE vf3nativegame)
     add_executable(vf3port src/host/native_port_sdl3.c src/host/native_port_audio.c
         src/host/native_port_assets.c src/host/native_port_title_assets.c src/host/native_port_title_scene.c
-        src/host/native_port_input.c src/host/native_port_options.c src/host/native_port_presentation.c
+        src/host/native_port_input.c src/host/native_port_moves.c src/host/native_port_options.c
+        src/host/native_port_presentation.c
         src/host/native_port_hud.c src/host/native_port_sprites.c
         src/host/native_port_title_card.c src/host/native_port_menu.c src/host/native_port_select.c)
     target_link_libraries(vf3port PRIVATE vf3nativeview vf3assetpack vf3dtpkplayer)

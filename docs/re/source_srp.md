@@ -35,6 +35,14 @@ tests pass.
 `vf3nativeinputtest` also exercises held and released keys and the rematch
 edge after input was separated from the window loop.
 
+The native fight tick keeps round and match transitions in `fight.c`.
+`fight_input.c` reads and buffers commands, `fight_combat.c` resolves
+contacts and reactions, `fight_movement.c` handles ground movement and
+spacing, `fight_pose.c` advances pose state, and `fight_cpu.c` makes
+opponent decisions. The public `fight.h` API stays the same. Native fight
+and posed-contact tests pass. The old and new SDL executables produced 24
+byte-identical traces covering 2,028 ticks, including a CPU rematch.
+
 The separate machine host `sdl3_host.c` is now 999 lines; its command line and
 native-bundle search live in `sdl3_options.c`, and the AICA field mixing, WAV
 tap and SDL audio stream live in `sdl3_audio.c`. The defaults are unchanged

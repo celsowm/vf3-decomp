@@ -277,6 +277,8 @@ void vf3_stage_fighter_position(const vf3_stage_heightmap *terrain,
     const vf3_native_fighter *fighter, float position[3]);
 void vf3_stage_view_draw(SDL_Renderer *renderer, vf3_fighter_view *view,
                          vf3_stage_camera camera);
+bool vf3_stage_view_draw_platforms(SDL_Renderer *renderer, vf3_fighter_view *view,
+    vf3_stage_camera camera, const vf3_st0b_platform platforms[VF3_ST0B_PLATFORM_COUNT]);
 /* Draw a POL model at the stage-object region's column-major transform. */
 bool vf3_stage_view_draw_model(SDL_Renderer *renderer, vf3_fighter_view *view,
     const vf3_stage_camera *camera, uint32_t slot, const float region_matrix[16]);
