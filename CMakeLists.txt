@@ -6858,6 +6858,7 @@ add_library(vf3nativeview STATIC
     src/native/motion_script.c
     src/native/motion_install.c
     src/native/motion_advance.c
+    src/native/retail_motion.c
     src/native/counter_select.c
     src/native/byte_color.c
     src/native/tenpp_fill.c
@@ -8193,6 +8194,9 @@ target_include_directories(vf3motioninstall PRIVATE src/fight src/native)
 add_executable(vf3motionadvance tests/motion_advance_replay.c)
 target_link_libraries(vf3motionadvance PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3motionadvance PRIVATE src/fight src/native)
+add_executable(vf3retailmotion tests/retail_motion_replay.c)
+target_link_libraries(vf3retailmotion PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3retailmotion PRIVATE src/fight src/native)
 add_port_test(vf3tableprobeoracle tests/table_probe_oracle.c)
 add_port_test(vf3tenppfill tests/tenpp_fill_replay.c)
 add_port_test(vf3tenppfilloracle tests/tenpp_fill_oracle.c)

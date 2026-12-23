@@ -16,6 +16,7 @@
 #include "fighter_view.h"
 #include "fight.h"
 #include "motion_pose.h"
+#include "retail_motion.h"
 #include "matrix.h"
 #include "pol.h"
 #include "pose_data.h"
@@ -116,6 +117,36 @@ static bool load_preview_bank(vf3_native_motion_bank *bank, const MtFile *motion
                 desc->label, (unsigned)desc->punch);
     }
     return true;
+}
+
+/* The clip the port shows for a fighter, as the motion player picks it. */
+static uint16_t shown_clip(const vf3_native_motion_bank *bank, const vf3_native_fighter *fighter)
+{
+    vf3_native_pose_state pose = fighter->pose;
+    if (fighter->active_preview_motion)
+        return (uint16_t)fighter->active_preview_motion->view.motion_id;
+    if (pose == VF3_NATIVE_POSE_RETREAT)
+        pose = VF3_NATIVE_POSE_ADVANCE;
+    else if (pose == VF3_NATIVE_POSE_RECOVERY)
+        pose = VF3_NATIVE_POSE_IDLE;
+    return (uint16_t)bank->views[pose].motion_id;
+}
+
+/* The retail motion, frame and flag words behind each fighter.  The CPU AI
+ * will read these; nothing does yet.  VF3_RETAIL_MOTION=1 prints changes. */
+static void follow_retail_motions(vf3_retail_motion retail[2], const vf3_native_fight *fight,
+    const fight_actor_assets actors[2])
+{
+    const vf3_native_fighter *fighters[2] = {&fight->player, &fight->cpu};
+    for (unsigned i = 0; i < 2; ++i) {
+        const uint16_t before = retail[i].state.motion;
+        vf3_retail_motion_follow(&retail[i], (int)fighters[i]->pose, fighters[i]->pose_frame,
+            shown_clip(actors[i].bank, fighters[i]), retail[i ^ 1u].state.motion);
+        if (before != retail[i].state.motion && SDL_getenv("VF3_RETAIL_MOTION"))
+            SDL_Log("fighter %u motion %03x flags72 %08x attack %u", i,
+                    (unsigned)retail[i].state.motion, (unsigned)retail[i].state.flags72,
+                    (unsigned)retail[i].state.attack_class);
+    }
 }
 
 static void wait_for_next_tick(uint64_t sampled_at, uint64_t accumulator, uint64_t frequency)
@@ -886,6 +917,11 @@ int main(int argc, char **argv)
     bind_fight_actor(&fight_actors[1], &fight.cpu, 1, &motion_banks[1], fight_costumes);
     fight_contact_pose contact = {&terrain, pose_workspace, fight_actors,
                                   motion_players, &fight.player, false};
+    vf3_retail_motion retail_motions[2];
+    MtFile fight_motions = motions; /* the package of the current matchup */
+    for (unsigned i = 0; i < 2; ++i)
+        vf3_retail_motion_init(&retail_motions[i], fight_assets[ASSET_FIGHT_MOTHEAD].data,
+            mothead == 0 ? fight_assets[ASSET_FIGHT_MOTHEAD].size : 0, &fight_motions, i);
     fight.step_distance = fight_step_distance;
     fight.step_distance_context = &contact;
     fight.ground_height = fight_ground_height;
@@ -1100,6 +1136,7 @@ int main(int argc, char **argv)
                                         player_desc->label, cpu_desc->label, motion_name, SDL_GetError());
                                 goto done_sdl;
                             }
+                            fight_motions = pair;
                             player_bank = &roster_banks[0];
                             cpu_bank = &roster_banks[1];
                         } else {
@@ -1168,7 +1205,12 @@ int main(int argc, char **argv)
                 previous_player = fight.player;
                 previous_cpu = fight.cpu;
                 SDL_zeroa(motion_players);
+                for (unsigned i = 0; i < 2; ++i)
+                    vf3_retail_motion_init(&retail_motions[i], retail_motions[i].mothead,
+                        retail_motions[i].mothead_size, &fight_motions, i);
             }
+            if (fight.phase != VF3_NATIVE_TITLE)
+                follow_retail_motions(retail_motions, &fight, fight_actors);
             if (fight.phase != VF3_NATIVE_TITLE && !fight.hitstop_tick)
                 ++animated_stage_fields;
             const bool desert_update = stage == 0x0d && fight.phase != VF3_NATIVE_TITLE &&

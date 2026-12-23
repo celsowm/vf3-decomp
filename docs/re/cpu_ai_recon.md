@@ -180,3 +180,24 @@ faults caught.  No check against the original machine yet.
 
 Not done: the other callees of 0x8C0A99A6 (timers, movement, hits), and the
 connection to `vf3port`.
+
+## Port fighters carry the retail motion (2026-12-23)
+
+`src/native/retail_motion.c` keeps, for each `vf3port` fighter, the retail
+motion id, frame and flag words of the clip the port is showing.  It restarts
+when the port changes or restarts the clip and advances with the port's frame.
+`vf3port` updates it every fight tick; nothing reads it yet.
+`VF3_RETAIL_MOTION=1` logs each change of motion.
+
+`vf3retailmotion [snapshot...]` checks the 24 Akira and Wolf clips (none hits a
+missing script command) and, given captured states, replays each fighter's
+motion up to its frame.  On the `normal-fight*` states (14 fighter states):
+length, next motion, attack class and flags4c 14/14; flags72 and phase 12/14.
+The differences are a fighter whose phase the machine has zeroed in a reaction
+(0x0A2) and bit 0x08000000 of the attacker's flags72 (0x676) after its blow
+landed: both look like the work of the hit code, which is not ported.
+
+Not modelled: hits, movement, the globals 0x0C29B864/868 and the successor
+choice word (taken as zero).  Which clip a port action shows is still the
+port's choice; only the standing strikes, guard entry and two reactions were
+observed in retail, locomotion is preview.
