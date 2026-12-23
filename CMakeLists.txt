@@ -6854,6 +6854,8 @@ add_library(vf3nativeview STATIC
     src/native/cpu_ai.c
     src/native/cpu_ai_decide.c
     src/native/motion_header.c
+    src/native/motion_phase.c
+    src/native/motion_script.c
     src/native/counter_select.c
     src/native/byte_color.c
     src/native/tenpp_fill.c
@@ -8180,6 +8182,9 @@ add_port_test(vf3tableprobe tests/table_probe_replay.c)
 add_executable(vf3cpuai tests/cpu_ai_replay.c)
 target_link_libraries(vf3cpuai PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3cpuai PRIVATE src/fight src/native)
+add_executable(vf3motionphase tests/motion_phase_replay.c)
+target_link_libraries(vf3motionphase PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3motionphase PRIVATE src/fight src/native)
 add_port_test(vf3tableprobeoracle tests/table_probe_oracle.c)
 add_port_test(vf3tenppfill tests/tenpp_fill_replay.c)
 add_port_test(vf3tenppfilloracle tests/tenpp_fill_oracle.c)

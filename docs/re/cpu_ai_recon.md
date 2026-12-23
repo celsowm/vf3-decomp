@@ -94,7 +94,8 @@ paired RAM snapshots, at its entry and its epilogue (0x8C08B882), from one
 cold Normal Mode fight:
 
     python tools/flycast_capture.py --emulator <arcade-trace build> --hle-bios \
-      --arcade-trace --arcade-pad <pad script> --reference-frame 2600 \
+      --arcade-trace --arcade-pad extract/analysis/normal-fight-akira-early-kick.pad \
+      --reference-frame 2600 \
       --reference-state-pc-series 0x8c08b832:23:0 \
       --reference-state-pc-series 0x8c08b882:23:0 --out extract/analysis/cpuai-pairs-v1
     build/vf3cpuai --snapshots extract/analysis/cpuai-pairs-v1
@@ -128,3 +129,22 @@ snapshots the record gives +0x1A04 in 684 of 684 fighter states (checked by
 Next: give the port's fighters a retail motion id and frame, fill these words
 from the record, then port the script opcodes and per-frame code (0x0C0AD000..
 0x0C0B1700) that change the other words the AI reads.
+
+## Keeping the flag words up to date (2026-12-23)
+
+- `src/native/motion_phase.c`: the per-frame phase update (0x8C0AE18A) and the
+  end of the script pass (0x8C0AF728).
+- `src/native/motion_script.c`: the timed script commands (table 0x0C10F2E8)
+  that change the words the AI reads, plus those that only need stepping over.
+  A run stops at any other command and reports it.  2371 of the 2631 motions
+  whose scripts parse hold only handled commands; the next ones missing are
+  0x0B, 0x08, 0x17, 0x0F, 0x19, 0x18, 0x14 and 0x27.
+- `vf3motionphase`: 200,000 differential cases against the translation, and
+  `--snapshots` on the original machine: 205 passes, 0 differ.  Only 3 of them
+  changed +72 and 5 ran a command, so that run covers little.  0x1A and 0x1D to
+  0x1F have no translation and are checked against their disassembly only.
+  Capture: the same recipe as above with
+  `--reference-state-pc-series 0x8c0ae18a:47:0` and `0x8c0af7d8:47:0`.
+
+Not done: the install commands (table 0x0C10F3A0), the frame advance, loop and
+next-motion choice in 0x8C0AE0EC, and the connection to `vf3port`.
