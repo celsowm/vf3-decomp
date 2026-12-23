@@ -8,6 +8,7 @@
 
 #include "cpu_ai.h"
 #include "fight.h"
+#include "pair_flags.h"
 #include "retail_motion.h"
 
 typedef struct {

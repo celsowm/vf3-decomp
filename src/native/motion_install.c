@@ -24,6 +24,7 @@ size_t vf3_motion_install(vf3_motion_state *m, const uint8_t *record,
 
     m->phase = 0;
     m->next_motion = 0;
+    m->flags1a38 = 0;
     m->length = frames;
     m->end_active = frames;
     m->end_recovery = frames;
@@ -59,6 +60,12 @@ size_t vf3_motion_install(vf3_motion_state *m, const uint8_t *record,
             break;
         case 0x03: m->late_frame = half(args + 11); break;
         case 0x04: m->attack_class = args[1]; break;
+        case 0x0B: /* 0x8C0ADD3E */
+            m->flags1a38 = word(args);
+            if (m->flags0 & UINT32_C(0x02000000))
+                m->flags1a38 ^= UINT32_C(0x80000000);
+            m->timer1a40 = (int16_t)half(args + 8);
+            break;
         default: break;
         }
         at += size;

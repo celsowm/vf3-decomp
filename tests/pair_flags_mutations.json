@@ -1,0 +1,263 @@
+[
+ {
+  "name": "distance3d_drops_height",
+  "subs": [
+   [
+    "mac(dy, dy, mul(dx, dx))",
+    "mul(dx, dx)"
+   ]
+  ]
+ },
+ {
+  "name": "distance_epsilon",
+  "subs": [
+   [
+    "0x33D6BF94u",
+    "0x3F800000u"
+   ]
+  ]
+ },
+ {
+  "name": "air_angle_motion",
+  "subs": [
+   [
+    "foe->motion == 1515u",
+    "foe->motion == 1516u"
+   ]
+  ]
+ },
+ {
+  "name": "kept_bearing_turn",
+  "subs": [
+   [
+    "angle - 0x400u",
+    "angle + 0x400u"
+   ]
+  ]
+ },
+ {
+  "name": "bearing_near",
+  "subs": [
+   [
+    "0x3E999999u",
+    "0x3F999999u"
+   ]
+  ]
+ },
+ {
+  "name": "own_front",
+  "subs": [
+   [
+    "found = 0x80000000u",
+    "found = 0x40000000u"
+   ]
+  ]
+ },
+ {
+  "name": "foe_front",
+  "subs": [
+   [
+    "found |= 0x40000000u",
+    "found |= 0x20000000u"
+   ]
+  ]
+ },
+ {
+  "name": "bit17_pair",
+  "subs": [
+   [
+    "found & 0x40000000u) found",
+    "found & 0x80000000u) found"
+   ]
+  ]
+ },
+ {
+  "name": "word100",
+  "subs": [
+   [
+    "self->word100 == 0u",
+    "self->word100 != 0u"
+   ]
+  ]
+ },
+ {
+  "name": "ahead_window",
+  "subs": [
+   [
+    "angle <= 0x1554 &&",
+    "angle < 0x1554 &&"
+   ]
+  ]
+ },
+ {
+  "name": "both_turned_bit",
+  "subs": [
+   [
+    "*out |= 0x2000u",
+    "*out |= 0x4000u"
+   ]
+  ]
+ },
+ {
+  "name": "behind_bit",
+  "subs": [
+   [
+    "*out |= 0x00800000u",
+    "*out |= 0x00400000u"
+   ]
+  ]
+ },
+ {
+  "name": "side_gate",
+  "subs": [
+   [
+    "if (*out & 0x00A02000u) return;",
+    "if (!(*out & 0x00A02000u)) return;"
+   ]
+  ]
+ },
+ {
+  "name": "side_low",
+  "subs": [
+   [
+    "low = parity == 0u",
+    "low = parity != 0u"
+   ]
+  ]
+ },
+ {
+  "name": "turned_flip",
+  "subs": [
+   [
+    "turned - 0x2000u",
+    "turned - 0x1000u"
+   ]
+  ]
+ },
+ {
+  "name": "late_frame_gate",
+  "subs": [
+   [
+    "foe->frame > 4u",
+    "foe->frame > 5u"
+   ]
+  ]
+ },
+ {
+  "name": "near_extra",
+  "subs": [
+   [
+    "foe->flags4c & 0x6000u",
+    "foe->flags4c & 0x2000u"
+   ]
+  ]
+ },
+ {
+  "name": "mid_register_reuse",
+  "subs": [
+   [
+    "scale = bits(0x3DCCCCCCu);",
+    "(void)0;"
+   ]
+  ]
+ },
+ {
+  "name": "far_bit",
+  "subs": [
+   [
+    "found |= 0x00040000u",
+    "found |= 0x00020000u"
+   ]
+  ]
+ },
+ {
+  "name": "grounded_limit",
+  "subs": [
+   [
+    "0x3FC66666u",
+    "0x3FA66666u"
+   ]
+  ]
+ },
+ {
+  "name": "grounded_bit",
+  "subs": [
+   [
+    "found |= 0x01000000u;",
+    "found |= 0x02000000u;"
+   ]
+  ]
+ },
+ {
+  "name": "air_mask",
+  "subs": [
+   [
+    "0xC0FFFF00u",
+    "0x00FFFF00u"
+   ]
+  ]
+ },
+ {
+  "name": "air_far_mask",
+  "subs": [
+   [
+    "0xFFF7FFFFu",
+    "0xFFFFFFFFu"
+   ]
+  ]
+ },
+ {
+  "name": "timer_top",
+  "subs": [
+   [
+    "foe->timer1a40 >= (int32_t)foe->frame",
+    "foe->timer1a40 > (int32_t)foe->frame"
+   ]
+  ]
+ },
+ {
+  "name": "latch_clear",
+  "subs": [
+   [
+    "foe->value1a78 = 0;",
+    "(void)0;"
+   ]
+  ]
+ },
+ {
+  "name": "bit21_compare",
+  "subs": [
+   [
+    "(f0 >> 21)",
+    "(f0 >> 20)"
+   ]
+  ]
+ },
+ {
+  "name": "stage_bit",
+  "subs": [
+   [
+    "found |= 0x20000000u",
+    "found |= 0x00000001u"
+   ]
+  ]
+ },
+ {
+  "name": "mirror_bit",
+  "subs": [
+   [
+    "found |= 0x08000000u",
+    "found |= 0x00000002u"
+   ]
+  ]
+ },
+ {
+  "name": "special_frame",
+  "subs": [
+   [
+    "(int32_t)self->end_active - 1",
+    "(int32_t)self->end_active"
+   ]
+  ]
+ }
+]

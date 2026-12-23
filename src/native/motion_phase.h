@@ -26,6 +26,8 @@ typedef struct {
     uint16_t end_active;         /* +0x1A0E */
     uint16_t end_recovery;       /* +0x1A10 */
     uint16_t late_frame;         /* +0x1A42, zero when the motion has none */
+    uint32_t flags1a38;          /* +0x1A38, range bits of the motion */
+    int16_t timer1a40;           /* +0x1A40, last frame they apply on */
     uint8_t phase;               /* +99 */
     /* kept by motion_advance.h */
     uint16_t motion;             /* +60 */

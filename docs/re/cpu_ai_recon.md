@@ -226,3 +226,26 @@ more often (about one frame in seven).  The likely main cause is +80: the
 range bits the spacing rule tests are computed by retail code around
 0x0C0B0D00..0x0C0B0F10, which is not ported.  Not verified.  No automated test
 covers the bridge.
+
+## Range and facing bits, 0x8C0B08A4 (2026-12-23)
+
+`src/native/pair_flags.c` ports the per-fighter half of the pair update: +0x50,
++0x13B8, +0x5C, +0x1944, +0x6A and +0x1A7C, with 0x8C0B0F28 and 0x8C0B0FD2
+inlined.  The special case 0x8C0B1134 is reported, not run.
+
+- `vf3pairflags`: 198432 random states against the retained translation, no
+  difference; `tests/pair_flags_mutations.json` 29/29 caught.
+- `vf3pairflags --snapshots extract/analysis/pairflags-v1`: every captured pass
+  of an Akira Normal Mode fight matches.  Capture with flycast_capture.py and
+  `--reference-state-pc-series 0x8c0b08a4:47:0` and `0x8c0b0f24:47:0`.
+- Install command 0x0B (0x8C0ADD3E) writes +0x1A38 and +0x1A40; motion_install.c
+  keeps both.
+
+In `vf3port` (retail_cpu.c) these words are now computed instead of stubbed.
+Stand-ins left: +0x1BCE, +0x140C/+0x1410, +0x3B, +0x100, +0x1A76/+0x1A78,
++0x23A5; 0x0C29B864 and the stage byte are the captured values; fighter angles
+are "facing the other one".  Walking is a preview: the port moves one axis at a
+time, so the bridge adds the depth step towards the opponent.
+
+Headless, player idle: the CPU now approaches and hits, which it did not do with
+the stubbed words.  It still idles far more than retail; the cause is unknown.

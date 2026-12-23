@@ -70,17 +70,19 @@ typedef struct { uint32_t offset; unsigned bytes; } field;
 static const field fields[] = {
     { 72, 4 }, { 76, 4 }, { 0x1A04, 4 }, { 0x1A00, 2 }, { 0x1A02, 2 },
     { 0x1A0C, 2 }, { 0x1A0E, 2 }, { 0x1A10, 2 }, { 0x1A42, 2 }, { 99, 1 },
-    { 0x1A21, 1 },
+    { 0x1A21, 1 }, { 0x1A38, 4 }, { 0x1A40, 2 },
     /* read by the AI, not expected to change here */
     { 0, 4 }, { 62, 2 }, { 80, 4 }, { 100, 2 }, { 102, 2 }, { 0x140C, 4 },
     { 0x1410, 4 }, { 0x1A7C, 4 }, { 0x1BCE, 2 }, { 0x3B, 1 }, { 0x5C, 4 },
     { 30, 2 }, { 106, 2 }, { 0x1394, 2 }, { 0x1B98, 4 }, { 52, 4 },
 };
 #define FIELDS (sizeof fields / sizeof fields[0])
+#define WRITTEN 13u /* the leading entries, which the install may change */
 
 static void load(vf3_motion_state *m, uint32_t actor)
 {
     memset(m, 0, sizeof *m);
+    m->flags0 = get(actor, 4);
     m->flags72 = get(actor + 72, 4);
     m->flags4c = get(actor + 76, 4);
     m->transition = get(actor + 0x1A04, 4);
@@ -92,6 +94,8 @@ static void load(vf3_motion_state *m, uint32_t actor)
     m->late_frame = (uint16_t)get(actor + 0x1A42, 2);
     m->phase = (uint8_t)get(actor + 99, 1);
     m->attack_class = (uint8_t)get(actor + 0x1A21, 1);
+    m->flags1a38 = get(actor + 0x1A38, 4);
+    m->timer1a40 = (int16_t)get(actor + 0x1A40, 2);
 }
 
 int main(int argc, char **argv)
@@ -198,19 +202,21 @@ int main(int argc, char **argv)
         SAME(flags72) SAME(flags4c) SAME(transition) SAME(length)
         SAME(next_motion) SAME(end_startup) SAME(end_active)
         SAME(end_recovery) SAME(late_frame) SAME(phase) SAME(attack_class)
+        SAME(flags1a38) SAME(timer1a40)
 #undef SAME
-        for (unsigned i = 11; i < FIELDS; ++i)
+        for (unsigned i = WRITTEN; i < FIELDS; ++i)
             differs |= get(actor + fields[i].offset, fields[i].bytes) != before[i];
         if (differs && ++bad <= 8u) {
             fprintf(stderr, "motion_install: %u: at %u/%d f72 %08x/%08x f4c %08x/%08x"
-                    " phase %u/%u ends %u,%u,%u/%u,%u,%u late %u/%u class %u/%u",
+                    " phase %u/%u ends %u,%u,%u/%u,%u,%u late %u/%u class %u/%u r %08x/%08x t %d/%d",
                     id, (unsigned)at, (int)(get(actor + 0x1A30, 4) - head - offset),
                     port.flags72, want.flags72, port.flags4c, want.flags4c,
                     port.phase, want.phase, port.end_startup, port.end_active,
                     port.end_recovery, want.end_startup, want.end_active,
                     want.end_recovery, port.late_frame, want.late_frame,
-                    port.attack_class, want.attack_class);
-            for (unsigned i = 11; i < FIELDS; ++i)
+                    port.attack_class, want.attack_class,
+                    port.flags1a38, want.flags1a38, port.timer1a40, want.timer1a40);
+            for (unsigned i = WRITTEN; i < FIELDS; ++i)
                 if (get(actor + fields[i].offset, fields[i].bytes) != before[i])
                     fprintf(stderr, " wrote +0x%x", fields[i].offset);
             fputc('\n', stderr);

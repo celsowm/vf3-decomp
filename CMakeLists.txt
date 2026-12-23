@@ -6860,6 +6860,7 @@ add_library(vf3nativeview STATIC
     src/native/motion_advance.c
     src/native/retail_motion.c
     src/native/retail_cpu.c
+    src/native/pair_flags.c
     src/native/counter_select.c
     src/native/byte_color.c
     src/native/tenpp_fill.c
@@ -8195,6 +8196,9 @@ target_include_directories(vf3motioninstall PRIVATE src/fight src/native)
 add_executable(vf3motionadvance tests/motion_advance_replay.c)
 target_link_libraries(vf3motionadvance PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3motionadvance PRIVATE src/fight src/native)
+add_executable(vf3pairflags tests/pair_flags_replay.c)
+target_link_libraries(vf3pairflags PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3pairflags PRIVATE src/fight src/native)
 add_executable(vf3retailmotion tests/retail_motion_replay.c)
 target_link_libraries(vf3retailmotion PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3retailmotion PRIVATE src/fight src/native)
