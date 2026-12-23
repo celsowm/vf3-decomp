@@ -3,13 +3,13 @@
  * From retail code through retail_motion.h: motion, frame, flags +0, +72,
  * +76, +0x1A04, +0x1A38, attack class, +102, the startup and active
  * boundaries, +0x1B98.
- * From retail code through pair_flags.h: +80, +0x13B8, +0x5C, +0x6A.
+ * From retail code through pair_flags.h: +80, +0x1A7C, +0x5C.
  * From the port: character and positions, with each fighter turned to the
  * other one.
  * Preview stand-ins, because the code that computes them is not ported:
  *   +0x1BCE      only the main path of its writer: frames to end of recovery
  *   +0x140C/10   distance to the port's ring edge ahead and behind
- *   +0x3B, +100, +0x1A76, +0x1A78, +0x23A5   zero */
+ *   +30, +0x6A, +0x1394, +0x3B, +100, +0x1A76, +0x1A78, +0x23A5   zero */
 #include "retail_cpu.h"
 
 #include <math.h>

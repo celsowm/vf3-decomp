@@ -247,5 +247,16 @@ Stand-ins left: +0x1BCE, +0x140C/+0x1410, +0x3B, +0x100, +0x1A76/+0x1A78,
 are "facing the other one".  Walking is a preview: the port moves one axis at a
 time, so the bridge adds the depth step towards the opponent.
 
-Headless, player idle: the CPU now approaches and hits, which it did not do with
-the stubbed words.  It still idles far more than retail; the cause is unknown.
+**Correction.** The headless runs behind the first reading of this took live
+controller input, so the player was not idle.  Always pass
+`--physics-input` with a file of `0` lines; two such runs are identical.
+
+With the player idle for 3600 frames: the pad is non-zero on 47 frames, the CPU
+starts 24 attacks from 2.0 units (the starting distance), never advances and
+never lands one.  Only walking and sidestepping move a port fighter
+(`vf3_native_motion_step_distance`); attacks do not.  That retail closes the
+gap through the attack animations' own travel is the likely explanation, not
+yet measured.
+
+Also found: `describe()` leaves +30, +0x6A, +0x1394 and +0x3B at zero, though
+retail varies all four.
