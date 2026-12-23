@@ -148,3 +148,17 @@ from the record, then port the script opcodes and per-frame code (0x0C0AD000..
 
 Not done: the install commands (table 0x0C10F3A0), the frame advance, loop and
 next-motion choice in 0x8C0AE0EC, and the connection to `vf3port`.
+
+## Installing a motion (2026-12-23)
+
+`src/native/motion_install.c` ports what 0x8C0AD390 leaves in the fields the AI
+reads: the record's flag words, the phase boundaries, the next motion and the
+attack class.  It takes the fighter in r4, the opponent in r5 and the motion in
+r6.  `vf3motioninstall` runs the translation and the port over the memory of a
+captured fight for every motion (2199 borrow another motion's animation length,
+since only two fighters are loaded): 2777 are identical.  The other 182 use
+command 0x09 or 0x0F, which have no translation; by their code neither writes a
+field the AI reads.  No check against the original machine yet.
+
+Not done: the frame advance, loop and next-motion choice in 0x8C0AE0EC, and the
+connection to `vf3port`.

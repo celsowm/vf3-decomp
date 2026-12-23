@@ -16,6 +16,10 @@ typedef struct {
     uint32_t word1bd0, word1bd4; /* copied to +52 when a phase ends, if set */
     uint32_t speed36, speed44;   /* floats at +36 and +44, as bits */
     uint16_t word102, word2006;  /* +102 and +0x2006 */
+    /* set when a motion is installed (motion_install.h) */
+    uint16_t length;             /* +0x1A00, frames of animation */
+    uint16_t next_motion;        /* +0x1A02 */
+    uint8_t attack_class;        /* +0x1A21 */
     uint16_t angle;              /* +30 */
     uint16_t frame;              /* +62 */
     uint16_t end_startup;        /* +0x1A0C */
