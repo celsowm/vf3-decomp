@@ -201,3 +201,28 @@ Not modelled: hits, movement, the globals 0x0C29B864/868 and the successor
 choice word (taken as zero).  Which clip a port action shows is still the
 port's choice; only the standing strikes, guard entry and two reactions were
 observed in retail, locomotion is preview.
+
+## The retail AI in vf3port, experimental (2026-12-23)
+
+`src/native/retail_cpu.c` fills the AI's inputs from the port's fighters and
+turns the pad byte into the opponent's input.  Off by default:
+
+    $env:VF3_RETAIL_CPU = "extract\gamedata\1ST_READ.BIN"
+    $env:VF3_RETAIL_CPU_LOG = "1"   # optional, one line a second
+    build\play\vf3port.exe
+
+Pad bits, measured by pressing one button at a time in Flycast and logging
++0x1B80 (`extract/analysis/pad-bits-v1`): 0x01 punch, 0x02 kick, 0x04 guard,
+0x08 escape, 0x10 down, 0x20 up, 0x40 right, 0x80 left.
+
+Stand-ins (see the header of `retail_cpu.c`): +80 is a constant, +0x1BCE only
+the main path, the ring-edge distances use the port's ring, +0x3B, +100 and
++0x1A7C are zero.
+
+Observed in headless runs: with an idle player at the start distance (2.0) the
+CPU presses something on 48 of 3600 frames and hardly moves; after the player
+walks in, both land hits.  In the captured retail fight the CPU pressed far
+more often (about one frame in seven).  The likely main cause is +80: the
+range bits the spacing rule tests are computed by retail code around
+0x0C0B0D00..0x0C0B0F10, which is not ported.  Not verified.  No automated test
+covers the bridge.

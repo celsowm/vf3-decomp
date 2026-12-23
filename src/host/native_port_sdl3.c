@@ -16,6 +16,7 @@
 #include "fighter_view.h"
 #include "fight.h"
 #include "motion_pose.h"
+#include "retail_cpu.h"
 #include "retail_motion.h"
 #include "matrix.h"
 #include "pol.h"
@@ -647,6 +648,9 @@ int main(int argc, char **argv)
     vf3_native_pose_workspace *pose_workspace = NULL;
     FILE *trace = NULL, *physics_trace = NULL, *physics_input = NULL;
     int result = 1;
+    void *retail_cpu_image = NULL; /* 1ST_READ.BIN, named by VF3_RETAIL_CPU */
+    vf3_retail_cpu retail_cpu;
+    uint32_t retail_cpu_input = 0;
 
     const char *assets = NULL, *capture = NULL, *trace_path = NULL;
     const char *physics_path = NULL, *physics_input_path = NULL, *moves_path = NULL;
@@ -955,6 +959,18 @@ int main(int argc, char **argv)
         fprintf(stderr, "vf3port: opening sync preview, soundtrack %.3f s\n",
                 (double)opening_music_frames / VF3_PORT_AUDIO_RATE);
     vf3_stage_camera previous_camera = camera;
+    const char *retail_cpu_path = SDL_getenv("VF3_RETAIL_CPU");
+    if (retail_cpu_path && *retail_cpu_path) {
+        size_t image_size = 0;
+        retail_cpu_image = SDL_LoadFile(retail_cpu_path, &image_size);
+        if (!retail_cpu_image) {
+            fprintf(stderr, "vf3port: cannot load %s: %s\n", retail_cpu_path, SDL_GetError());
+            result = 1;
+            goto done_sdl;
+        }
+        vf3_retail_cpu_init(&retail_cpu, retail_cpu_image, image_size);
+        fprintf(stderr, "vf3port: the opponent uses the retail CPU AI (experimental)\n");
+    }
     if (physics_input_path && !(physics_input = fopen(physics_input_path, "r"))) {
         fprintf(stderr, "vf3port: cannot open physics input %s\n", physics_input_path);
         goto done_sdl;
@@ -1172,6 +1188,18 @@ int main(int argc, char **argv)
             } else if (has_opponent_input) {
                 vf3_native_fight_step_pair(&fight, tick_input, opponent_input,
                                            fight_pose_contact, &contact);
+            } else if (retail_cpu_image && fight.phase == VF3_NATIVE_FIGHT) {
+                /* The pad is held through hitstop, as the fighters are. */
+                if (!fight.hitstop_remaining)
+                    retail_cpu_input = vf3_retail_cpu_step(&retail_cpu, &fight, retail_motions);
+                if (SDL_getenv("VF3_RETAIL_CPU_LOG") && fight_ticks % 60u == 0u)
+                    fprintf(stderr, "vf3port: cpu tick %llu pad %02x distance %.2f behaviour %u "
+                            "health %d/%d\n", (unsigned long long)fight_ticks,
+                            retail_cpu.self.pad, retail_cpu.self.value5c,
+                            (unsigned)retail_cpu.brain.behaviour, fight.player.health,
+                            fight.cpu.health);
+                vf3_native_fight_step_pair(&fight, tick_input, retail_cpu_input,
+                                           fight_pose_contact, &contact);
             } else {
                 vf3_native_fight_step_with_contact(&fight, tick_input, fight_pose_contact, &contact);
             }
@@ -1185,6 +1213,10 @@ int main(int argc, char **argv)
                 ++round_tick;
             if (fight.round_started) {
                 round_tick = 0;
+                if (retail_cpu_image) {
+                    vf3_retail_cpu_new_round(&retail_cpu);
+                    retail_cpu_input = 0;
+                }
                 platform_frame = 0;
                 glass = (vf3_st07_glass){0};
                 if (stage == 2)
@@ -1648,6 +1680,7 @@ present_frame:
     }
     result = 0;
 done_sdl:
+    SDL_free(retail_cpu_image);
     if (physics_input)
         fclose(physics_input);
     if (physics_trace && fclose(physics_trace) == EOF) {

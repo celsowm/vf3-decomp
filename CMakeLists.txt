@@ -6859,6 +6859,7 @@ add_library(vf3nativeview STATIC
     src/native/motion_install.c
     src/native/motion_advance.c
     src/native/retail_motion.c
+    src/native/retail_cpu.c
     src/native/counter_select.c
     src/native/byte_color.c
     src/native/tenpp_fill.c
