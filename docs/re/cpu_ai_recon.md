@@ -160,5 +160,23 @@ since only two fighters are loaded): 2777 are identical.  The other 182 use
 command 0x09 or 0x0F, which have no translation; by their code neither writes a
 field the AI reads.  No check against the original machine yet.
 
-Not done: the frame advance, loop and next-motion choice in 0x8C0AE0EC, and the
+The frame advance and what follows are in the next section.
+
+## From one frame to the next (2026-12-23)
+
+`src/native/motion_advance.c` ports three pieces:
+
+- the frame counter in the fighter update 0x8C0A99A6: `+62.+64` grows by the
+  rate `+66` (0x100 = one frame); reaching the length sets 0x80000000 in `+0`
+  (and 0x2000 when nothing follows);
+- the end of a motion in 0x8C0AE0EC: next 0x7FFF repeats, 0x7FFE picks from the
+  eight ids at 0x0C102D6C, another id is installed, 0 holds the last pose;
+- the fields 0x8C0AD178 changes around an install (flags, angle, motion id).
+  An id carries 0x8000 / 0x4000 / 0x2000 above its 13 bits.
+
+`vf3motionadvance` compares them with the translation over a captured state:
+2841 installs, 3999 updates and 2000 ends of motion identical; 32/32 planted
+faults caught.  No check against the original machine yet.
+
+Not done: the other callees of 0x8C0A99A6 (timers, movement, hits), and the
 connection to `vf3port`.

@@ -27,6 +27,15 @@ typedef struct {
     uint16_t end_recovery;       /* +0x1A10 */
     uint16_t late_frame;         /* +0x1A42, zero when the motion has none */
     uint8_t phase;               /* +99 */
+    /* kept by motion_advance.h */
+    uint16_t motion;             /* +60 */
+    uint16_t fraction;           /* +64, 1/65536 of a frame */
+    uint16_t rate;               /* +66, 1/256 frames per update */
+    uint16_t updates;            /* +68 */
+    uint16_t turn;               /* +0x1A2A, added to the angle */
+    uint16_t face;               /* +0x1494, angle towards the opponent */
+    uint8_t rate_locked;         /* +0x203A */
+    uint32_t word1b98;           /* +0x1B98 */
 } vf3_motion_state;
 
 /* Advance the phase for the current frame.  It works on *flags, the pass's
