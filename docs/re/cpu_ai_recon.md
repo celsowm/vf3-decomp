@@ -286,3 +286,13 @@ Not reproduced:
 - travel of throws and reactions.
 
 Open: near 1.4 units the CPU picks throws over and over and none connects.
+The port's standing throw, player against an idle opponent, connects at 0.6,
+0.7, 0.8, 0.9 and 1.0 units and misses at 0.5, 1.17 and 1.3.  Retail Training
+caught at 1.173 and missed at 2.0 (docs/re/native_physics_audit.md), so the
+port's reach is short of retail at 1.17.  Retail's limit, and whether it would
+catch at 1.4, are not measured: the port tests hand capsules against the
+torso, and the retail catch test has not been found.  The Normal Mode fight
+used above has no CPU throw.
+
+`--physics-input` values are hexadecimal (`10` punch, `20` kick, `200` throw),
+with an optional `,mask` for the opponent.
