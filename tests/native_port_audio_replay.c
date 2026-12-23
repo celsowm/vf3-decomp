@@ -68,7 +68,8 @@ int main(int argc, char **argv)
     CHECK(fight.phase == VF3_NATIVE_FIGHT && !audio.title_music && audio.music_frame == 0);
     CHECK(playing(&audio) == 1);
     vf3_port_audio_mix(&audio, stereo, SDL_arraysize(stereo) / 2);
-    CHECK(audio.music_frame == SDL_arraysize(stereo) / 2 && audio.music_gain > 0.1f);
+    CHECK(audio.music_frame == (argc > 2 ? SDL_arraysize(stereo) / 2 : 0) &&
+          audio.music_gain > 0.1f);
 
     fight.round_started = 0;
     fight.player.action = VF3_NATIVE_ACTION_PUNCH;
@@ -97,8 +98,10 @@ int main(int argc, char **argv)
             channel_difference = fmaxf(channel_difference, fabsf(stereo[i] - stereo[i + 1]));
         }
     }
-    CHECK(peak > 0.1f && channel_difference > 0.05f && playing(&audio) == 0);
+    CHECK(peak > 0.1f && playing(&audio) == 0);
+    CHECK(argc <= 2 || channel_difference > 0.05f);
     CHECK(audio.music_frame < 380u * SDL_arraysize(stereo) / 2);
+    CHECK(argc > 2 || audio.music_frame == 0);
     if (argc > 2) {
         const unsigned long loop_frames = strtoul(argv[2], NULL, 10);
         CHECK(loop_frames > 0 && audio.music_frame == (381u * SDL_arraysize(stereo) / 2) % loop_frames);

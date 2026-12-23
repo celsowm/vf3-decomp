@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Audit the standalone native port's executable and VFA runtime boundary.
 
-The port release should need only vf3port.exe, vf3_assets.vfa, and libraries
-that ship with Windows. This audit checks the PE import table for third-party
+The port release should need only vf3port.exe, the VFA asset bundle, and libraries
+that ship with Windows 10 or newer. This audit checks the PE import table for third-party
 DLLs and validates that the VFA archive contains the native runtime assets but
 not the guest executable or firmware.
 
 Example:
-  python tools/native_port_audit.py --exe build/vf3port.exe \
-      --assets build/vf3_assets.vfa
+  python tools/native_port_audit.py --exe build/play/vf3port.exe \
+      --assets build/play/vf3_assets.vfa
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ FORBIDDEN_ASSETS = {
 }
 WINDOWS_DLLS = {
     "advapi32.dll", "bcrypt.dll", "cfgmgr32.dll", "comdlg32.dll",
-    "dinput8.dll", "dwmapi.dll", "gdi32.dll", "hid.dll", "imm32.dll",
+    "d3dcompiler_47.dll", "dinput8.dll", "dwmapi.dll", "gdi32.dll", "hid.dll", "imm32.dll",
     "kernel32.dll", "msvcrt.dll", "ntdll.dll", "ole32.dll",
     "oleaut32.dll", "setupapi.dll", "shell32.dll", "user32.dll",
     "version.dll", "winmm.dll", "winspool.drv", "ws2_32.dll",
@@ -120,7 +120,7 @@ def pe_imports(data: bytes) -> list[str]:
     raise AuditError("unterminated PE import descriptor table")
 
 
-def vfa_entries(path: Path) -> list[str]:
+def vfa_index(path: Path) -> dict[str, tuple[int, int]]:
     file_size = path.stat().st_size
     with path.open("rb") as archive:
         header = archive.read(VFA_HEADER_SIZE)
@@ -135,7 +135,7 @@ def vfa_entries(path: Path) -> list[str]:
             raise AuditError("VFA index/data offsets exceed the archive")
 
         archive.seek(index_offset)
-        entries = []
+        entries = {}
         previous_name = ""
         previous_end = data_offset
         for row_index in range(count):
@@ -158,10 +158,14 @@ def vfa_entries(path: Path) -> list[str]:
                 )
             if offset < previous_end or end > file_size:
                 raise AuditError(f"VFA bounds are invalid for {name}")
-            entries.append(name.upper())
+            entries[name.upper()] = (offset, size)
             previous_name = name
             previous_end = end
         return entries
+
+
+def vfa_entries(path: Path) -> list[str]:
+    return list(vfa_index(path))
 
 
 def audit(exe_path: Path, asset_path: Path) -> dict[str, object]:

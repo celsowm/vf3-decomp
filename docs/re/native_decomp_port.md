@@ -995,7 +995,7 @@ python tools/native_motion_corpus_audit.py `
    The SDL mixer combines a looping music track, distinct hit and guard
    effects, round cues, and fighter voices. The two contact events survive a
    same-tick trade. Music ducks at round end and returns to fight level on the
-   next round. Default music and effects are synthesized for the preview.
+   next round when a fight track is supplied. The preview synthesizes effects.
    Candidate sample 1 from each VO package plays at attack start. A VFA pack
    can override each cue with a WAV using `tools/pack_assets.py --audio-dir`.
    Retail DTPK sequence playback, sound-ID mapping, and stage effect placement
@@ -1206,11 +1206,12 @@ python tools/native_motion_corpus_audit.py `
    coordinate transform with the readable retail routine using the literal
    words at `0x8C068E50` and `0x8C068E54`. The cases include points near a
    fold boundary. `python tools/native_stage_smoke.py` exercises the load
-   and fight tick path for all twelve selectable floors. The new arenas
-   still need visual comparisons and stage-specific sky and presentation.
+   and fight tick path for all thirteen selectable arenas. The presentation
+   evidence and remaining stage effects are recorded below.
    `vf3port --stage ST0B` loads the environment package and base CLI grid
-   for a playable preview. An adjacent `.st0b-platforms` sidecar supplies
-   the captured region transforms to the platform renderer and terrain
+   for a playable preview. The eight regions start at the positions and
+   dimensions copied by the retail constructor. An adjacent `.st0b-platforms`
+   sidecar can supply captured transforms to the platform renderer and terrain
    lookup. The preview camera follows the sampled floor elevation. The
    available Flycast state inventory returned no visible ST0B camera record.
    `CP_ST0B.BIN` is the stage selection graphic (`CPIC_SEL_ST0B.BIN` in the
@@ -1283,10 +1284,11 @@ python tools/native_motion_corpus_audit.py `
    passes 24/24. The probe sets `FPSCR=0x240001` from the platform tick
    captures because the draw-time trigger can have `SZ` set, which
    changes the width of the terrain routine's `FMOV` instructions.
-   The SDL loop replays 121 consecutive platform states from an active
-   Training match, then holds the last sample. `--platform-response-preview`
-   enables vertical compliance driven by the current actors from the first
-   sampled pose. The retail motion update and contact/normal path remain open.
+   A replay sidecar can supply consecutive platform states from an active
+   Training match. The SDL loop holds the last sample when a replay ends.
+   `--platform-response-preview` enables vertical compliance driven by the
+   current actors from the first sampled pose. The standalone wave solver
+   and the remaining fighter support inputs are documented below.
 
    **ST0C boundary probe.** `0x8C0CAB30` calls `0x8C0CA6C6` in the Flycast
    capture. The native probe produces identical actor RAM for both calls
@@ -1460,12 +1462,20 @@ checks its imports and VFA contents. Its C reader was built separately from
 research host and its boot-state/disc bundle remain available for RE work; they
 are not the architecture of the source-level port.
 
-Build the standalone target with `cmake -S . -B build -DVF3_NATIVE_PORT=ON`
-and `cmake --build build --target vf3port`. Audit its runtime boundary with
-`python tools/native_port_audit.py --exe build/vf3port.exe --assets build/vf3_assets.vfa`.
-Run `build/vf3port.exe`; it looks
-for `vf3_assets.vfa` beside the executable, then in the current directory and
-`build/`. Pass a VFA path as the first argument to select another archive.
+Build the standalone target with `cmake --preset play` and
+`cmake --build --preset play`. On Windows, both presets add MSYS2's
+`ucrt64\bin` directory to the compiler process `PATH`; without it `gcc.exe`
+can start while its `cc1.exe` child reports missing runtime DLLs. The Release
+executable was built successfully with this preset. `native_port_audit.py`
+reports no third-party DLL imports and no missing runtime assets:
+
+```powershell
+python tools/native_port_audit.py --exe build/play/vf3port.exe --assets build/play/vf3_assets.vfa
+```
+
+Run `build/play/vf3port.exe`; it looks for `vf3_assets.vfa` beside the
+executable, then in the current directory and `build/`. Pass a VFA path as the
+first argument to select another archive.
 This option is separate from `VF3_SDL3`, which controls the guest-based
 research host.
 
@@ -1593,7 +1603,53 @@ divergence or a mismatch in setup.
 
 ## Next implementation order
 
-The SDL menu can launch Normal Mode as Akira or Wolf. Both fighters' standing
+The SDL fight binds costume, HUD label and motion bank to each actor. The
+selection grid carries all 12 character identities and checks availability
+against the loaded fight resources. The motion bank loader accepts a clip
+table supplied by the caller. The 12 roster choices launch the SDL fight
+preview. Jacky and Sarah face Lau and the other fighters face Pai. The
+matchups use the opening's costume assets, observed idle and punch IDs,
+authored punch event records, shared preview clips for remaining actions,
+and the preview combat engine. The per-match motion package supplies both banks.
+Normal Mode defaults to ST09. The bounded fight preview with no title menu
+provides the Akira–Wolf fixture for the physics audits.
+
+Run the roster diagnostic against the local neutral Dreamcast captures:
+
+```powershell
+python tools/native_menu_replay.py extract/analysis/menu_ref_main_cycle `
+    --roster-reference extract/analysis/normal-roster-v1
+```
+
+The diagnostic confirms each slot and reports unavailable slots and the
+first mismatch in fight setup. Add `--require-playable-roster` to require
+all 12 slots to start a fight. Add `--match-flow` to exercise two rounds,
+the match result and the return to the main menu in the SDL preview.
+Locomotion samples each actor's bound motion bank. The native fight test
+checks that two actors of the same kind can receive different step distances.
+The neutral captures start against Pai in
+ST09 for ten selections, and against Lau in ST0C for Jacky and Sarah.
+The local extraction has Dural's `DUR` and `DU2` model packages and paired
+motion files. These captures do not reach a Dural fight or unlock event.
+
+The VFA audit checks one motion package per unordered pairing, including
+mirror matches and Dural. The local archive passes all 91 offset tables.
+The candidate packages also contain the three-slot rows for both opening
+motions and the captured punch response in all 12 retail matches. The SDL
+fight loader resolves a package from two fighter motion codes and accepts
+either filename order. The native audit runs that loader and the MT parser
+on all 91 pairs in both actor orders, and checks missing and ambiguous names.
+These gates cover loading and clip presence. Per-fighter combat behavior
+requires its own comparisons.
+
+```powershell
+python tools/normal_fight_probe.py all punch extract/analysis/normal-roster-punch-v1 `
+    --reuse --compare extract/analysis/normal-roster-v1 --require-motion-packages
+cmake --build build --target vf3motionpairaudit
+.\build\vf3motionpairaudit.exe build/vf3_assets.vfa
+```
+
+The original SDL fight slice covers Akira and Wolf. Both fighters' standing
 punches and kicks use the retail motion IDs, active windows and base damage.
 Start with one retail-equivalent matchup, then expand the same replay gates to
 the rest of the game. [Normal Mode captures](boot_sdl_intro.md#normal-mode-standing-strikes)
@@ -1640,6 +1696,682 @@ guest bodies. Readable source ports there are reverse-engineering evidence for
 the native C port; generated instruction adapters do not count toward its
 playable-runtime milestones. Guest body coverage does not count as completion
 of the native game runtime.
+
+### Costume layers in Normal Mode
+
+The live fight draws the original POL cloth panels in their rest shape,
+attached to the recovered body rows. This is a preview for fabric motion.
+The intro continues to replay its captured simulated vertices. The live
+rest panels cover AKI, LAU, AIK, RIK, PA2 and SU2. The PA2 skirt has four
+chains at ROB offsets `0x5808`, `0x6150`, `0x47e8` and `0x4f98`. Each
+head and its `+0x2c` successor use attachment row 11.
+
+The ST09 Akira–Pai Normal Mode capture at
+`extract/analysis/normal-costume-akira-pai-v2` submits all eight PA2 nodes
+on every TA update from 813 through 824, along with the four Akira nodes.
+PA2 also submits the MKAO slot 23 headdress from return PC `0x0c0b1c78`.
+For KA2, JE2, PA2 and WO2, the rigid headwear uses the translations and
+Z–Y–X turns from the retail table at `0x0c10f940`. Composing those records
+with the corresponding intro head matrices matches the sampled accessory
+transforms to within `2.4e-6` per matrix element.
+
+The renderer uses the costumes already selected by the Normal Mode preview.
+The original player and CPU costume assignments and simulated strands
+remain separate fidelity work. The same-field PA2 intro capture at TA 3093
+was byte-identical before and after the live fight change. The native menu
+replay entered a fight with all 12 selections.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 825 --reference-title --reference-title-hair `
+    --reference-ta-word 0xdeadbeef --arcade-trace --timeout 150 `
+    --arcade-pad extract/analysis/normal-roster-v1/akira.pad `
+    --out extract/analysis/normal-costume-akira-pai-v2
+python tools/native_menu_replay.py extract/analysis/menu_ref_main_cycle `
+    --roster-reference extract/analysis/normal-roster-v1 --require-playable-roster `
+    --port build/play/vf3port.exe --assets build/play/vf3_assets.vfa `
+    --out build/play/normal_cloth_roster
+```
+
+### ST09 roof and scenery
+
+Normal Mode TA 824 in `extract/analysis/normal-stage-st09-roof` shows all
+15 `ST09.POL` slots submitted at the identity transform, from model
+selectors `0xF01` through `0xF0F`. The old SDL path drew the meshes in
+submission order with affine UVs. ST09 now uses the shared depth buffer
+and perspective-correct UVs for the arena, scenery and fighters. The
+same native Akira–Pai input replay before and after the change produces
+identical simulation traces.
+
+The ST09 sky page is `CP_SKY0C.BIN`, matched byte for byte at VRAM
+`0x264000`. The camera selects tile `0x4223`, with yaw and pitch biases
+10240 and 30. At the captured camera's yaw −8191, pitch −120 and lens
+8538, the native sky test matches the three sprite rectangles and atlas
+endpoints. The main tile is 1279.68 × 370 screen pixels at
+`(-1118.43, -37)` in TA coordinates.
+
+The first two `ST09_E.POL` slots are scenery. Callback `0x0C089B02`
+submits 32 bird instances. The native constructor reads the recovered
+perch positions and advances the pose tables at `0x0C0F6B30`,
+`0x0C0F6CA4` and `0x0C0F6CC4` once per three video fields. The standalone
+flock uses a private random stream seeded from the captured yaws. The
+17-frame Normal Mode comparison matches 544 model selectors and their
+matrices with maximum error `1.192e-7`. The takeoff, reverse flight and
+return logic comes from `0x8C08984C`. The matched capture covers perched
+animation. Flight trajectories, area-specific lighting and the queued
+bird calls still need runtime verification or implementation.
+
+The metadata capture below reproduced the draw log, its TA excerpt, and
+the RAM checkpoint byte for byte. It used 54 MiB of files versus 762 MiB
+for the original full capture. The audit verifies the order and identity
+transforms of all 15 arena meshes.
+
+```powershell
+$env:Path = 'C:\msys64\ucrt64\bin;' + $env:Path
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 825 --reference-draw-tas 824 `
+    --reference-state-pc 0x0c063d8a --reference-state-ta 824 --arcade-trace `
+    --arcade-pad extract/analysis/normal-roster-v1/akira.pad --timeout 75 `
+    --out extract/analysis/normal-stage-st09-compact-v2
+python tools/st09_stage_evidence.py extract/analysis/normal-stage-st09-compact-v2/reference_draws.txt
+cmake --build build/play --target vf3nativeviewtest
+build/play/vf3nativeviewtest.exe --st09-sky
+```
+
+For the animation comparison, use `--reference-frame 842`,
+`--reference-draw-tas 824,825,826,827,828,829,830,831,832,833,834,835,836,837,838,839,840`
+and `--reference-state-pc 0x0c08984c` with output
+`extract/analysis/normal-stage-st09-birds`. Pass the resulting
+`reference_draws.txt` to `tools/st09_stage_evidence.py`.
+
+### Presentation across the thirteen arenas
+
+The standalone fight shares the depth buffer between the floor, the
+environment, and both fighters. The stage path now applies PVR culling,
+near-plane clipping, perspective-correct interpolation and the sorted alpha
+pass to the extracted meshes. ST0B uses the buffer even though its package
+table has only the environment pair and CLI file.
+
+The stage setup at `0x8C0C7C50` resolves the sky tile and pitch from
+`0x0C110B88` and the yaw from `0x0C111788`. The extended atlas at
+`0x0C11ABB0` supplies its pixel size and page. The table at `0x0C0F3DD8`
+maps the page to the disc file. Ten arenas have a sky. ST02, ST06 and ST08
+have tile `0xFFFF`. ST0D distorts the main sky tile with horizontal strips
+driven by the waveform at `0x8C0C4E34` and the displacement table produced
+by `0x8C0C5A74`.
+
+Seven arenas share the two-wall callback at `0x8C08B1EA`. Its plane
+table at `0x0C0F70C8` controls the camera-dependent fade. The nearby slot
+table at `0x0C0F7048` identifies the two wall meshes. The ST02 train slot
+is excluded from the static pass because `0x8C08B128` submits it at the
+moving track positions when the scene flags allow it. The standalone
+fight draws the trains before submitting the two walls. ST0D's floor callback
+`0x8C0C7FB6` submits one of four terrain sections from the camera yaw and
+translates it at 20-unit boundaries. The sand callback `0x8C085580`
+submits a single active pose per emitter rather than the whole ST0D_E bank.
+
+ST01 now loads four bands from ST01_E according to the 274 selectors used
+by `0x8C08B38A`. A retail update capture from the state saved at game frame
+7800 records the global water counter at 4 before `0x8C08B338` and 5 after;
+the stage fields at offsets +12/+14/+16 advance from `(8,0,4)` to `(9,1,5)`.
+After reloading that state, the draw callback's counter reads progress
+`9,10,10,11,11,...`; TA 10 submits ST01_E slots 76, 196, 315 and 321. Those
+are the two water bands, edge and horizon selected by retail phase 10. The
+selector tables and the every-other-callback counter transition are verified.
+The captured state is already mid-stage, so its phase origin and callback
+cadence have not yet been aligned to the native port's fresh fight tick; the
+host animation remains a preview on that point.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-build/flycast_v3.exe `
+  --state extract/analysis/st01_oracle_view_v1/data/vf3_26.state `
+  --play tools/vf3_play_st01_camera.txt --watch tools/watch/st01_water_draw.txt `
+  --ram-pairs 8 --out extract/analysis/st01_water_state26
+python tools/golden_extract.py extract/analysis/st01_water_state26/instruction_trace.bin `
+  --out extract/analysis/st01_water_state26/pairs
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+  --state extract/analysis/st01_oracle_view_v1/data/vf3_26.state --reference-frame 10 `
+  --reference-state-pc-series 0x8c08b39a:1:0:1 --reference-state-limit 20 `
+  --reference-state-ta 9 --reference-draw-tas 10 --timeout 180 `
+  --out extract/analysis/st01_water_phase_boundary10
+python tools/native_stage_evidence.py `
+  --st01-water-phase-capture extract/analysis/st01_water_phase_boundary10 `
+  --st01-water-update-capture extract/analysis/st01_water_state26/pairs
+```
+
+ST07 places the 14 pairs of glass panels at the positions used by
+`0x8C088B44` and advances each damaged panel through the 17 retail poses.
+ST0B uses all eight constructor positions, the water tile banks and the
+ten moving props from `0x8C088DBC`. Other stage-specific particles, props
+and lighting still require retail comparisons.
+
+Ten arenas presented every tick of the 180-tick D3D11 compute sweep.
+ST05, ST0D and ST0E had individual intervals of 323–702 ms in the sweep,
+with draw time under 3 ms on the following frame. They presented every
+tick in the 300-tick repeats. The runs with complete presentations
+measured 59.90–59.97 FPS. The before/after PNG for opening field 3093
+is byte-identical.
+
+After restoring the ST05, ST06, ST09, ST0B and ST0F submissions, the
+Release D3D11 sweep presented 361 frames through tick 360 in each arena.
+The five measured rates were 59.96–59.97 FPS. The full dummy-driver sweep
+loaded every arena and captured a frame after 12 fight ticks.
+
+```powershell
+python tools/native_stage_evidence.py
+python tools/stage_objects.py --init-cases extract/analysis/st0b_platform_return_cases
+python tools/native_stage_smoke.py --exe build/play/vf3port.exe --frames 12 --captures build/play/all_stages_images
+python tools/native_stage_smoke.py --exe build/play/vf3port.exe --live --frames 180 --camera-traces build/play/all_stages_gpu_verified
+```
+
+### ST02 trains
+
+`0x8C08AF50` submits up to eight copies of `ST02_E.POL` slot 2 per track.
+The three X coordinates and common height come from `0x8C08AC92`. Each
+car is 18 units behind the previous one. The draw clips the track interval
+at ±259.999969 units, negates translation Z and uses opposite yaw on
+the west track. The update at `0x8C08ACC0` advances the two outer trains
+until counter 1798 and cycles the center counter independently modulo 2000.
+A round reset restarts the outer counter at 400.
+
+The directed Flycast replay captures 48 model matrices across four draw
+calls, including both ends of the track interval and the hidden center
+track. It also checks four updates covering ordinary motion, the arrival
+counter, the outer stop and the center wrap. The largest absolute matrix
+error is `4.371e-8` and all sampled track coordinates match exactly. The
+standalone match draws the three tracks and advances them every three host
+ticks. ST02's active retail display cadence, train sound and fighter
+collision remain open. The D3D11 repeat presented all 720 fight ticks at
+59.98 FPS. The run with a final PNG capture averaged 58.11 FPS and included
+a 308.54 ms interval. The Normal Mode menu replay reached ST02 with the
+stage override.
+
+```powershell
+python tools/stage_objects.py --rail-draw-fixture build/play/st02-rail-draw.patch
+python tools/stage_objects.py --rail-tick-fixture build/play/st02-rail-tick.patch
+$oracle = 'tools/emu/oracle/flycast_capsule_extended_v3.exe'
+$seed = 'tools/emu/flycast-build/data/vf3_47.state:tools/vf3_play_st0c_fall.txt:601'
+python tools/golden_batch.py --name st02_rail --watch tools/watch/st02_rail_draw.txt `
+    --out extract/analysis/st02_rail_draw_cases_v2 --trace-dir extract/analysis/st02_rail_draw_runs_v2 `
+    --emulator $oracle --capsule --max-samples 150 --probe-children `
+    --entry-patch build/play/st02-rail-draw.patch --run "draw:$seed"
+python tools/golden_batch.py --name st02_rail_tick --watch tools/watch/st02_rail_tick.txt `
+    --out extract/analysis/st02_rail_tick_cases_v2 --trace-dir extract/analysis/st02_rail_tick_runs_v2 `
+    --emulator $oracle --capsule --max-samples 4 `
+    --entry-patch build/play/st02-rail-tick.patch --run "tick:$seed"
+python tools/stage_objects.py --rail-inputs extract/analysis/st02_rail_draw_cases_v2 `
+    extract/analysis/st02_rail_tick_cases_v2 build/play/st02-rail-replay.txt
+build/play/vf3nativeviewtest.exe --st02-trains build/play/st02-rail-replay.txt
+```
+
+### ST04 fire and sparks
+
+`0x8C084C48` draws one camera-facing flame from 128 animated slots and
+up to ten sparks. The previous native pass drew the complete slot bank
+at the origin. The flame now uses the original placement at
+`(6.25, 7.1999993, -5.9799995)`. The spark constructor and update use the
+launch parameters at `0x0C0F4DC8`, the four sprite sizes and the retail
+phase and respawn rules. The standalone arena starts a private deterministic
+random stream. The active retail match advances the effect once every
+three NTSC fields.
+
+The Wolf Training capture verifies 66 model selectors and matrices across
+six consecutive draw lists. The maximum absolute matrix difference is
+`1.431e-6`. The model audit covers the placements, scales and billboard
+orientation. The effect still uses the native stage lighting preview.
+The D3D11 repeat presented 601 frames through tick 600 at 59.99 FPS. An
+earlier run included a 388.28 ms interval and averaged 57.79 FPS.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 1812 --reference-draw-tas 1800,1801,1802,1803,1804,1805 `
+    --reference-state-pc 0x0c084c48 --reference-state-ta 1800 --arcade-trace `
+    --arcade-pad extract/analysis/training-roster-v1/wolf.pad --timeout 65 `
+    --out extract/analysis/st04-scenery-training
+python tools/native_stage_evidence.py --st04-fire-capture extract/analysis/st04-scenery-training
+```
+
+### ST05 ground leaves
+
+`ST05_E.POL` supplies leaf poses. `0x8C0887E8` subtracts the two fighter
+allowances from 400, and `0x8C0881FA` uses a private random stream seeded
+at one to distribute the leaves over the CLI floor. The height query
+takes the original Z before the draw transform negates it. `vf3port`
+now uses that placement and the selected resting pose of each leaf.
+The Kage Training capture at TA 1490 verifies all 210 resting selectors and
+matrices with maximum error `1.669e-6`. Actor-triggered movement and settling
+are now connected to the native fight pose; their same-timeline comparison is
+still pending.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 1498 --reference-draw-tas 1490,1491,1492,1493,1494,1495 `
+    --reference-state-pc 0x0c088868 --reference-state-ta 1490 --arcade-trace `
+    --arcade-pad extract/analysis/training-roster-v1/kag.pad --timeout 58 `
+    --out extract/analysis/st05-leaves-training
+python tools/native_stage_evidence.py --st05-leaves-capture extract/analysis/st05-leaves-training
+```
+
+Retail leaf records are 36 bytes apart, with their flags at `+35`. The
+constructor at `0x8C0887E8` calls `0x8C0881FA`; the stage update at
+`0x8C088840` calls `0x8C0884A8` and `0x8C0886FE` when
+`0x0C29BCC0 & 0x00080001` is nonzero. The byte at object `+1` is a 30-tick
+cooldown. When it expires, `0x8C0884A8` alternates between the actor pointers
+stored in the `+0x10/+0x14` words at `0x0C29BB84` and chooses one of two
+36-byte query records at object `+0x100/+0x124`. `0x8C088358` samples that
+actor's anchors at `+0x530`, `+0x5F0`, and `+0x1F0`, then submits each against
+the query record through `0x8C0882A2`. `0x8C0886FE` advances the leaf records;
+its `0x8C0885C4` helper updates airborne leaves and their settling flags. The
+draw routine at `0x8C088868` uses flag bit 1 (`flags & 2`) for the resting branch; the other
+branch advances the animated leaf pose and can settle a leaf during drawing.
+
+A measured Kage Training series confirms the transition. State checkpoints
+at the leaf draw entry and submissions in the following TA give:
+
+| TA | `game_frame` at checkpoint | Resting flags | Moving flags | Draw callers |
+| --- | ---: | ---: | ---: | --- |
+| 1645 | 1619 | 203 (`2`) | 5 (`1`), 2 (`0`) | `0x8C0888BE`: 203; `0x8C0888E8`: 7 |
+| 1670 | 1644 | 208 (`2`) | 2 (`0`) | `0x8C0888BE`: 208; `0x8C0888E8`: 2 |
+| 1695 | 1669 | 210 (`2`) | 0 | `0x8C0888BE`: 210 |
+| 1740 | 1714 | 205 (`2`) | 2 (`1`), 3 (`0`) | after the draw update: 206 resting, 4 moving |
+
+The direction pulse (`0x10`, polls 3000–3149) starts at game frame 1651,
+after the first seven leaves were already active; they settle by frame 1669.
+The punch pulse (`0x400`, polls 3160–3164) is at frames 1691–1692. Four
+moving submissions appear at TA 1740, after the punch.
+
+The activation helper at `0x8C0884D0` is now resolved from a paired retail
+capture. It activates a leaf when its horizontal distance from the current
+query point is below `0.5` and its height is below the query ceiling plus one.
+The radial factor is `max(0.1, 0.5-distance)`. The helper scales the query's
+horizontal vector by twice that factor, and uses the object's LCG byte plus
+the same factor for the initial vertical velocity. Leaf 38 provides a numeric
+check: distance `0.47507553`, factor `0.1`, random byte `42`, seed
+`0xCBA57E2B -> 0xA22A0288`, and initial velocity
+`(0.0023584284, 0.0020883635, 0.0025597722)`. The evidence tool reproduces
+that vector within `3.5e-10`.
+
+The settling helper at `0x8C0885C4` also matches one observed tick: add the
+old X velocity to X, subtract `0.002` from vertical velocity and add that new
+velocity to Y, subtract old Z velocity from Z, and multiply X/Z velocities by
+`0.92`. Leaf 38's post-tick state matches within `3.9e-7`.
+
+The native host now carries the leaf records, seed, cooldown and alternating
+actor history. It reads the same three points from attachment matrices 14, 17
+and 1 (`actor+0x530`, `actor+0x5F0`, `actor+0x1F0`), applies the retail facing
+reflection to X, and mirrors Z into the query record. `0x8C088358` and
+`0x8C0882A2` choose the largest eligible planar movement after the 30-field
+startup cooldown. The leaf update uses that query to activate nearby leaves,
+then advances gravity, ground contact, spin and the settling pose. Moving
+leaves draw from `0xF20 + frame` with the recovered yaw and the temporary
+`+0.02` Y offset; settled leaves use the static slot selected by the spin.
+
+The activation and first settling update are checked against paired retail
+states by the evidence commands below. The native actor-to-query mapping and
+leaf update are implemented from the recovered anchors and helper behavior.
+The combined host timeline remains a preview until it is compared against the
+same captured inputs. Reproduce the per-leaf checks with:
+
+```powershell
+python tools/native_stage_evidence.py --st05-activation-pair `
+    extract/analysis/st05-activation-leaf38-call-ta1722-v1/reference_state.bin.000038.zst `
+    extract/analysis/st05-activation-leaf38-entry1697-v1/reference_state.bin.000038.zst
+python tools/native_stage_evidence.py --st05-settle-pair `
+    extract/analysis/st05-activation-leaf38-entry1697-v1/reference_state.bin.000038.zst `
+    extract/analysis/st05-activation-frame1698-v1/reference_state.bin.000000.zst
+```
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 1740 `
+    --reference-draw-tas 1645,1670,1695 `
+    --reference-state-pc-series 0x0c088868:25:0 --reference-state-limit 3 `
+    --reference-state-ta 1644 --arcade-trace `
+    --arcade-pad tools/vf3_st05_leaf_probe.pad --timeout 180 `
+    --out extract/analysis/st05-leaf-series-repro
+```
+
+Summarize those checkpoints with:
+
+```powershell
+python tools/native_stage_evidence.py --st05-leaf-series `
+    extract/analysis/st05-leaf-series-repro 1645 25
+```
+
+The post-punch state and complete TA 1740 draw list come from this capture:
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 2068 `
+    --reference-draw-tas 1740 --reference-state-pc 0x0c088868 `
+    --reference-state-ta 1740 --arcade-trace `
+    --arcade-pad tools/vf3_st05_leaf_probe.pad --timeout 65 `
+    --out extract/analysis/st05-leaf-impact-full
+python tools/native_stage_evidence.py --st05-leaf-series `
+    extract/analysis/st05-leaf-impact-full 1740 1
+```
+
+The captured checkpoint is at game frame 1714. Before drawing, 205 records
+have resting flag `2`, two have flag `1`, and three have flag `0`; the draw
+list then submits 206 leaves through the resting caller and four through the
+moving caller. The five non-resting records are selectors 58, 59, 99, 150,
+and 191. This confirms the moving draw path and actor-anchor query inputs.
+The host now maps those anchors from the native pose and reproduces the
+query/physics updates; the remaining ST05 gap is a same-input host-to-retail
+comparison of the complete event.
+
+### ST06 water banks, droplets and splashes
+
+`0x8C0893C0` increments a shared counter and draws slots
+`0xF62 + (counter & 63)` and `0xFA2 + (counter & 127)` at identity.
+The native renderer submits these two meshes instead of drawing the full
+animation banks together. The Taka Training route matches both model
+selectors and matrices at TA 1800 through 1805. Those water updates are
+four NTSC fields apart in the capture.
+
+The playable port now draws the camera-relative droplets from
+`0x8C08AA58` and the five splash emitters from `0x8C089348`.
+`0x8C08A934` sets the droplet budget from the fighters' IDs.
+`0x8C08A9F6` advances the ten drift phases, falls by 0.01 units per update
+and re-emits droplets below y = 2. The camera yaw picks the mesh from
+`0xF5E..0xF61`. `0x8C089186` warms up the five emitters for 60 updates.
+`0x8C089270` maintains their lifetimes, model sequences and emission order.
+The three nearer emitters also release a longer spray on a separate timer.
+
+The Taka Training captures at TA 1800..1802 and 1805..1806 match all 1,694
+selectors and matrices with a maximum component error of `7.153e-7`
+world units. They include 300 droplets per draw, a change from 38 to 42
+splash meshes and a droplet respawn using the previous camera sample.
+The standalone scene uses a private RNG and zero external wind, matching the
+wind measured in these frames. The rendering check covers model selection
+and transforms. Lighting and pixel equivalence remain open.
+The Normal Mode menu replay entered the arena with Taka and Pai. Its
+live D3D11 run presented 601 frames over a 600-tick interval at
+60.00 FPS, with a median stage draw cost of 0.47 ms.
+
+```powershell
+$capture = "extract/analysis/st06-scenery-training"
+foreach ($ta in 1800,1801,1802,1805,1806) {
+    $out = if ($ta -eq 1800) { $capture } else { "$capture-$ta" }
+    $drawTas = if ($ta -lt 1805) { "1800,1801,1802,1803,1804,1805" } else { "1805,1806" }
+    python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+        --hle-bios --reference-metadata --reference-frame 1812 --reference-draw-tas $drawTas `
+        --reference-state-pc 0x0c0893c0 --reference-state-ta $ta --arcade-trace `
+        --arcade-pad extract/analysis/training-roster-v1/tou.pad --timeout 68 --out $out
+}
+python tools/native_stage_evidence.py --st06-water-capture extract/analysis/st06-scenery-training
+python tools/native_stage_evidence.py --st06-spray-captures $capture "$capture-1801" "$capture-1802"
+python tools/native_stage_evidence.py --st06-spray-captures "$capture-1805" "$capture-1806"
+```
+
+### ST0F swimmers
+
+The callback at `0x8C089F8E` draws two swimmers. The native scene uses
+their constructor positions from `0x0C0F6CF8`, selects one mesh per swimmer
+from the tables at `0x0C0F6F64`, and advances their positions, turns and
+tilts with the update at `0x8C089E30`. The Aoi Training capture verifies
+12 model matrices over six consecutive fields of game logic at maximum
+error `3.815e-6`. The audit also compares all 512 motion table entries
+with the retail image. The standalone scene uses its own deterministic
+initial random stream. The separate particle callback at `0x8C085250` is
+called in two additional windows, but its retail particle queue count is
+zero at TA 1800 and TA 2934. No particle submissions occur across TA 1800–1805
+or 2934–2939, including the Aoi input window at 2934. The callback therefore
+has no active records in these samples; the guest action that populates its
+queue is still unresolved.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 1812 --reference-draw-tas 1800,1801,1802,1803,1804,1805 `
+    --reference-state-pc 0x0c089f8e --reference-state-ta 1800 --arcade-trace `
+    --arcade-pad extract/analysis/training-roster-v1/aik.pad --timeout 60 `
+    --out extract/analysis/st0f-scenery-training
+python tools/native_stage_evidence.py --st0f-swimmers-capture extract/analysis/st0f-scenery-training
+
+$particleCapture = @(
+    '--emulator', 'tools/emu/flycast-ref-build/flycast.exe',
+    '--hle-bios', '--reference-metadata', '--arcade-trace',
+    '--arcade-pad', 'extract/analysis/training-roster-v1/aik.pad',
+    '--timeout', '120'
+)
+python tools/flycast_capture.py @particleCapture --reference-frame 1812 `
+    --reference-state-pc-series 0x0c085250:1:0:0 --reference-state-limit 1 `
+    --reference-state-ta 1800 --out extract/analysis/st0f-particle-state1800
+python tools/flycast_capture.py @particleCapture --reference-frame 1812 `
+    --reference-state-pc-series 0x0c085250:1:0:1 --reference-state-limit 10 `
+    --reference-state-ta 1800 --reference-draw-tas 1800,1801,1802,1803,1804,1805 `
+    --out extract/analysis/st0f-particle-probe
+python tools/flycast_capture.py @particleCapture --reference-frame 2950 `
+    --reference-state-pc-series 0x0c085250:1:0:0 --reference-state-limit 1 `
+    --reference-state-ta 2933 --out extract/analysis/st0f-particle-state2934
+python tools/flycast_capture.py @particleCapture --reference-frame 2950 `
+    --reference-state-pc-series 0x0c085250:1:0:1 --reference-state-limit 20 `
+    --reference-state-ta 2933 --reference-draw-tas 2934,2935,2936,2937,2938,2939 `
+    --out extract/analysis/st0f-particle-attack
+python tools/native_stage_evidence.py --st0f-particle-captures `
+    extract/analysis/st0f-particle-state1800 extract/analysis/st0f-particle-state2934 `
+    extract/analysis/st0f-particle-probe extract/analysis/st0f-particle-attack
+```
+
+### ST0D desert strips and sand
+
+The cold Training route using `training-roster-v1/rik.pad` reaches ST0D
+with Taka-Arashi on both sides. TA 1638 captures one terrain section and 12
+visible sand emitters from 13 object records. The sand velocities, bounds
+and animation masks come from `0x0C0F55C4`. The port now runs the
+`0x8C08538C` constructor from the captured initial RNG seed and uses the
+`0x8C0853E6` update for the two-frame pose cadence, motion bounds,
+distance checks, and pose-bank selection. It computes terrain height in
+world space and retains the billboard yaw from the update. The native
+RNG stream is local to the stage. The sample windows operate below the
+retail threshold at `0x0C1FD760` that holds inactive emitters, so the
+standalone path uses that observed below-threshold state.
+
+The waveform comparison checks all 384 integer displacements against the
+captured RAM table. The largest difference across the 160 floating
+coefficients is 1.34e-6. The native renderer gate compares all 29 visible
+sky strips at the captured yaw, pitch and lens with tolerance 0.001 px
+for their X coordinates. The sand comparison verifies the constructor's 13
+positions and ages, then checks 130 emitter states and 125 model matrices
+at TA 1638–1640, 1667–1670 and 1838–1840. The largest matrix component
+error was `4.768e-7`. The middle window crosses a cloud reset at the
+distance threshold and includes the suppressed pose while the camera
+remains nearby.
+The Normal Mode route with Taka-Arashi and Pai held 60.01 FPS in the final
+D3D11 run over 600 fight ticks, with a median stage draw cost of 0.49 ms
+and no skipped presentations.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-frame 1641 --reference-title --reference-draw-tas 1638,1639,1640 `
+    --reference-state-pc 0x0c063d8a --reference-state-pc 0x0c0c5ba0 --reference-state-ta 1638 `
+    --arcade-pad extract/analysis/training-roster-v1/rik.pad --arcade-trace --timeout 120 `
+    --out extract/analysis/st0d-rik-training-1640
+python tools/native_stage_evidence.py --st0d-capture extract/analysis/st0d-rik-training-1640
+$analysis = "extract/analysis"
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 1642 `
+    --reference-state-pc 0x0c08538c --reference-state-pc 0x0c0853d0 `
+    --arcade-pad "$analysis/training-roster-v1/rik.pad" --arcade-trace --timeout 85 `
+    --out "$analysis/st0d-sand-init"
+$windows = @(1638..1640; 1667..1670; 1838..1840)
+foreach ($ta in $windows) {
+    python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+        --hle-bios --reference-metadata --reference-frame ($ta + 4) --reference-draw-tas "$ta" `
+        --reference-state-pc 0x0c085580 --reference-state-ta $ta `
+        --arcade-pad "$analysis/training-roster-v1/rik.pad" --arcade-trace --timeout 90 `
+        --out "$analysis/st0d-sand-$ta"
+}
+python tools/native_stage_evidence.py --st0d-sand-init "$analysis/st0d-sand-init"
+foreach ($range in @(@(1638,1640), @(1667,1670), @(1838,1840))) {
+    $captures = ($range[0]..$range[1]) | ForEach-Object { "$analysis/st0d-sand-$_" }
+    python tools/native_stage_evidence.py --st0d-sand-captures $range[0] @captures
+}
+build/play/vf3nativeviewtest.exe
+```
+
+### ST0D combat dust
+
+Stage object 11 samples fighter attachments 14 and 17 for shoe trails and
+attachment 11 for landing dust. The native port updates the object with the
+fight poses and draws it between the terrain and the airborne sand clouds.
+The surface probe at `0x8C06938C` follows the `ST0D.CLI` shape lists and uses
+the surface flag `0x1000` to select the alternate 32-model bank. The two
+fighter allowances at `0x8C0F5A58` reduce the particle capacity from 250.
+The update retains each shoe's previous position and uses the object's own
+RNG stream and pose lifetimes.
+
+The active Training windows advance by approximately 10,009,216 SH-4
+cycles per update, or three NTSC fields. The standalone renderer presents
+each field and advances both dust and sand on every third eligible field.
+
+The cold Taka-Arashi Training captures cover 31 submissions at TA 1693–1696 and
+1838–1840. Replaying the first window checks shoe emissions, RNG progression,
+particle lifetime, model selector and transform through four ticks. Maximum
+matrix error across both windows is `7.451e-9`. A separate Taka-versus-Taka
+capture now covers the landing burst at `0x8C085CDC`. At TA 1877, particle
+record 9 is free and the RNG seed is `0x76766f65`; at TA 1878, the retail helper
+fills that record, and the seed is `0x5cbc8a06` after five advances (four shoe
+trail samples and the burst). The new particle is at
+`(2.34283972, 0.89096910, -1.36942565)`, with life `6.76399946` after the
+same-tick aging step. Replaying both captured states through the native dust
+simulation checks 19 particle matrices over two ticks with maximum matrix
+error `0`. A breakpoint in the standalone Normal Mode run with Taka-Arashi
+versus Pai confirmed an active dust particle reaching the renderer at world
+position `(1.192434, 0.736859, 0.080000)`.
+
+The final D3D11 run presented 601 frames over 600 fight ticks at 60.00 FPS,
+with a 0.46 ms median stage draw and zero skipped presentations. The first
+run had a 539 ms update at tick 82 and skipped 14 presentations. Its stage
+draw at that tick took 0.53 ms.
+
+```powershell
+$analysis = "extract/analysis"
+foreach ($ta in 1693..1696) {
+    python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+        --hle-bios --reference-metadata --reference-frame 1700 --reference-draw-tas "$ta" `
+        --reference-state-pc 0x0c086178 --reference-state-ta $ta `
+        --arcade-pad "$analysis/training-roster-v1/rik.pad" --arcade-trace --timeout 85 `
+        --out "$analysis/st0d-dust-$ta"
+}
+$captures = 1693..1696 | ForEach-Object { "$analysis/st0d-dust-$_" }
+python tools/native_stage_evidence.py --st0d-dust-captures 1693 @captures
+$captures = 1838..1840 | ForEach-Object { "$analysis/st0d-sand-$_" }
+python tools/native_stage_evidence.py --st0d-dust-captures 1838 @captures
+
+$route = 'build/play/st0d-normal-live-input.txt'
+@(80,80,0,8,0,10,10,0,8,0,10,0,2,2,0,10,0,100,0,20,0) + (@(0) * 600) |
+    Set-Content -Encoding ascii $route
+build/play/vf3port.exe --stage ST0D --title --frames 621 --physics-input $route `
+    --camera-trace build/play/st0d-dust-normal-live.csv
+python tools/native_stage_smoke.py --summarize-camera build/play/st0d-dust-normal-live.csv `
+    --tick-range 21 621
+```
+
+Capture the landing event with the reusable input schedule in
+`tools/vf3_st0d_landing_probe.pad`:
+
+```powershell
+foreach ($ta in 1877..1878) {
+    python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+        --hle-bios --reference-metadata --reference-frame 1900 `
+        --reference-state-pc 0x0c086178 --reference-state-ta $ta `
+        --reference-draw-tas $ta --arcade-pad tools/vf3_st0d_landing_probe.pad `
+        --arcade-trace --timeout 180 --out "extract/analysis/st0d-dust-burst-$ta"
+}
+python tools/native_stage_evidence.py --st0d-dust-captures 1877 `
+    extract/analysis/st0d-dust-burst-1877 extract/analysis/st0d-dust-burst-1878
+```
+
+### ST0B wave and buoyancy
+
+The water object at `0x8C088DBC` submits a central patch and 31 outer
+patches from distinct banks of 32 meshes. The same pose index selects the
+height of ten props, and four of those submissions also rotate around Z.
+The water pose index advances every three stage updates. The captured
+Training callback runs once per three NTSC fields during active play.
+The 12-frame comparison matches 504 selectors and matrices at maximum
+error `5.96e-8`.
+
+```powershell
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe `
+    --hle-bios --reference-metadata --reference-frame 1813 --reference-draw-tas 1800,1801,1802,1803,1804,1805,1806,1807,1808,1809,1810,1811 `
+    --reference-state-pc 0x0c088dbc --reference-state-ta 1800 --arcade-trace `
+    --arcade-pad extract/analysis/training-roster-v1/jac.pad --timeout 48 `
+    --out extract/analysis/st0b-water-training
+python tools/native_stage_evidence.py --st0b-water-capture extract/analysis/st0b-water-training
+```
+
+ST0B advances its eight rigid platforms in the standalone fight. The
+constructor places the regions at the retail origins. The update samples
+the wave at each transformed corner, applies buoyancy with each region's
+mass, damps linear and angular motion, and advances the wave phase by
+−10 per tick. The end platform uses its distinct corner layout from
+`0x8C08801C` and `0x8C088020`. Drawing and terrain height consume the same
+current transforms. Resetting a round restores the constructor state.
+
+The force accumulator also accepts the retail contact points and vertical
+loads when supplied. In two directed Flycast calls with starting phases 0
+and 100, the standalone solver agrees with all 16 platform updates on the
+sampled rotation and height components. The maximum absolute difference
+is 1.31e-10. The default fight adds loads from pose rows 4 and 9. This mapping
+comes from the retail ST0B checkpoints at `0x0C087E4E` in
+`extract/analysis/st0b_walk_before_platform_v1`: active contact pairs 4/5 and
+11/12 track rows 4 and 9. Across frames 1783–1810, pair-center distances
+stay at or below 0.061001 and 0.010001 units; rows 14 and 17 are at least
+0.907861 and 1.108064 units away. The first fighter's pairs are active in
+24 and 26 of 28 checkpoints; both pairs are active in all 28 checkpoints for
+the second fighter. Reproduce the comparison with
+`python tools/st0b_support_contact_audit.py extract/analysis/st0b_walk_before_platform_v1 --verify-pair-centers`.
+
+`0x8C0A985E` loads fighter mass from offset 28 of the records indexed by
+`0x0C11D8E8`. The port applies the 100-unit cap from `0x8C087BF8` and the
+normal force multiplier from `0x8C087B80`. The native match uses rows 4 and 9
+as the two support origins, with the lower support carrying kicks. It still
+does not reproduce the retail 28-point contact mask or its landing impulse,
+so this remains a support preview. Recorded replay and the compliance preview
+remain available.
+
+The Release build presented 601 frames through tick 600 in the ST0B
+D3D11 compute run, at 59.98 FPS. The update median was 0.33 ms, and the
+SDL height gate matched all 24 directed terrain queries. In a directed
+95-tick native match, holding Guard for 45 ticks changed the floor height by
+up to 0.00013542 units at the same sampled fighter X/Z, compared to neutral
+input. The D3D11 build with live shoe loads ran at 59.98 fight ticks/s and
+59.88 presented FPS in a 600-tick run.
+
+```powershell
+python tools/stage_objects.py --tick-cases extract/analysis/st0b_platform_tick_exec_cases
+build/play/vf3nativeviewtest.exe --st0b-motion
+build/play/vf3nativeviewtest.exe --st0b-platforms extract/analysis/st0b_draw_inputs.bin --st0b-heights extract/analysis/st0b_height_inputs.bin
+python tools/native_stage_smoke.py --exe build/play/vf3port.exe --live --frames 600 --camera-traces build/play/stage-reactions ST07 ST0B
+```
+
+### ST07 glass breakage
+
+The updater at `0x8C0889B8` starts an eligible panel when the squared
+planar distance from an actor's root is at most 0.5. Its age rises from 1
+to 16 and stays at 16. The draw at `0x8C088B44` uses the second frame model
+at age 16 and indexes the glass overlay by age. The asset audit checks all
+14 frame pairs and all 17 overlay slots against the image. The standalone
+fight resets the panels with each round and maps native launch, knockout
+and configured throw reactions to the original eligibility predicate
+as a preview. The original predicate uses actor `+0x48` bits 12 or 17
+together with actor `+0x00` bit 18.
+
+With the stock Akira/Wolf matchup, this sequence reaches the center rear
+panel. At native tick 141, the kick moves the defender's root to
+(0.574616, −2.784376) and `glass_mask` changes from 0 to 4. At tick 156,
+`broken_glass_mask` becomes 4 and remains there through tick 175.
+The 600-tick D3D11 run presented at 59.98 FPS.
+
+```powershell
+New-Item -ItemType Directory -Force build/play/stage-reactions | Out-Null
+$inputs = (@('8,8')*16 + @('0,0')*6)*3 + @('1,2')*22 + @('0,0')*8 + @('2,2')*23 + @('0,0')*8 + @('20,0') + @('0,0')*120
+$inputs | Set-Content build/play/stage-reactions/directed.txt
+build/play/vf3port.exe --stage ST07 --frames 175 --physics-input build/play/stage-reactions/directed.txt --physics-trace build/play/stage-reactions/impact.csv
+python tools/native_stage_evidence.py
+```
 
 ## Minimum playable acceptance
 

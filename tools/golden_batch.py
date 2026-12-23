@@ -27,6 +27,7 @@ import sys
 import time
 from pathlib import Path
 from oracle.capture_frames import expected_frames, observed_frames
+from flycast_env import with_flycast_runtime
 
 REPO = Path(__file__).resolve().parents[1]
 EMU = REPO / "tools" / "emu" / "flycast-build" / "flycast.exe"
@@ -149,6 +150,7 @@ def main() -> int:
         edges = trace_dir / f"edges_{a.name}_{name}.bin"
         log = trace_dir / f"golden_{a.name}_{name}.log"
         env = dict(os.environ)
+        env = with_flycast_runtime(env)
         capsule = trace_dir / f"capsule_{a.name}_{name}.bin"
         hits = trace_dir / f"hits_{a.name}_{name}.csv"
         env.pop("VF3_CAPSULE", None)

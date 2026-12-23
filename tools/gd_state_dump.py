@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from flycast_env import with_flycast_runtime
 
 REPO = Path(__file__).resolve().parent.parent
 EMU = REPO / 'tools' / 'emu' / 'flycast-build' / 'flycast.exe'
@@ -38,6 +39,7 @@ def dump_one(n: str, timeout: float) -> dict[str, str] | None:
     dst = OUT / f'vf3_{n}.txt'
     dst.unlink(missing_ok=True)
     env = dict(os.environ)
+    env = with_flycast_runtime(env)
     for k in ('VF3_CAPSULE', 'VF3_HITS', 'VF3_RAM_PATCH', 'VF3_ENTRY_PATCH'):
         env.pop(k, None)
     env.update({'VF3_INTERPRETER': '1', 'VF3_STATE': str(state), 'VF3_GDDUMP': str(dst),

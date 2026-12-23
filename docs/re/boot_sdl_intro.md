@@ -10,6 +10,49 @@ countdown 126, all 352 bytes in the SDL and Flycast TA streams match.
 The scanout pixels, absolute start timing, and full audio output still
 differ. Earlier checkpoints below describe the progression of fixes.
 
+## Guest boot throughput
+
+This benchmark measures the `vf3sdl` research host. See
+[the playable game's FPS measurements](native_frame_cadence.md) for
+`vf3port` and its D3D11 compute rasterizer.
+
+For a separate Windows research build with the local GDI and guest image,
+configure and build the guest host explicitly.
+
+```powershell
+cmake -S . -B build/research -G Ninja -DCMAKE_BUILD_TYPE=Release -DVF3_SDL3=ON -DVF3_NATIVE_ASSETS=ON
+cmake --build build/research --target vf3sdl
+```
+
+Measure the same SDL field interval on both builds. The tool runs a cold boot
+with dummy video and audio drivers and disables the host frame limiter. It
+times the interval between two field-boundary messages. The log records TA
+words and render starts so the workload can be checked before comparing rates.
+
+```powershell
+python tools/vf3sdl_field_rate.py build/research/vf3sdl.exe 445 465 --assets build/research/vf3_assets --log build/research/intro_445_465.log
+```
+
+On the Windows Release build with the diagnostic cache, this 3D interval took
+5.897 seconds for 20 fields (3.392 fields/s). The two boundary records logged
+180,128 and 160,880 TA words respectively, with one render start each.
+
+The guest's hot diagnostic checks cache whether each switch was set at
+launch. `VF3_NATIVE_DISPLAY_LIST` is read dynamically because the display
+replays toggle it between ticks in the same process.
+
+The default dispatcher memoizes the selected adapter by masked guest PC.
+On a cache miss it checks the same claims in the same order and still ends
+at `vf3_matrix_adapter`. The handwritten cases and state-dependent routes
+run before the cache, and the selected adapter handles the address mirror
+as it did before. `python tools/gap_serve_audit.py` checks the ownership
+chain and its fallback.
+
+With the adapter cache, the same 20 fields took 5.572 seconds (3.589 fields/s,
+about 6% more throughput). The two runs logged identical TA word and class
+counts, rasterized pixel counts, render starts and guest instruction counts
+for all 466 fields. Five strict replay corpora matched all 1,682 cases.
+
 ## Rasterizer and render completion
 
 The SDL window now presents one output pixel per PVR scanout pixel. When
@@ -323,15 +366,16 @@ their `MKAO_*.TEX` textures. The capture tool matches vertices by UV within
 each material and solves for screen X times W, screen Y times W and W from
 the original model-space vertices. Across the 12 heads, the fits use
 37–169 matched vertices per head, with maximum screen-space error under
-0.00005 px in those points. Each head uses a fixed pose sampled during
-selection. The head turns, eye motion, transitions and automatic selection
-at timeout remain open.
+0.00005 px in those points. The head turns and blinks as measured in
+[select_head_motion.md](select_head_motion.md); the lists before a head appears
+and the blink schedule are preview parameters. Gaze, transitions and automatic
+selection at timeout remain open.
 
-Akira and Wolf are the two playable choices with wired native fight motion banks. The CPU
-plays the other fighter, and both roles retain their selected models, HUD
-labels and motion banks through rematches. The opening's additional
-fighters use authored choreography. Interactive motion banks and fight
-behavior for the remaining roster are still pending.
+The original native fight slice wires Akira and Wolf in both roles. The expanded
+SDL preview also launches the other ten choices against Pai or Lau, using
+character-specific costumes, idle and punch clips alongside shared preview
+actions. Both sides retain their assets through rematches. Retail combat for
+the expanded roster and campaign progression remain pending.
 
 ```powershell
 $env:Path = 'C:/msys64/ucrt64/bin;' + $env:Path
@@ -863,8 +907,8 @@ at runtime. Both seek and live playback index commands at `field / 3` from
 TA 149, the same update clock used by the native pair tracks. At 60 fields
 per second the first strip arrives 42.2 seconds after the 3D opening begins.
 Rectangles outside the 640×480 title aperture are clipped and the title's
-side margins stay black. Live playback presents each active strip update
-even if slow rendering would otherwise advance the field clock across it.
+side margins stay black. Live playback uses the strip for the current field.
+If rendering falls behind, the simulation catches up before the next draw.
 
 The filtered cold capture covers TA 149 through 4584, all six 3D pairings.
 It contains 36,147 portrait submissions. Akira and Wolf open the sequence

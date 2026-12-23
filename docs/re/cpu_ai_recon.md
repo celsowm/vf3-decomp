@@ -1,0 +1,130 @@
+# CPU fighter AI: reconnaissance (not recovered)
+
+Status: the retail CPU code is **located** (2026-12-22) and already translated,
+but not connected to the playable port. `src/native/fight_cpu.c` is still a
+**preview**.
+
+## Located
+
+Captures (cold Normal Mode, Akira idle apart from one early kick):
+
+- `extract/analysis/cpuai-idle-akira-v1`: the CPU attacks; player 1's health
+  falls from 201 to 56 and lower.
+- `extract/analysis/cpuai-both-actors-v1`: every write to both actor records
+  (0x0C1FEFE4 and 0x0C20138C, stride 0x23A8) up to TA 1150.
+  `python tools/actor_write_diff.py <run.log> --field 0x30` lists the writers
+  that touch only the CPU.
+
+Findings:
+
+- Actor +0x1B80 is the per-fighter pad byte. For player 1 it is written by
+  0x0C076BC4 (from the controller); for the CPU by 0x0C08BCBA. **The AI is the
+  producer of that byte.** Everything downstream is shared with a human player.
+- `0x8c076c00` (`f076c00.c`) and its callees keep the input history ring
+  (actor +0x1C00, 64 entries of 4 bytes) and recognise commands for both
+  fighters. An earlier version of this note called it the AI; that was wrong
+  (player 1's record was offset by 0x58 in the comparison script).
+- AI root: around `0x8c08bb26` (`motion_adapters.c`, 392 B). It calls a
+  behaviour handler through one of two tables at 0x0C0F7548 / 0x0C0F7588
+  (handlers 0x0C08C80E..0x0C08D512), chosen by a byte at +0x311 of the block
+  at 0x0C29B864, then stores the pad byte.
+- `0x8c08bcf0` is a chain of predicates (0x8c08c722, c48c, c4ea, c6ca, c3a4)
+  that can pre-empt the behaviour.
+- Handlers take r4 = the AI state record and r5 = a context struct. Read so
+  far: 0x8c08c80e clears the state (+20, +40, +44, +45) and context bit 0;
+  0x8c08c82a does nothing; 0x8c08c82e picks an input, with an RNG call through
+  0x0C0C9CE6 followed by the division helper 0x8C042E44.
+- The ledger marks the handlers checked so far as ported (generated or
+  adapter C, not readable).
+
+## Open
+
+- The rest of the AI state record and context struct.
+- The playable port keeps its own fighter structs; the AI's inputs have to be
+  mapped onto them.
+
+## Next steps
+
+Decided with the user (2026-12-22): rewrite as readable C first, on named
+structs, then connect it to the port (no bridge of translated code).
+
+1. Define the AI state and context structs from the handlers' field accesses.
+2. Port handlers and predicates one at a time, each with a differential test
+   against the retained translation and a mutation list.
+3. Port the root, then replay it against this capture's +0x1B80 sequence.
+4. Replace `fight_cpu.c`; the port must consume the pad byte the same way it
+   consumes player input.
+
+## Readable port so far (`src/native/cpu_ai.c`)
+
+Ported: the generator (0x8C0C9CE6, `seed * 0x5D588B65 + 1`, seed at
+0x0C29BD74), the step reader (0x8C08D158, tables 0x0C0F829C / 0x0C0F9214), the
+sequence advance (0x8C08D0EE) and every handler of the two behaviour tables
+(0x8C08C80E..0x8C08D512). Brain +44 is the position in a move's sequence and
++72 the behaviour's phase. Besides the two fighters the handlers read
+0x0C29BCEF, 0x0C29BB7A and 0x0C29BB7C (named rank/stage/course by guess).
+
+`vf3cpuai` compares each with the retained translation on the real image
+(22,000 cases, 22 routines); faults planted by `tests/cpu_ai_mutations.json`
+are caught. This does not re-prove the translation against the original.
+Nothing in the playable port calls this code yet.
+
+## The frame step and the decision layer (`src/native/cpu_ai_decide.c`)
+
+- 0x8C08B7EA is the per-fighter frame step (r4 = AI state record).  It returns
+  at once when `[[0x0C29BBAC]] & 2` or `[0x0C29BCC0] & 0x00080001`; otherwise
+  0x8C08B89C builds the context and steps the counters, 0x8C08BB14 decides,
+  and record +16 takes the context's flags.
+- The decision is an ordered list of rules (0x8C08BCF0; 0x8C08BE66 in mode 1),
+  first match wins, then the chosen behaviour runs and writes the pad byte.
+- Behaviour odds: 16 bytes at `[0x0C0F78E4 + setting*4] + rank*16`, setting
+  0..4, rank from 0x0C29BCEF (0x8C08B6A0 / 0x8C08B730).
+
+`vf3cpuai` also runs the whole step on randomised frames against the retained
+translation and compares the object window byte for byte.  Excluded: the two
+statistics at 0x0C29BB68..0x0C29BB73 (health totals of the mode paths), which
+the port does not write.  Odds are drawn from 1..4: a zero divides by zero in
+the guest and the retail tables hold none.  `tests/cpu_ai_decide_mutations.json`
+plants faults in the decision layer.
+
+## Checked against the original machine
+
+The second fighter (the CPU in Normal Mode) is stepped by 0x8C08B832.  342
+paired RAM snapshots, at its entry and its epilogue (0x8C08B882), from one
+cold Normal Mode fight:
+
+    python tools/flycast_capture.py --emulator <arcade-trace build> --hle-bios \
+      --arcade-trace --arcade-pad <pad script> --reference-frame 2600 \
+      --reference-state-pc-series 0x8c08b832:23:0 \
+      --reference-state-pc-series 0x8c08b882:23:0 --out extract/analysis/cpuai-pairs-v1
+    build/vf3cpuai --snapshots extract/analysis/cpuai-pairs-v1
+
+`vf3_cpu_step` on each entry snapshot gives the exit snapshot's AI record, both
+fighter records and RNG seed byte for byte (342/342).  Coverage limits: rank 1,
+difficulty setting 1, Akira, the first stage, behaviours 0, 2, 3, 4, 12 and 14.
+The fight ran with phase flags 0x01000000/0x00400000, where the rules are asked
+only when the countdown is zero.
+
+## Open: the playable port
+
+The AI reads retail fighter state that `vf3_native_fighter` does not keep:
+motion id (+0x3C) and frame (+62), the flag words (+0, +0x48..+0x50, +0x1A04),
+the reaction timers and the attack class.  It also answers with move numbers
+and pad bytes for the retail command system, of which the port has a small
+part.  `src/native/fight_cpu.c` therefore stays in use.
+
+Not in the list: the character set that `character_can` uses when self flags80
+bit 31 is set.  Every path to it runs the one-of-twelve rule first, which that
+same bit makes fire, so changing the set cannot change a result.
+
+## Feeding the AI: the motion record (`src/native/motion_header.c`)
+
+0x8C0AD390 copies a motion's `MOTHEAD.BIN` record into the fighter: +0x1A04 is
+the record's first word, +72 and +76 start from it and its third word, and the
+event script that follows changes them while the motion runs.  In 342 paired
+snapshots the record gives +0x1A04 in 684 of 684 fighter states (checked by
+`vf3cpuai --snapshots`); +72 matched in 54 of a sample of 114 and +76 in 106.
+
+Next: give the port's fighters a retail motion id and frame, fill these words
+from the record, then port the script opcodes and per-frame code (0x0C0AD000..
+0x0C0B1700) that change the other words the AI reads.

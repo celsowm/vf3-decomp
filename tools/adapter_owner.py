@@ -7,9 +7,9 @@ that owns the PC, so a readable port has to be written against that copy -
 the others may model the same guest code differently (a different `rts`, a
 different stack depth, the alias-aware continuation).
 
-The chain order is the order of the `_contains` tests inside
-`vf3_matrix_family_core` in src/fight/matrix_family.c; each module's owned
-set is its sorted `owned_pcs[]` array.
+The chain order is the order of the `_contains` tests in
+`vf3_matrix_family_core` and its fallback resolver in src/fight/matrix_family.c.
+Each module's owned set is its sorted `owned_pcs[]` array.
 
 Usage:
     python tools/adapter_owner.py 0x0c044068

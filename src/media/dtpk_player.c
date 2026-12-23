@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+enum { DTPK_PCM_RATE = 44100, DTPK_TICKS_PER_SECOND = 1000 };
+
 typedef struct {
     const uint8_t *settings;
     uint8_t bank, program, level, bend, modulation;
@@ -270,12 +272,30 @@ void dtpk_player_reset(DtpkPlayer *p)
     vf3_aica_mixer_write(&p->mixer, 0x2800u, 15u, 2);
 }
 
+uint64_t dtpk_player_duration_frames(const DtpkPlayer *p)
+{
+    DtpkTrackReader track = p->first;
+    uint64_t ticks = 0;
+    /* A repeating track may emit events forever. */
+    for (unsigned i = 0; i < 1000000u; ++i) {
+        DtpkEvent event;
+        const int result = dtpk_track_next(&track, &event);
+        if (result < 0)
+            return 0;
+        if (result == 0)
+            return (ticks * DTPK_PCM_RATE + DTPK_TICKS_PER_SECOND - 1u)
+                   / DTPK_TICKS_PER_SECOND;
+        ticks += event.delay;
+    }
+    return 0;
+}
+
 void dtpk_player_render(DtpkPlayer *p, int16_t *stereo, size_t frames)
 {
     for (size_t i = 0; i < frames; ++i, ++p->frame) {
         /* A tick is about 1 ms in the cold-boot trace. Carry the fraction
          * across notes and across SDL's block boundaries. */
-        for (unsigned n = 0; !p->finished && p->event_time <= p->frame * 1000u; ++n) {
+        for (unsigned n = 0; !p->finished && p->event_time <= p->frame * DTPK_TICKS_PER_SECOND; ++n) {
             DtpkEvent event;
             if (n == 4096u || dtpk_track_next(&p->track, &event) != 1) {
                 for (unsigned slot = 0; slot < VF3_AICA_SLOT_COUNT; ++slot)
@@ -285,7 +305,7 @@ void dtpk_player_render(DtpkPlayer *p, int16_t *stereo, size_t frames)
                 break;
             }
             apply_event(p, &event);
-            p->event_time += event.delay * UINT64_C(44100);
+            p->event_time += (uint64_t)event.delay * DTPK_PCM_RATE;
         }
         vf3_aica_mixer_sample(&p->mixer, &stereo[2 * i + 1], &stereo[2 * i]);
     }

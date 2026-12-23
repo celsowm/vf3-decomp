@@ -16,6 +16,8 @@ import struct
 import subprocess
 from pathlib import Path
 
+from flycast_env import with_flycast_runtime
+
 REPO = Path(__file__).resolve().parent.parent
 A = REPO / 'extract' / 'analysis'
 EMU = REPO / 'tools' / 'emu' / 'flycast-build' / 'flycast.exe'
@@ -48,6 +50,7 @@ def run_edges(state, frames):
     env.update({'VF3_FULL': '1', 'VF3_INTERPRETER': '1', 'VF3_WATCH': str(watch), 'VF3_EDGES': str(edges),
                 'VF3_TRACE': str(out / f't{state}.bin'), 'VF3_TRACE_FRAMES': str(frames), 'VF3_INSTR': '0',
                 'VF3_STATE': str(EMU.parent / 'data' / f'vf3_{state}.state')})
+    env = with_flycast_runtime(env)
     with open(out / f'l{state}.log', 'w') as lf:
         subprocess.run([str(EMU), str(ROM)], env=env, stdout=lf, stderr=lf, cwd=str(REPO), timeout=900)
     (out / f't{state}.bin').unlink(missing_ok=True)

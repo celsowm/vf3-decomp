@@ -1,13 +1,40 @@
 # VF3tb native decomp port
 
-This project aims to produce a playable, readable C port of Virtua Fighter 3tb
-for Dreamcast. The runtime is native C: it does not run the Dreamcast program,
-execute generated guest adapters, emulate a CPU, boot firmware, or load a disc.
+**`vf3port` is the playable native C port of Virtua Fighter 3tb for Dreamcast.**
+It runs from a VFA archive of extracted game assets and uses SDL for input,
+video, and audio.
 
-The disc is used once, offline, to extract the game data. The extracted assets
-are packed into a VFA archive; `vf3port` reads that archive and SDL input at
-runtime. The standalone executable does not need `rom/`,
-`extract/gamedata/`, an emulator, a savestate, or the original disc.
+## Play on Windows 10 or newer
+
+Install CMake 3.20 or newer, Ninja, a C/C++ toolchain, SDL 3.4 or newer with
+its static CMake target, and Python 3. Place the extracted game data in
+`extract/gamedata/`, then run from the repository root.
+
+```powershell
+cmake --preset play
+cmake --build --preset play
+.\build\play\vf3port.exe
+```
+
+The Release preset builds the game and packs its VFA assets under `build/play/`.
+When using MSYS2 from PowerShell, use `cmake --build --preset play` for rebuilds,
+too. The build preset puts `C:\msys64\ucrt64\bin` on the child `PATH` so the
+compiler can load its runtime DLLs.
+When the matching local captures are available, it also builds the opening
+animation tracks.
+To play from another directory, keep `vf3port.exe`, `vf3_assets.vfa`, and any
+`vf3_assets.vfa.*` sidecars together.
+The older `build/vf3sdl.exe` is the guest research host and still loads the
+shared MSYS2 SDL runtime. Use `build/play/vf3port.exe` for the standalone game.
+
+On Windows, `vf3port` uses the D3D11 compute rasterizer when SDL provides a
+compatible device. The [game FPS benchmark](docs/re/native_frame_cadence.md)
+records the raster backend and presentation cadence for each measured scene.
+
+To boot the local disc in Flycast in a separate playback profile, run
+`python tools/flycast_play.py`. It enables the SH-4 recompiler and uses
+the normal framebuffer path. Add `--show-fps` for Flycast's on-screen
+counter. Playback uses `build/flycast-play/` for settings and VMU files.
 
 ## Current state
 
@@ -18,9 +45,11 @@ samples at 44.1 kHz and sends stereo PCM to SDL.
 Press Enter or Start to open the main menu, then press Down once to reach
 Normal Mode. Confirm with Z, Enter, or the controller's South button to open
 character selection. Use the arrows or D-pad to browse the 12 portraits.
-Confirm Akira or Wolf to play against the other fighter. The remaining ten
-fighters are available to browse. X or the controller's East button goes
-back one screen and returns to the menu from a completed match.
+Confirm any of the 12 fighters to start a playable fight preview. Jacky
+and Sarah face Lau. The other fighters face Pai. The preview uses shared
+combat rules with fighter-specific models, idle and punch clips. X or
+the controller's East button goes back one screen
+and returns to the menu from a completed match.
 
 Up and Down cycle through the six main menu entries. The five entries beside
 Normal Mode report that their mode is unavailable.
@@ -28,32 +57,23 @@ Normal Mode report that their mode is unavailable.
 The logo fade uses the 128-field retail sequence. The stand-alone preview
 still needs the idle demonstration fight and the remaining soundtrack cues.
 
-The standalone runtime plays the Akira–Wolf matchup in either direction on
+The standalone runtime plays the fight preview on
 ST01, ST02, ST04 through ST09, or ST0C through ST0F. The combat camera follows both fighters
 over the stage mesh. Motion clips from
 `MTAKIWOL.BIN` feed the recovered pose solver, which builds all 18 attachment
 matrices. Standing punches and kicks use the retail motion IDs, active
 windows, and base damage. Movement, combat rules, and animation transitions
-still use preview behavior. Effects and fight music are synthesized, and
-voices use candidate samples from the fighters' packages.
+still use preview behavior. Effects are synthesized, and voices use
+candidate samples from the fighters' packages. Fight music plays when
+the archive includes `FIGHT_MUSIC.WAV`.
 
 The minimum playable target is a full one-player-versus-CPU best-of-three
 match, with working movement, attacks, guard, hit reactions, extracted fighter
-motion, stage presentation, audible asset-based sound, and rematch. Work and
+motion, stage presentation, audible asset-based sound, and rematch. Campaign
+progression and Dural are pending. Work and
 remaining gates are tracked in [the native port plan](docs/re/native_decomp_port.md).
 
-## Build and run the native port
-
-SDL 3.4 or newer and the previously extracted asset files are required to build. CMake
-packs `extract/gamedata/` into an asset-only VFA archive; this step reads the
-extracted files and does not access the disc.
-
-```powershell
-cmake -S . -B build -DVF3_NATIVE_PORT=ON
-cmake --build build --target vf3port
-build\vf3port.exe
-build\vf3port.exe --stage ST0C
-```
+## Game options
 
 By default, `vf3port` looks for `vf3_assets.vfa` beside the executable, then
 in the current directory and `build/`. Pass an archive path as the first
@@ -66,7 +86,8 @@ cinematic transitions, and round rules are still being ported.
 
 With a retail archive, the opening preview draws all six fighter pairings in
 the original ST0C arena under the authored camera tracks. Normal Mode uses
-the selected fight arena. `--title --frames N` plays a bounded run.
+ST09 by default. `--stage` overrides the selected fight arena.
+`--title --frames N` plays a bounded run.
 `--title-field N --capture build/title.png` captures one field directly.
 Builds with the [local intro capture](docs/re/boot_sdl_intro.md#portrait-submissions-between-the-first-two-pairings)
 include the original portrait and strip commands, with images read from the VFA.
@@ -81,7 +102,7 @@ Shoulder throw, Start to advance, and North to rematch.
 To create the archive separately from the build, run:
 
 ```powershell
-python tools\pack_assets.py --source extract\gamedata --output build\vf3_assets.vfa
+python tools\pack_assets.py --source extract\gamedata --output build\play\vf3_assets.vfa
 ```
 
 Use `--audio-dir <directory>` with the packer to add optional WAV tracks and
@@ -92,7 +113,7 @@ cues. The host uses the following archive names.
 - Round cues `FIGHT_START.WAV`, `FIGHT_END.WAV`, `FIGHT_RINGOUT.WAV`
 - Fighter voices `FIGHT_AKIRA.WAV`, `FIGHT_WOLF.WAV`
 
-`vf3port --frames 120 --capture build/fight.png` starts at the fight preview,
+`vf3port --frames 120 --capture build/fight.png` starts at the Akira–Wolf fight preview,
 exits after 120 simulation ticks, and saves the final frame. Set `SDL_VIDEODRIVER=dummy` and
 `SDL_AUDIODRIVER=dummy` to run the capture without a window or speakers.
 
@@ -116,12 +137,12 @@ and capture evidence. Capture storage has its own reference-aware tools.
 
 ## Decompilation and research tools
 
-The repository also contains offline decompilation, capture, and differential
-replay tools. They help recover behavior and compare readable C against the
-reference. The `vf3` research harness and the optional legacy `vf3sdl` host are
-not the native port, are not linked into `vf3port`, and are not needed to play
-the eventual port. The generated-adapter coverage ledger measures that
-research track; it does not count as completion of the playable native port.
+The research tools recover behavior and compare readable C against the
+reference. `vf3` runs the guest replay harness. `vf3sdl` runs the guest boot
+in SDL for capture and diagnosis. Its [guest boot notes](docs/re/boot_sdl_intro.md)
+track guest throughput in fields per second. The generated-adapter coverage
+ledger tracks the research translation, while the
+[native port plan](docs/re/native_decomp_port.md) tracks the playable game.
 
 Reference captures and reverse-engineering notes live under `docs/re/`. Build
 and trace recipes for the research tools remain there so they stay out of the

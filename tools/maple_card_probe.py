@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from flycast_env import with_flycast_runtime
 
 RAM_BASE = 0x0C000000
 RECORDS = 0x0C19C6A0
@@ -37,6 +38,7 @@ def main() -> int:
         if ram.exists():
             ram.unlink()
         env = dict(os.environ)
+        env = with_flycast_runtime(env)
         env.pop("VF3_VMU_INFO", None)
         if info:
             env["VF3_VMU_INFO"] = info

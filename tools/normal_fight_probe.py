@@ -4,13 +4,16 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import csv
+from itertools import combinations_with_replacement
 import json
 from pathlib import Path
+import struct
 import subprocess
 import sys
 
 from flycast_capture import ROOT
-from native_port_audit import vfa_entries
+from mtmap import SLOT_BYTES, SLOT_COUNT
+from native_port_audit import AuditError, vfa_index
 
 
 CAPTURE = Path(__file__).with_name("flycast_capture.py")
@@ -26,6 +29,65 @@ ROUTES = {name: (kind, None, 825) for name, kind in ROSTER}
 ROUTES.update(akira=(0, 1900, 825), wolf=(7, 2020, 875))
 MASKS = {"neutral": 0, "punch": 0x400, "kick": 0x200, "throw": 0x404, "guard": 4}
 STATE = ("game_frame", "stage", "identity", "motion", "motion_frame", "health", "x_bits", "y_bits", "z_bits")
+MODEL_CODES = dict(akira="AKI", wolf="WOL", pai="PAI", lau="LAU")
+
+
+def model_code(fighter):
+    return MODEL_CODES.get(fighter, fighter.upper())
+
+
+def motion_packages(path, index):
+    """Validate one filename and offset table per unordered roster pairing."""
+    codes = sorted([model_code(name) for name, _ in ROSTER] + ["DUR"])
+    tables, problems = {}, []
+    with path.open("rb") as archive:
+        for left, right in combinations_with_replacement(codes, 2):
+            pair = (left, right)
+            forward, reverse = f"MT{left}{right}.BIN", f"MT{right}{left}.BIN"
+            names = [name for name in dict.fromkeys((forward, reverse)) if name in index]
+            if len(names) != 1:
+                problems.append(dict(pair=pair, error="ambiguous package" if names else "missing package"))
+                continue
+            name = names[0]
+            offset, size = index[name]
+            archive.seek(offset)
+            table = archive.read(min(size, SLOT_BYTES))
+            if len(table) != SLOT_BYTES:
+                problems.append(dict(pair=pair, package=name, error="short slot table"))
+                continue
+            slots = struct.unpack(f"<{SLOT_COUNT}I", table)
+            populated = [slot for slot in slots if slot]
+            if not populated or any(slot < SLOT_BYTES or slot >= size for slot in populated):
+                problems.append(dict(pair=pair, package=name, error="invalid slot offsets"))
+                continue
+            tables[pair] = (name, slots)
+    return tables, problems
+
+
+def audit_startup_motion(row, tables):
+    match = row.get("match")
+    if not match:
+        return
+    costumes = {19: "PAI", 17: "LAU"}
+    opponent = costumes.get(match["opponent"])
+    if not opponent:
+        row["motion_package_error"] = f"unmapped opponent costume {match['opponent']}"
+        return
+    pair = tuple(sorted((row["model"], opponent)))
+    if pair not in tables:
+        row["motion_package_error"] = f"no valid package for {' / '.join(pair)}"
+        return
+    name, slots = tables[pair]
+    ids = [match["player_motion"], match["opponent_motion"]]
+    response = match.get("move_probe", {}).get("response")
+    if response:
+        ids.append(response["motion"])
+    missing = []
+    for motion_id in sorted(set(ids)):
+        first = (motion_id - 1) * 3
+        if first < 0 or first + 3 > len(slots) or not all(slots[first:first + 3]):
+            missing.append(motion_id)
+    row["motion_package"] = dict(candidate=name, motion_ids=ids, missing_motion_rows=missing)
 
 
 def selection_moves(fighter):
@@ -126,18 +188,16 @@ def probe(args, fighter, out):
 
 
 def probe_roster(args):
-    # The base costume/model codes listed in native_port_select_data.inc.
-    models = dict(akira="AKI", wolf="WOL", pai="PAI", lau="LAU")
-    assets = set(vfa_entries(args.assets))
+    assets = vfa_index(args.assets)
     args.out.mkdir(parents=True, exist_ok=True)
 
     def capture(entry):
         fighter, kind = entry
-        model = models.get(fighter, fighter.upper())
+        model = model_code(fighter)
         expected = [f"{part}_{model}.{suffix}" for part in ("ROB", "MKAO") for suffix in ("POL", "TEX")]
         path = args.out / fighter
         row = dict(fighter=fighter, identity=kind, model=model, capture=str(path),
-                   missing_models=sorted(set(expected) - assets))
+                   missing_models=sorted(set(expected) - assets.keys()))
         try:
             row["match"] = probe(args, fighter, path)
         except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
@@ -148,14 +208,26 @@ def probe_roster(args):
     with ThreadPoolExecutor(max_workers=args.jobs) as executor:
         rows = list(executor.map(capture, ROSTER))
     captured = sum("match" in row for row in rows)
+    tables, problems = motion_packages(args.assets, assets)
+    for row in rows:
+        audit_startup_motion(row, tables)
+    package_audit = dict(valid=len(tables), problems=problems)
     report = args.out / "report.json"
-    report.write_text(json.dumps(dict(button=args.button, asset_archive=str(args.assets), fighters=rows), indent=2) + "\n",
+    report.write_text(json.dumps(dict(button=args.button, asset_archive=str(args.assets), fighters=rows,
+                                      motion_packages=package_audit), indent=2) + "\n",
                       encoding="utf-8")
     print(f"{captured}/{len(rows)} fighters reached an active match: {report}")
     if args.compare:
         responses = sum(bool(row.get("match", {}).get("move_probe", {}).get("response")) for row in rows)
         print(f"{responses}/{len(rows)} had a player motion different from the neutral capture")
-    return 0 if captured == len(rows) and not any(row["missing_models"] for row in rows) else 1
+    matched = sum("motion_package" in row and not row["motion_package"]["missing_motion_rows"] for row in rows)
+    print(f"{len(tables)} valid pair-package tables, {len(problems)} problems. "
+          f"{matched}/{len(rows)} captured fights have all checked motion rows in the candidate package.")
+    complete = captured == len(rows) and not any(row["missing_models"] for row in rows)
+    if args.require_motion_packages:
+        complete = (complete and not problems and matched == len(rows)
+                    and (not args.compare or responses == len(rows)))
+    return 0 if complete else 1
 
 
 def main():
@@ -172,6 +244,8 @@ def main():
     parser.add_argument("--jobs", type=int, default=1, help="simultaneous Flycast runs with 'all'")
     parser.add_argument("--assets", type=Path, default=ROOT / "build/vf3_assets.vfa",
                         help="local VFA archive to audit with 'all'")
+    parser.add_argument("--require-motion-packages", action="store_true",
+                        help="with 'all', require every pair table and the captured motion rows")
     args = parser.parse_args()
     if args.hold < 1 or args.jobs < 1:
         parser.error("--hold and --jobs must be positive")
@@ -179,12 +253,14 @@ def main():
         parser.error("use a fighter name to supply a fixed --poll")
     if args.fighter == "all" and args.button != "neutral" and not args.compare:
         parser.error("provide --compare with the output directory of 'all neutral'")
+    if args.require_motion_packages and args.fighter != "all":
+        parser.error("--require-motion-packages requires 'all'")
     try:
         if args.fighter == "all":
             return probe_roster(args)
         probe(args, args.fighter, args.out)
         return 0
-    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+    except (AuditError, OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(2, f"normal_fight_probe: {error}\n")
 
 

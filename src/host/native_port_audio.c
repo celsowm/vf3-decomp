@@ -80,35 +80,6 @@ static float tone(float cycles)
     return sinf(6.283185307f * cycles);
 }
 
-/* Fight preview loop for packs without a supplied fight track. */
-static void synthesize_music(vf3_port_audio_clip *clip)
-{
-    static const float bass[] = { 110.00f, 130.81f, 98.00f, 146.83f };
-    static const float melody[] = {
-        440.00f, 523.25f, 659.25f, 587.33f, 523.25f, 392.00f, 440.00f, 0,
-        392.00f, 493.88f, 587.33f, 523.25f, 440.00f, 349.23f, 293.66f, 0
-    };
-    const unsigned beat_frames = VF3_PORT_AUDIO_RATE * 6 / 13;
-    const size_t frames = 16u * beat_frames;
-    float *samples = SDL_malloc(frames * 2 * sizeof *samples);
-    if (!samples) return;
-    for (size_t i = 0; i < frames; ++i) {
-        const unsigned beat = (unsigned)(i / beat_frames);
-        const float t = (float)(i % beat_frames) / VF3_PORT_AUDIO_RATE;
-        const float gate = fminf(1.0f, t * 240.0f) *
-            fminf(1.0f, ((float)beat_frames / VF3_PORT_AUDIO_RATE - t) * 150.0f);
-        const float root = bass[beat / 4] * t;
-        const float lead = melody[beat] * t;
-        const float rhythm = 0.30f * tone(root) * expf(-6.0f * t) +
-                             0.20f * tone((70.0f - 36.0f * t) * t) * expf(-30.0f * t);
-        samples[2 * i] = gate * (rhythm + expf(-5.0f * t) *
-                                 (0.17f * tone(lead) + 0.06f * tone(lead * 2.0f)));
-        samples[2 * i + 1] = gate * (rhythm + expf(-4.0f * t) *
-                                     (0.15f * tone(lead) + 0.07f * tone(lead * 1.5f)));
-    }
-    *clip = (vf3_port_audio_clip){ samples, frames };
-}
-
 static void synthesize_effect(vf3_port_audio_clip *clip, cue_id cue)
 {
     static const struct { unsigned ms; float pitch, noise; } effects[] = {
@@ -141,7 +112,6 @@ void vf3_port_audio_init(vf3_port_audio *audio, vf3_asset_pack *pack)
 {
     for (unsigned i = 0; i < VF3_PORT_AUDIO_CLIPS; ++i)
         load_wav(pack, wav_names[i], &audio->clips[i]);
-    if (!audio->clips[MUSIC].frames) synthesize_music(&audio->clips[MUSIC]);
     if (!audio->clips[TITLE_MUSIC].frames) {
         size_t size = 0;
         void *bank = load_asset(pack, "BGM_VAN.BIN", &size);
@@ -201,6 +171,9 @@ void vf3_port_audio_tick(vf3_port_audio *audio, const vf3_native_fight *fight)
     const bool title = fight->phase == VF3_NATIVE_TITLE;
     if (audio->title_music != title) {
         audio->title_music = title;
+        if (audio->stream)
+            SDL_ClearAudioStream(audio->stream);
+        audio->submitted_frames = 0;
         audio->music_frame = 0;
         audio->music_gain = 0.0f;
         if (title && audio->opening)
@@ -269,8 +242,27 @@ void vf3_port_audio_pump(vf3_port_audio *audio)
     while (queued >= 0 && queued < (int)sizeof block * 2) {
         vf3_port_audio_mix(audio, block, SDL_arraysize(block) / 2);
         if (!SDL_PutAudioStreamData(audio->stream, block, sizeof block)) return;
+        audio->submitted_frames += SDL_arraysize(block) / 2;
         queued += (int)sizeof block;
     }
+}
+
+uint64_t vf3_port_audio_opening_duration(const vf3_port_audio *audio)
+{
+    return audio->opening ? dtpk_player_duration_frames(audio->opening)
+                          : audio->clips[TITLE_MUSIC].frames;
+}
+
+bool vf3_port_audio_played_frames(const vf3_port_audio *audio, uint64_t *frames)
+{
+    if (!audio->stream)
+        return false;
+    const int queued = SDL_GetAudioStreamQueued(audio->stream);
+    if (queued < 0)
+        return false;
+    const uint64_t pending = (unsigned)queued / (2 * sizeof(float));
+    *frames = audio->submitted_frames - SDL_min(audio->submitted_frames, pending);
+    return true;
 }
 
 void vf3_port_audio_close(vf3_port_audio *audio)

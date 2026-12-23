@@ -11,6 +11,7 @@ src/fight/vf3_boot_adapter.c with the repo's translator, rebuilds and repeats.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -18,10 +19,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WATCH = ROOT / 'extract' / 'analysis' / 'gen_translate_watch.txt'
+sys.path.insert(0, str(ROOT / 'tools'))
+from flycast_env import with_flycast_runtime
 
 
 def run(cmd, **kw):
-    return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, **kw)
+    env = with_flycast_runtime(kw.pop('env', dict(os.environ)))
+    return subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, **kw)
 
 
 def main() -> int:

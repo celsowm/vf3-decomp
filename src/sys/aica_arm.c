@@ -22,6 +22,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "sys/env_cache.h"
+
+VF3_DEFINE_ENV_FLAG(arm_ring_log, "VF3_ARMRING")
+VF3_DEFINE_ENV_FLAG(aica_log, "VF3_AICALOG")
+VF3_DEFINE_ENV_FLAG(ctx_log, "VF3_CTXLOG")
 
 /* ---- optional one-shot write trace, for the live-runtime diagnostic
  * (tests/aica_live_replay.c).  A normal run never touches it: the buffer is
@@ -244,7 +249,7 @@ static uint32_t arm_bus_read(void *context, uint32_t address, unsigned size)
     if (address < AICA_ARM_REG_BASE) {
         uint32_t v = ram_read(a->model->ram, address, size);
         if (((v && address >= 0x400u && address < 0x500u) || a->cpu.last_pc == 0x1108u) &&
-            getenv("VF3_ARMRING"))
+            arm_ring_log())
             fprintf(stderr, "aica arm rd %04x = %08x / %u pc %04x sample %llu\n",
                     address, v, size, a->cpu.last_pc, (unsigned long long)a->samples);
         return v;
@@ -271,7 +276,7 @@ static void arm_register_write(vf3_aica_arm *a, uint32_t address, uint32_t value
      * start-up; neither says anything about a voice.  A channel register that
      * is given a value, and any write outside the timer/interrupt block, is
      * what the trace is for. */
-    if (getenv("VF3_AICALOG") &&
+    if (aica_log() &&
         (offset < 0x2000u ? value != 0u : offset < 0x2800u || offset >= 0x3000u))
         fprintf(stderr, "aica arm wr %04x = %08x / %u\n", offset, value, size);
     vf3_aica_arm_note_write(a, offset, value, size);
@@ -284,7 +289,7 @@ static void arm_bus_write(void *context, uint32_t address, uint32_t value, unsig
     if (address < AICA_ARM_REG_BASE) {
         if ((address == 0x44u || address == 0xb4u || address == 0xa20au ||
              (address >= 0xc300u && address < 0xc400u && !(address & 0x1fu))) &&
-            getenv("VF3_ARMRING"))
+            arm_ring_log())
             fprintf(stderr, "aica arm wr %04x = %08x / %u pc %04x sample %llu\n",
                     address, value, size, a->cpu.last_pc, (unsigned long long)a->samples);
         /* The music context table (0xc300) is what the A9/AB/BGM track walker
@@ -295,10 +300,10 @@ static void arm_bus_write(void *context, uint32_t address, uint32_t value, unsig
          * records are watched through the periodic mix-report dump instead,
          * so this hook stays quiet (the sequencer writes its streams every
          * sample and would flood it). */
-        if (getenv("VF3_CTXLOG") && address >= 0xC300u && address < 0xC400u)
+        if (ctx_log() && address >= 0xC300u && address < 0xC400u)
             fprintf(stderr, "ctx wr %04x = %08x / %u pc %04x\n",
                     address, value, size, a->cpu.last_pc);
-        if (getenv("VF3_CTXLOG") && a->cpu.last_pc >= 0x698cu &&
+        if (ctx_log() && a->cpu.last_pc >= 0x698cu &&
             a->cpu.last_pc <= 0x6a30u)
             fprintf(stderr, "commit wr %04x = %08x / %u pc %04x\n",
                     address, value, size, a->cpu.last_pc);

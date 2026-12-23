@@ -6629,6 +6629,7 @@ endif()
 
 # SDL3 is optional for replay/library builds. Keep the guest research host and
 # the standalone native port on independent switches.
+option(VF3_NATIVE_PORT "Build the playable native game (vf3port)" OFF)
 option(VF3_SDL3 "Build the guest-based SDL3 research host (vf3sdl)" OFF)
 # Link the RAM executor (dream-recomp's dev interpreter) into vf3sdl and arm
 # the IRQ delivery route through the real SH-4 vector (docs/re/dma2_irq_delivery.md).
@@ -6850,6 +6851,9 @@ add_library(vf3nativeview STATIC
     src/native/scene_walk.c
     src/native/slot_claim.c
     src/native/table_probe.c
+    src/native/cpu_ai.c
+    src/native/cpu_ai_decide.c
+    src/native/motion_header.c
     src/native/counter_select.c
     src/native/byte_color.c
     src/native/tenpp_fill.c
@@ -7778,6 +7782,9 @@ if (VF3_NATIVE_PORT)
         src/host/native_port_hud.c src/host/native_port_sprites.c
         src/host/native_port_title_card.c src/host/native_port_menu.c src/host/native_port_select.c)
     target_link_libraries(vf3port PRIVATE vf3nativeview vf3assetpack vf3dtpkplayer)
+    add_executable(vf3motionpairaudit tools/native_motion_pair_audit.c src/host/native_port_assets.c)
+    target_include_directories(vf3motionpairaudit PRIVATE src/host)
+    target_link_libraries(vf3motionpairaudit PRIVATE vf3nativeview vf3assetpack)
     add_executable(vf3nativeinputtest tests/native_port_input_replay.c src/host/native_port_input.c)
     target_include_directories(vf3nativeinputtest PRIVATE src/host)
     target_link_libraries(vf3nativeinputtest PRIVATE vf3nativeview)
@@ -7891,6 +7898,37 @@ if (VF3_NATIVE_PORT)
                 VERBATIM)
             add_custom_target(vf3_title_travel DEPENDS "${VF3_ASSET_ARCHIVE}.title-travel")
             add_dependencies(vf3port vf3_title_travel)
+        endif()
+        set(VF3_TITLE_FACE_A "${CMAKE_SOURCE_DIR}/extract/analysis/intro_face_selector0/run.log")
+        set(VF3_TITLE_FACE_B "${CMAKE_SOURCE_DIR}/extract/analysis/intro_face_selector1/run.log")
+        set(VF3_TITLE_FACE_DRAWS "${CMAKE_SOURCE_DIR}/extract/analysis/intro_face_draw_boundaries/reference_draws.txt")
+        set(VF3_TITLE_FACE_STATES "${CMAKE_SOURCE_DIR}/extract/analysis/st01_oracle_view_v1/data")
+        file(GLOB VF3_TITLE_FACE_STATES_FOUND CONFIGURE_DEPENDS
+            "${VF3_TITLE_FACE_STATES}/vf3_5.state" "${VF3_TITLE_FACE_STATES}/vf3_10.state"
+            "${VF3_TITLE_FACE_STATES}/vf3_12.state" "${VF3_TITLE_FACE_STATES}/vf3_15.state"
+            "${VF3_TITLE_FACE_STATES}/vf3_18.state" "${VF3_TITLE_FACE_STATES}/vf3_22.state")
+        list(LENGTH VF3_TITLE_FACE_STATES_FOUND VF3_TITLE_FACE_STATE_COUNT)
+        if (VF3_TITLE_FACE_STATE_COUNT EQUAL 6 AND EXISTS "${VF3_TITLE_TRAVEL_CLOCK}"
+            AND EXISTS "${VF3_TITLE_FACE_A}" AND EXISTS "${VF3_TITLE_FACE_B}"
+            AND EXISTS "${VF3_TITLE_FACE_DRAWS}" AND EXISTS "${VF3_TITLE_TRAVEL_IMAGE}")
+            file(GLOB VF3_TITLE_FACE_MODELS CONFIGURE_DEPENDS "${VF3_EXTRACTED_ASSETS}/MKAO_*.POL")
+            add_custom_command(
+                OUTPUT "${VF3_ASSET_ARCHIVE}.title-face"
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/title_faces.py"
+                        --clock "${VF3_TITLE_TRAVEL_CLOCK}" --actors "${VF3_TITLE_FACE_A}" "${VF3_TITLE_FACE_B}"
+                        --savestates "${VF3_TITLE_FACE_STATES}" --draws "${VF3_TITLE_FACE_DRAWS}"
+                        --game-data "${VF3_EXTRACTED_ASSETS}" --output "${VF3_ASSET_ARCHIVE}.title-face"
+                DEPENDS "${VF3_TITLE_TRAVEL_CLOCK}" "${VF3_TITLE_TRAVEL_IMAGE}"
+                        "${VF3_TITLE_FACE_A}" "${VF3_TITLE_FACE_B}" "${VF3_TITLE_FACE_DRAWS}"
+                        ${VF3_TITLE_FACE_STATES_FOUND} ${VF3_TITLE_FACE_MODELS}
+                        "${CMAKE_SOURCE_DIR}/tools/title_faces.py"
+                        "${CMAKE_SOURCE_DIR}/tools/title_travel.py"
+                        "${CMAKE_SOURCE_DIR}/tools/title_head_parts.py"
+                        "${CMAKE_SOURCE_DIR}/tools/flycast_ram.py"
+                COMMENT "Building the opening facial animation track"
+                VERBATIM)
+            add_custom_target(vf3_title_face DEPENDS "${VF3_ASSET_ARCHIVE}.title-face")
+            add_dependencies(vf3port vf3_title_face)
         endif()
         set(VF3_TITLE_SPRITE_CAPTURE "${CMAKE_SOURCE_DIR}/extract/analysis/intro_portraits_ref")
         set(VF3_TITLE_SPRITE_TA "${VF3_TITLE_SPRITE_CAPTURE}/reference_ta.bin")
@@ -8139,6 +8177,9 @@ add_port_test(vf3vmucmdname tests/vmu_cmd_name_replay.c)
 add_port_test(vf3fdiv tests/fdiv_replay.c)
 add_port_test(vf3fdivoracle tests/fdiv_oracle.c)
 add_port_test(vf3tableprobe tests/table_probe_replay.c)
+add_executable(vf3cpuai tests/cpu_ai_replay.c)
+target_link_libraries(vf3cpuai PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3cpuai PRIVATE src/fight src/native)
 add_port_test(vf3tableprobeoracle tests/table_probe_oracle.c)
 add_port_test(vf3tenppfill tests/tenpp_fill_replay.c)
 add_port_test(vf3tenppfilloracle tests/tenpp_fill_oracle.c)

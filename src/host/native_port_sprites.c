@@ -136,7 +136,7 @@ bool vf3_port_sprites_load(vf3_port_sprites *sprites, SDL_Renderer *renderer,
 #endif
 }
 
-bool vf3_port_sprites_has_frame(const vf3_port_sprites *sprites, uint64_t frame)
+static bool vf3_port_sprites_has_frame(const vf3_port_sprites *sprites, uint64_t frame)
 {
     return frame < sprites->frame_count &&
            read_word(sprites->frames + 4u * (size_t)frame) !=

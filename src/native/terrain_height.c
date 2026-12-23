@@ -4,9 +4,12 @@
 #include "terrain_flat.h"
 #include "terrain_ext.h"
 #include "aim_math.h"
+#include "matrix.h"
+#include "sin_cos.h"
 #include <fenv.h>
 #include <math.h>
 #include <stdint.h>
+#include <string.h>
 
 #define R(n) (a->r[n])
 #define F(n) (a->fr[n])
@@ -118,6 +121,54 @@ static int within_region(float coordinate, float center, float size)
     return upper < 0.01f && lower > -0.01f;
 }
 
+void vf3_st0b_platforms_init(vf3_st0b_platform platforms[VF3_ST0B_PLATFORM_COUNT])
+{
+    /* The constructor at 0x8C087CDC copies these records from 0x0C0F5F88. */
+    static const struct {
+        float origin[3], size_xz[2];
+    } regions[VF3_ST0B_PLATFORM_COUNT] = {
+        {{0, 0x1.6e147ap+1f, 1}, {0x1.541062p+3f, 0x1.090624p+2f}},
+        {{-0x1.ccccccp-1f, 0x1.651eb8p+1f, -0x1.466666p+1f}, {0x1.12d916p+3f, 0x1.a41892p+1f}},
+        {{-0x1.ceb85p+2f, 0x1.6e147ap+1f, -0x1.051eb8p-1f}, {0x1.d10624p+1f, 0x1.cf8d4ep+2f}},
+        {{0x1.c99998p+2f, 0x1.6e147ap+1f, 0x1.266666p+0f}, {0x1.da3d7p+1f, 0x1.090624p+2f}},
+        {{0x1.866666p+2f, 0x1.6e147ap+1f, -0x1.266666p+2f}, {0x1.6fef9cp+2f, 0x1.d81062p+2f}},
+        {{-0x1.633332p+2f, 0x1.6e147ap+1f, -0x1.9p+2f}, {0x1.bfae14p+2f, 0x1.060418p+2f}},
+        {{0x1.0a3d7p-1f, 0x1.7d70a2p+1f, -0x1.951eb8p+2f}, {0x1.4e872ap+2f, 0x1.060418p+2f}},
+        {{0, 0x1.ap+1f, 0x1.670a3cp+2f}, {0x1.1f70a2p+4f, 0x1.2e24dcp+2f}},
+    };
+    for (unsigned slot = 0; slot < VF3_ST0B_PLATFORM_COUNT; ++slot) {
+        vf3_st0b_platform *platform = &platforms[slot];
+        vf3_native_matrix_identity(platform->matrix);
+        memcpy(platform->origin, regions[slot].origin, sizeof platform->origin);
+        memcpy(platform->matrix + 12, platform->origin, sizeof platform->origin);
+        memcpy(platform->size_xz, regions[slot].size_xz, sizeof platform->size_xz);
+    }
+}
+
+void vf3_st0b_motion_init(vf3_st0b_motion *motion)
+{
+    memset(motion, 0, sizeof *motion);
+    vf3_st0b_platforms_init(motion->platforms);
+    for (unsigned slot = 0; slot < VF3_ST0B_PLATFORM_COUNT; ++slot)
+        motion->regions[slot].torque_x = 1.0f;
+}
+
+static float st0b_sin(uint16_t angle)
+{
+    vf3_native_aim a = {.fpscr = 0x240001u, .r = {[4] = angle}};
+    vf3_native_sin_u16(&a);
+    return a.fr[0];
+}
+
+static float st0b_cos(uint16_t angle)
+{
+    float stack_word;
+    vf3_native_aim a = {.ram = &stack_word, .ram_bytes = sizeof stack_word,
+                        .fpscr = 0x240001u, .r = {[4] = angle, [15] = sizeof stack_word}};
+    vf3_native_cos_u16(&a);
+    return a.fr[0];
+}
+
 static unsigned platform_at(const vf3_st0b_platform platforms[VF3_ST0B_PLATFORM_COUNT],
                             float x, float z)
 {
@@ -128,6 +179,112 @@ static unsigned platform_at(const vf3_st0b_platform platforms[VF3_ST0B_PLATFORM_
             return i;
     }
     return VF3_ST0B_PLATFORM_COUNT;
+}
+
+static void apply_vertical_force(vf3_st0b_region_motion *region, const float center[3],
+    const float point[3], float reciprocal_mass, float force)
+{
+    /* 0x8C0878E8 integrates the force and (center - point) cross force. */
+    region->vertical_speed = fmaf(reciprocal_mass, force, region->vertical_speed);
+    const float x = center[0] - point[0], z = center[2] - point[2];
+    const float torque_scale = reciprocal_mass * 1.5f;
+    const float torque_x = fmaf(torque_scale, -(z * force), region->torque_x * region->torque_length);
+    const float torque_z = fmaf(torque_scale, x * force, region->torque_z * region->torque_length);
+    const float squared = fmaf(torque_z, torque_z, torque_x * torque_x);
+    const float inverse = squared < 0x1.ad7f28p-24f ? 0.0f : 1.0f / sqrtf(squared);
+    region->torque_x = torque_x * inverse;
+    region->torque_z = torque_z * inverse;
+    region->torque_length = squared * inverse;
+}
+
+static void platform_rotate(float matrix[16], const vf3_st0b_region_motion *region)
+{
+    /* 0x8C08779C aligns the torque axis, applies a 16-bit turn, then
+     * undoes the alignment. Vertical forces keep the torque in the XZ plane. */
+    const uint16_t turn = (uint16_t)(int)(512.0f * region->torque_length);
+    const float sine = st0b_sin(turn);
+    const float cosine = st0b_cos(turn);
+    const float x = region->torque_x, z = region->torque_z;
+    if (x * x < 0x1.0624dcp-10f) {
+        const float signed_sine = z < 0.0f ? -sine : sine;
+        matrix[0] = cosine;
+        matrix[1] = -signed_sine;
+        matrix[2] = 0.0f;
+        matrix[4] = signed_sine;
+        matrix[5] = cosine;
+        matrix[6] = 0.0f;
+        matrix[8] = 0.0f;
+        matrix[9] = 0.0f;
+        matrix[10] = 1.0f;
+    } else {
+        const float cross = (1.0f - cosine) * x * z;
+        matrix[0] = fmaf(1.0f - cosine, x * x, cosine);
+        matrix[1] = -z * sine;
+        matrix[2] = cross;
+        matrix[4] = z * sine;
+        matrix[5] = cosine;
+        matrix[6] = -x * sine;
+        matrix[8] = cross;
+        matrix[9] = x * sine;
+        matrix[10] = fmaf(1.0f - cosine, z * z, cosine);
+    }
+}
+
+void vf3_st0b_motion_step(vf3_st0b_motion *motion, const vf3_st0b_load *loads, size_t load_count)
+{
+    /* Corner depth feeds 0x8C0879DA's traveling wave, then buoyancy
+     * feeds the same force accumulator as contacts with the raft. */
+    static const float mass[VF3_ST0B_PLATFORM_COUNT] = {120, 100, 120, 90, 130, 120, 100, 110};
+    static const float keel[VF3_ST0B_PLATFORM_COUNT] = {
+        -0x1.333332p-2f, -0x1.147aep-2f, -0x1.147aep-2f, -0x1.eb851ep-3f,
+        -0x1.147aep-2f, -0x1.147aep-2f, -0x1.147aep-2f, -0x1.851eb8p-1f
+    };
+    const float decay = 0x1.d70a3cp-1f;
+    const int rounding = fegetround();
+    fesetround(FE_TOWARDZERO);
+    for (size_t i = 0; i < load_count; ++i) {
+        const float *position = loads[i].position;
+        const unsigned slot = platform_at(motion->platforms, position[0], position[2]);
+        if (slot < VF3_ST0B_PLATFORM_COUNT) {
+            const float *center = motion->platforms[slot].matrix + 12;
+            const float point[3] = {position[0], position[1], 2.0f * center[2] - position[2]};
+            apply_vertical_force(&motion->regions[slot], center, point, 1.0f / mass[slot],
+                                 loads[i].force);
+        }
+    }
+    for (unsigned slot = 0; slot < VF3_ST0B_PLATFORM_COUNT; ++slot) {
+        vf3_st0b_platform *platform = &motion->platforms[slot];
+        vf3_st0b_region_motion *region = &motion->regions[slot];
+        const float half_x = platform->size_xz[0] * 0.5f;
+        const float half_z = platform->size_xz[1] * 0.5f;
+        float corners[4][3] = {{-half_x, keel[slot], half_z}, {-half_x, keel[slot], -half_z},
+                               {half_x, keel[slot], -half_z}, {half_x, keel[slot], half_z}};
+        if (slot == VF3_ST0B_PLATFORM_COUNT - 1) {
+            corners[0][0] = corners[1][0] = 0.0f;
+            corners[0][1] = corners[1][1] = -0x1.0f5c28p-1f;
+            corners[0][2] = -0x1.2e24dcp+1f;
+            corners[1][2] = 0x1.2e24dcp+1f;
+            corners[2][1] = corners[3][1] = keel[slot];
+            corners[2][0] = -half_x;
+            corners[3][2] = corners[2][2] = 0.0f;
+        }
+        const float reciprocal_mass = 1.0f / mass[slot];
+        for (unsigned i = 0; i < 4; ++i) {
+            float point[3];
+            vf3_native_matrix_transform_point(platform->matrix, corners[i], point);
+            const uint16_t turn = (uint16_t)(68 * ((int)(point[0] * 100.0f) + motion->phase));
+            const float surface = fmaf(0x1.47ae14p-4f, st0b_sin(turn), 0x1.5eb85p+1f);
+            const float immersion = fmaxf(0.0f, surface - point[1]);
+            const float depth = i == 3 ? immersion : fminf(immersion, -corners[i][1]);
+            apply_vertical_force(region, platform->matrix + 12, point, reciprocal_mass, depth * 1.5f);
+        }
+        region->vertical_speed = fmaf(decay, region->vertical_speed, -0x1.3a92a2p-9f);
+        region->torque_length *= decay;
+        platform->matrix[13] += region->vertical_speed;
+        platform_rotate(platform->matrix, region);
+    }
+    motion->phase = (uint16_t)(motion->phase - 10u);
+    fesetround(rounding);
 }
 
 void vf3_platform_response_preview(vf3_st0b_platform output[VF3_ST0B_PLATFORM_COUNT],

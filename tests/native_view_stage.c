@@ -529,6 +529,768 @@ int check_st01_sky(void)
     return 1;
 }
 
+int check_st0b_motion(void)
+{
+    /* The two directed 0x0C087E04 captures in st0b_platform_tick_exec_cases.
+     * The actor's 79-unit load is shared by the four points marked in +0x14D8. */
+    const float force = -0x1.61e4f6p-9f * (79.0f / 4.0f);
+    const vf3_st0b_load loads[] = {
+        {{-0x1.187ff6p-3f, 0x1.4004d6p+3f, 0x1.b7f664p+1f}, force},
+        {{-0x1.f06ed8p-3f, 0x1.3f8ef4p+3f, 0x1.ae677ep+1f}, force},
+        {{-0x1.a718ccp-4f, 0x1.45d6d6p+3f, 0x1.9dfd54p+1f}, force},
+        {{-0x1.3a33p-2f,   0x1.3f6f40p+3f, 0x1.9883d4p+1f}, force},
+    };
+    static const float expected[2][VF3_ST0B_PLATFORM_COUNT][3] = {
+        {
+            {-0.000383495179f, 0, 2.86587977f},
+            { 0.000286888244f, -2.05222714e-05f, 2.80184889f},
+            { 0, 0, 2.8658905f},
+            { 0, 0, 2.86322713f},
+            {-0.000383495179f, 0, 2.86471963f},
+            {-0.000575242739f, 0, 2.86340904f},
+            { 0.000479368959f, 0, 2.98039651f},
+            {-0.000462904398f, 0.000124555532f, 3.25348234f},
+        }, {
+            {-0.000287621369f, 0, 2.86376047f},
+            { 0.000383495179f, 0, 2.79947305f},
+            {-0.000191747589f, 0, 2.86560345f},
+            { 0.000287621369f, 0, 2.86352539f},
+            { 0, 0, 2.86498046f},
+            {-0.000671116519f, 0, 2.86492467f},
+            { 0.000287621369f, 0, 2.97938633f},
+            {-0.000363024446f, 0.000123619611f, 3.25580788f},
+        }
+    };
+    const unsigned components[] = {1, 6, 13};
+    float max_error = 0.0f;
+    bool matches = true;
+    for (unsigned sample = 0; sample < SDL_arraysize(expected); ++sample) {
+        vf3_st0b_motion motion;
+        vf3_st0b_motion_init(&motion);
+        motion.phase = (uint16_t)(100u * sample);
+        vf3_st0b_motion_step(&motion, loads, SDL_arraysize(loads));
+        if (motion.phase != (uint16_t)(100u * sample - 10u))
+            return 0;
+        for (unsigned slot = 0; slot < VF3_ST0B_PLATFORM_COUNT; ++slot) {
+            for (size_t axis = 0; axis < SDL_arraysize(components); ++axis) {
+                const float got = motion.platforms[slot].matrix[components[axis]];
+                const float want = expected[sample][slot][axis];
+                max_error = fmaxf(max_error, fabsf(got - want));
+                if (fabsf(got - want) > 0.000002f) {
+                    fprintf(stderr, "ST0B case %u slot %u matrix[%u]: %.9g vs %.9g\n",
+                            sample + 1, slot, components[axis], got, want);
+                    matches = false;
+                }
+            }
+        }
+    }
+    if (matches)
+        printf("ST0B: 16 platform updates, maximum matrix sample error %.3g\n", max_error);
+    return matches;
+}
+
+int check_st07_glass(void)
+{
+    vf3_st07_glass glass = {0};
+    const float outside[][2] = {{0.5f, -0x1.5b17fcp+1f - 0.501f}};
+    const float boundary[][2] = {{0.5f, -0x1.5b17fcp+1f - 0.5f}};
+    const float second[][2] = {{0, 0x1.92e11cp+2f}};
+    vf3_stage_st07_glass_step(&glass, outside, 1);
+    for (unsigned i = 0; i < VF3_ST07_PANEL_COUNT; ++i)
+        if (glass.age[i])
+            return 0;
+    vf3_stage_st07_glass_step(&glass, boundary, 1);
+    for (unsigned age = 1; age <= 16; ++age) {
+        if (glass.age[2] != age)
+            return 0;
+        vf3_stage_st07_glass_step(&glass, NULL, 0);
+    }
+    vf3_stage_st07_glass_step(&glass, second, 1);
+    for (unsigned i = 0; i < VF3_ST07_PANEL_COUNT; ++i) {
+        const unsigned expected = i == 2 ? 16 : i == 10 ? 1 : 0;
+        if (glass.age[i] != expected)
+            return 0;
+    }
+    return 1;
+}
+
+int check_st0d_stage(void)
+{
+    /* ST0D Training TA 1638, draw caller 0x0C0C59E2. */
+    const vf3_camera_filter camera = {.yaw = 8156, .pitch = 0, .lens = 8538};
+    vf3_stage_sky_sprite sprites[VF3_STAGE_SKY_MAX_SPRITES], rows[VF3_ST0D_SKY_ROWS];
+    const size_t count = vf3_stage_sky(0x0d, &camera, 0, 640, sprites);
+    if (count != 3 || fabsf(sprites[0].y - 278.0f) > .001f) {
+        fprintf(stderr, "ST0D sky count %zu or border is different\n", count);
+        return 0;
+    }
+    static const uint8_t displacements[] = {
+        8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 7, 8, 9, 9,
+        10, 8, 8, 8, 5, 6, 5, 7, 11, 11, 8, 8, 8, 8
+    };
+    const size_t row_count = vf3_stage_st0d_sky_rows(sprites[1], 201, rows);
+    if (row_count != SDL_arraysize(displacements)) {
+        fprintf(stderr, "ST0D sky generated %zu rows, expected %zu\n",
+                row_count, SDL_arraysize(displacements));
+        return 0;
+    }
+    for (size_t i = 0; i < SDL_arraysize(displacements); ++i) {
+        if (fabsf(rows[i].x - (-642.42f + displacements[i])) > .001f ||
+            rows[i].y != -7.0f + 10.0f * i || rows[i].height != 10.0f ||
+            rows[i].v_start != 1.0f - (i + 6) / 128.0f ||
+            rows[i].v_end != 1.0f - (i + 7) / 128.0f) {
+            fprintf(stderr, "ST0D sky row %zu: x %.6f y %.6f v %.6f..%.6f\n",
+                    i, rows[i].x, rows[i].y, rows[i].v_start, rows[i].v_end);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int check_st09_sky(void)
+{
+    /* Akira–Pai in Normal Mode, TA 824. Compare the three sprite packets
+     * using the visible camera and atlas endpoints from that capture. */
+    const vf3_camera_filter camera = {.yaw = -8191, .pitch = -120, .lens = 8538};
+    static const vf3_stage_sky_sprite expected[] = {
+        {0.0f, 328.0f, 1279.68f, 170.0f, .96875f, .71875f, .7109375f},
+        {-1118.43f, -37.0f, 1279.68f, 370.0f, .96875f, .99609375f, .7109375f},
+        {159.96f, -37.0f, 1279.68f, 370.0f, .96875f, .99609375f, .7109375f},
+    };
+    vf3_stage_sky_sprite sprites[4];
+    if (vf3_stage_st09_sky(&camera, sprites) != SDL_arraysize(expected))
+        return 0;
+    for (size_t i = 0; i < SDL_arraysize(expected); ++i) {
+        const vf3_stage_sky_sprite got = sprites[i], want = expected[i];
+        if (fabsf(got.x - want.x) > .002f || got.y != want.y ||
+            fabsf(got.width - want.width) > .002f || got.height != want.height ||
+            got.u_end != want.u_end || got.v_start != want.v_start || got.v_end != want.v_end ||
+            got.texture_page != want.texture_page || got.nearest != want.nearest) {
+            fprintf(stderr, "ST09 sky sprite %zu differs from Flycast\n", i);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static bool check_stage_draw(FILE *capture, unsigned slot, const float matrix[16],
+                             float *max_error, float tolerance)
+{
+    unsigned expected_slot;
+    if (fscanf(capture, "%u", &expected_slot) != 1)
+        return false;
+    for (size_t word = 0; word < 16; ++word) {
+        float expected;
+        if (fscanf(capture, "%f", &expected) != 1 || !isfinite(expected))
+            return false;
+        *max_error = fmaxf(*max_error, fabsf(matrix[word] - expected));
+    }
+    if (slot != expected_slot || *max_error > tolerance) {
+        fprintf(stderr, "slot %u/%u, matrix error %.4g\n", slot, expected_slot, *max_error);
+        return false;
+    }
+    return true;
+}
+
+int check_st0d_sand_init(const char *path)
+{
+    FILE *capture = fopen(path, "r");
+    if (!capture)
+        return 0;
+    vf3_st0d_sand sand;
+    unsigned seed;
+    bool ok = fscanf(capture, "%u", &seed) == 1;
+    if (ok)
+        vf3_stage_st0d_sand_init(&sand, seed);
+    for (unsigned i = 0; ok && i < VF3_ST0D_SAND_COUNT; ++i) {
+        const vf3_st0d_cloud *cloud = &sand.clouds[i];
+        float x, z;
+        unsigned age, bank;
+        ok = fscanf(capture, "%f%f%u%u", &x, &z, &age, &bank) == 4 &&
+            cloud->x == x && cloud->z == z && cloud->age == age &&
+            cloud->ticks == 0 && cloud->yaw == 0 && cloud->slot == -1 &&
+            cloud->initial_bank == (bank != 0);
+        if (!ok)
+            fprintf(stderr, "ST0D constructor cloud %u differs\n", i);
+    }
+    if (ok)
+        printf("ST0D: all %u emitter positions and random ages match initialization\n",
+               VF3_ST0D_SAND_COUNT);
+    fclose(capture);
+    return ok;
+}
+
+int check_st0d_sand(const char *path, const char *cli_path)
+{
+    FILE *capture = fopen(path, "r");
+    if (!capture)
+        return 0;
+    size_t cli_size = 0, visible = 0;
+    void *cli = SDL_LoadFile(cli_path, &cli_size);
+    vf3_stage_heightmap terrain;
+    vf3_st0d_sand sand;
+    float max_error = 0;
+    unsigned frames;
+    bool ok = false;
+    if (!cli || !vf3_stage_heightmap_open(&terrain, 13, cli, cli_size) ||
+        fscanf(capture, "%u", &frames) != 1 || !frames)
+        goto done;
+    for (unsigned frame = 0; frame < frames; ++frame) {
+        vf3_camera_filter camera = {0};
+        unsigned hold;
+        if (fscanf(capture, "%f%f%hd%u", &camera.eye[0], &camera.eye[2], &camera.yaw, &hold) != 4)
+            goto done;
+        if (frame)
+            vf3_stage_st0d_sand_step(&sand, &camera, hold != 0);
+        for (unsigned i = 0; i < VF3_ST0D_SAND_COUNT; ++i) {
+            vf3_st0d_cloud expected = {0};
+            unsigned initial;
+            if (fscanf(capture, "%f%f%hu%hu%hu%hd%u", &expected.x, &expected.z,
+                       &expected.age, &expected.ticks, &expected.yaw, &expected.slot, &initial) != 7)
+                goto done;
+            expected.initial_bank = initial != 0;
+            vf3_st0d_cloud *cloud = &sand.clouds[i];
+            if (frame == 0)
+                *cloud = expected;
+            if (cloud->x != expected.x || cloud->z != expected.z ||
+                cloud->age != expected.age || cloud->ticks != expected.ticks ||
+                cloud->yaw != expected.yaw || cloud->slot != expected.slot ||
+                cloud->initial_bank != expected.initial_bank) {
+                fprintf(stderr, "ST0D frame %u, cloud %u: age %u/%u, yaw %u/%u, slot %d/%d, "
+                        "position %.8g/%.8g %.8g/%.8g\n", frame, i, cloud->age, expected.age,
+                        cloud->yaw, expected.yaw, cloud->slot, expected.slot,
+                        cloud->x, expected.x, cloud->z, expected.z);
+                goto done;
+            }
+        }
+        for (unsigned i = 0; i < VF3_ST0D_SAND_COUNT; ++i) {
+            float matrix[16];
+            const vf3_st0d_cloud *cloud = &sand.clouds[i];
+            if (!vf3_stage_st0d_cloud_matrix(cloud, &terrain, matrix))
+                continue;
+            if (!check_stage_draw(capture, (unsigned)cloud->slot, matrix, &max_error, 8e-6f)) {
+                fprintf(stderr, "ST0D frame %u, cloud %u matrix\n", frame, i);
+                goto done;
+            }
+            ++visible;
+        }
+    }
+    printf("ST0D: %u emitter states and %zu matrices, maximum matrix error %.4g\n",
+           frames * VF3_ST0D_SAND_COUNT, visible, max_error);
+    ok = true;
+done:
+    SDL_free(cli);
+    fclose(capture);
+    return ok;
+}
+
+int check_st0d_dust(const char *path, const char *cli_path)
+{
+    FILE *capture = fopen(path, "r");
+    if (!capture)
+        return 0;
+    size_t cli_size = 0, visible = 0;
+    void *cli = SDL_LoadFile(cli_path, &cli_size);
+    vf3_stage_heightmap terrain;
+    vf3_st0d_dust dust;
+    unsigned frames, kinds[2], capacity;
+    float max_error = 0;
+    bool ok = false;
+    if (!cli || !vf3_stage_heightmap_open(&terrain, 13, cli, cli_size) ||
+        fscanf(capture, "%u%u%u%u", &frames, &kinds[0], &kinds[1], &capacity) != 4 ||
+        !frames || capacity > VF3_ST0D_DUST_CAPACITY)
+        goto done;
+    const uint8_t roster[2] = {(uint8_t)kinds[0], (uint8_t)kinds[1]};
+    vf3_stage_st0d_dust_init(&dust, roster);
+    if (capacity != dust.capacity)
+        goto done;
+    for (unsigned i = 0; i < 2; ++i) {
+        vf3_st0d_dust_actor *actor = &dust.actors[i];
+        unsigned above;
+        if (fscanf(capture, "%f%f%f%f%f%f%u", &actor->shoes[0][0], &actor->shoes[0][1],
+                   &actor->shoes[0][2], &actor->shoes[1][0], &actor->shoes[1][1],
+                   &actor->shoes[1][2], &above) != 7)
+            goto done;
+        actor->above_ground = above != 0;
+    }
+    for (unsigned frame = 0; frame < frames; ++frame) {
+        float joints[2][3][3];
+        unsigned expected_seed, expected_delay;
+        if (fscanf(capture, "%u%u", &expected_seed, &expected_delay) != 2)
+            goto done;
+        for (unsigned actor = 0; actor < 2; ++actor)
+            for (unsigned joint = 0; joint < 3; ++joint)
+                if (fscanf(capture, "%f%f%f", &joints[actor][joint][0],
+                           &joints[actor][joint][1], &joints[actor][joint][2]) != 3)
+                    goto done;
+        if (frame) {
+            vf3_stage_st0d_dust_step(&dust, &terrain, joints);
+        } else {
+            dust.random = expected_seed;
+            dust.delay = (uint16_t)expected_delay;
+        }
+        if (dust.random != expected_seed || dust.delay != expected_delay) {
+            fprintf(stderr, "ST0D dust frame %u: seed %08x/%08x, delay %u/%u\n",
+                    frame, dust.random, expected_seed, dust.delay, expected_delay);
+            goto done;
+        }
+        for (unsigned i = 0; i < capacity; ++i) {
+            vf3_st0d_dust_particle expected = {0};
+            unsigned flags;
+            if (fscanf(capture, "%u", &flags) != 1)
+                goto done;
+            expected.flags = (uint8_t)flags;
+            if (flags && fscanf(capture, "%f%f%f%f", &expected.position[0], &expected.position[1],
+                                &expected.position[2], &expected.life) != 4)
+                goto done;
+            vf3_st0d_dust_particle *actual = &dust.particles[i];
+            if (frame == 0)
+                *actual = expected;
+            if (actual->flags != flags ||
+                (flags && (fabsf(actual->life - expected.life) > 1e-5f ||
+                    fabsf(actual->position[0] - expected.position[0]) > 2e-6f ||
+                    fabsf(actual->position[1] - expected.position[1]) > 2e-6f ||
+                    fabsf(actual->position[2] - expected.position[2]) > 2e-6f))) {
+                fprintf(stderr, "ST0D dust frame %u, particle %u: flags %u/%u, life %.7g/%.7g, "
+                        "position (%.7g %.7g %.7g)/(%.7g %.7g %.7g)\n", frame, i,
+                        actual->flags, flags, actual->life, expected.life,
+                        actual->position[0], actual->position[1], actual->position[2],
+                        expected.position[0], expected.position[1], expected.position[2]);
+                goto done;
+            }
+        }
+        for (unsigned i = 0; i < capacity; ++i) {
+            const vf3_st0d_dust_particle *particle = &dust.particles[i];
+            if (!(particle->flags & 1u))
+                continue;
+            float matrix[16];
+            vf3_native_matrix_euler_z_y_x(0, 0, 0, matrix);
+            memcpy(matrix + 12, particle->position, sizeof particle->position);
+            if (!check_stage_draw(capture, vf3_stage_st0d_dust_slot(particle), matrix,
+                                  &max_error, 2e-6f)) {
+                fprintf(stderr, "ST0D dust frame %u, particle %u matrix\n", frame, i);
+                goto done;
+            }
+            ++visible;
+        }
+    }
+    printf("ST0D: %zu dust matrices over %u ticks, maximum matrix error %.4g\n",
+           visible, frames, max_error);
+    ok = true;
+done:
+    SDL_free(cli);
+    fclose(capture);
+    return ok;
+}
+
+int check_st09_birds(const char *path)
+{
+    FILE *capture = fopen(path, "r");
+    if (!capture)
+        return 0;
+    vf3_st09_flock flock;
+    vf3_stage_st09_flock_init(&flock);
+    unsigned steps, frames;
+    const float roots[2][3] = {{0, 0, 0}, {0, 0, 0}};
+    const float eye[3] = {0};
+    float max_error = 0;
+    bool ok = false;
+    if (fscanf(capture, "%u%u", &steps, &frames) != 2 || steps >= 128 || !frames)
+        goto done;
+    for (unsigned tick = 0; tick < steps; ++tick)
+        vf3_stage_st09_flock_step(&flock, roots, eye);
+    for (unsigned frame = 0; frame < frames; ++frame) {
+        for (size_t i = 0; i < VF3_ST09_BIRD_COUNT; ++i) {
+            float matrix[16];
+            const vf3_st09_bird *bird = &flock.birds[i];
+            vf3_native_matrix_euler_z_y_x(0, bird->yaw, 0, matrix);
+            memcpy(matrix + 12, bird->position, sizeof bird->position);
+            if (!check_stage_draw(capture, vf3_stage_st09_bird_slot(bird), matrix, &max_error, 2e-6f)) {
+                fprintf(stderr, "ST09 bird %zu, frame %u\n", i, frame);
+                goto done;
+            }
+        }
+        vf3_stage_st09_flock_step(&flock, roots, eye);
+    }
+    printf("ST09: %u bird submissions, maximum matrix error %.4g\n",
+           frames * VF3_ST09_BIRD_COUNT, max_error);
+    ok = true;
+done:
+    fclose(capture);
+    return ok;
+}
+
+int check_st0b_water(const char *path)
+{
+    FILE *capture = fopen(path, "r");
+    if (!capture)
+        return 0;
+    unsigned tick, frames;
+    float max_error = 0;
+    bool ok = false;
+    if (fscanf(capture, "%u%u", &tick, &frames) != 2 || !frames)
+        goto done;
+    for (unsigned frame = 0; frame < frames; ++frame) {
+        vf3_st0b_water_draw draws[VF3_ST0B_WATER_DRAWS];
+        vf3_stage_st0b_water_draws((uint64_t)tick + frame, draws);
+        for (size_t i = 0; i < SDL_arraysize(draws); ++i) {
+            float matrix[16];
+            vf3_native_matrix_euler_z_y_x(draws[i].roll, 0, 0, matrix);
+            memcpy(matrix + 12, draws[i].position, sizeof draws[i].position);
+            if (!check_stage_draw(capture, draws[i].slot, matrix, &max_error, 2e-6f)) {
+                fprintf(stderr, "ST0B water draw %zu, frame %u\n", i, frame);
+                goto done;
+            }
+        }
+    }
+    printf("ST0B: %u water and prop submissions, maximum matrix error %.4g\n",
+           frames * VF3_ST0B_WATER_DRAWS, max_error);
+    ok = true;
+done:
+    fclose(capture);
+    return ok;
+}
+
+int check_st05_leaves(const char *path, const char *archive)
+{
+    FILE *capture = fopen(path, "r");
+    if (!capture)
+        return 0;
+    vf3_asset_pack pack;
+    if (vf3_asset_pack_open(&pack, archive) != 0) {
+        fclose(capture);
+        return 0;
+    }
+    blob cli = {0};
+    vf3_stage_heightmap terrain;
+    unsigned player, opponent, count, samples;
+    float max_error = 0;
+    bool ok = false;
+    if (load(&pack, "ST05.CLI", &cli) != 0 ||
+        !vf3_stage_heightmap_open(&terrain, 5, cli.data, cli.size) ||
+        fscanf(capture, "%u%u%u%u", &player, &opponent, &count, &samples) != 4 ||
+        player > UINT8_MAX || opponent > UINT8_MAX || !samples || samples > count)
+        goto done;
+    const uint8_t kinds[] = {player, opponent};
+    vf3_st05_leaf leaves[VF3_ST05_MAX_LEAVES];
+    if (vf3_stage_st05_leaf_positions(&terrain, kinds, leaves) != count)
+        goto done;
+    for (unsigned sample = 0; sample < samples; ++sample) {
+        unsigned index;
+        if (fscanf(capture, "%u", &index) != 1 || index >= count)
+            goto done;
+        const vf3_st05_leaf *leaf = &leaves[index];
+        const float matrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0,
+                                  leaf->position[0], leaf->position[1], leaf->position[2], 1};
+        if (!check_stage_draw(capture, leaf->slot, matrix, &max_error, 2e-6f)) {
+            fprintf(stderr, "ST05 leaf %u\n", index);
+            goto done;
+        }
+    }
+    printf("ST05: %u resting leaf submissions, maximum matrix error %.4g\n", samples, max_error);
+    ok = true;
+done:
+    release(&cli);
+    vf3_asset_pack_close(&pack);
+    fclose(capture);
+    return ok;
+}
+
+int check_st0f_swimmers(const char *path)
+{
+    FILE *capture = fopen(path, "r");
+    if (!capture)
+        return 0;
+    vf3_st0f_swimmers swimmers = {0};
+    unsigned seed, frames;
+    float max_error = 0;
+    bool ok = false;
+    if (fscanf(capture, "%u%u", &seed, &frames) != 2 || !frames)
+        goto done;
+    swimmers.random = seed;
+    for (size_t i = 0; i < VF3_ST0F_SWIMMER_COUNT; ++i) {
+        vf3_st0f_swimmer *s = &swimmers.swimmers[i];
+        unsigned yaw, pitch, roll, motion, phase, turn;
+        int yaw_step;
+        if (fscanf(capture, "%f%f%f%f%f%f%f%f%u%u%u%d%u%u%u",
+                   &s->position[0], &s->position[1], &s->position[2],
+                   &s->velocity[0], &s->velocity[1], &s->velocity[2],
+                   &s->local_x, &s->vertical_acceleration, &yaw, &pitch, &roll,
+                   &yaw_step, &motion, &phase, &turn) != 15 || phase >= 64)
+            goto done;
+        s->yaw = yaw;
+        s->pitch = pitch;
+        s->roll = roll;
+        s->yaw_step = yaw_step;
+        s->motion = motion;
+        s->phase = phase;
+        s->turn = turn;
+    }
+    for (unsigned frame = 0; frame < frames; ++frame) {
+        for (size_t i = 0; i < VF3_ST0F_SWIMMER_COUNT; ++i) {
+            float matrix[16];
+            const unsigned slot = vf3_stage_st0f_swimmer_pose(&swimmers.swimmers[i], matrix);
+            if (!check_stage_draw(capture, slot, matrix, &max_error, 1.5e-5f)) {
+                fprintf(stderr, "ST0F swimmer %zu, frame %u\n", i, frame);
+                goto done;
+            }
+        }
+        vf3_stage_st0f_swimmers_step(&swimmers);
+    }
+    for (unsigned motion = 0; motion < 8; ++motion) {
+        for (unsigned phase = 0; phase < 64; ++phase) {
+            vf3_st0f_swimmer swimmer = {.motion = motion, .phase = phase};
+            unsigned expected;
+            float matrix[16];
+            if (fscanf(capture, "%u", &expected) != 1 ||
+                vf3_stage_st0f_swimmer_pose(&swimmer, matrix) != expected) {
+                fprintf(stderr, "ST0F selector for motion %u, phase %u differs\n", motion, phase);
+                goto done;
+            }
+        }
+    }
+    printf("ST0F: %u swimmer submissions, maximum matrix error %.4g\n",
+           frames * VF3_ST0F_SWIMMER_COUNT, max_error);
+    ok = true;
+done:
+    fclose(capture);
+    return ok;
+}
+
+int check_st06_water(const char *path)
+{
+    FILE *capture = fopen(path, "r");
+    if (!capture)
+        return 0;
+    unsigned tick, frames;
+    float max_error = 0;
+    bool ok = false;
+    const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    if (fscanf(capture, "%u%u", &tick, &frames) != 2 || !frames)
+        goto done;
+    for (unsigned frame = 0; frame < frames; ++frame) {
+        uint32_t slots[2];
+        vf3_stage_st06_water_slots((uint64_t)tick + frame, slots);
+        for (size_t i = 0; i < SDL_arraysize(slots); ++i)
+            if (!check_stage_draw(capture, slots[i], identity, &max_error, 0)) {
+                fprintf(stderr, "ST06 water bank %zu, frame %u\n", i, frame);
+                goto done;
+            }
+    }
+    printf("ST06: %u water submissions at identity\n", frames * 2u);
+    ok = true;
+done:
+    fclose(capture);
+    return ok;
+}
+
+int check_st02_trains(const char *path)
+{
+    FILE *capture = fopen(path, "r");
+    if (!capture)
+        return 0;
+    unsigned draw_cases, tick_cases;
+    size_t cars_checked = 0;
+    float max_matrix_error = 0, max_motion_error = 0;
+    bool ok = false;
+    if (fscanf(capture, "%u%u", &draw_cases, &tick_cases) != 2 || !draw_cases || !tick_cases)
+        goto done;
+    for (unsigned i = 0; i < draw_cases; ++i) {
+        vf3_st02_trains trains = {0};
+        unsigned center_visible, expected;
+        if (fscanf(capture, "%f%f%f%u%u", &trains.track_z[0], &trains.track_z[1],
+                   &trains.track_z[2], &center_visible, &expected) != 5)
+            goto done;
+        vf3_st02_car cars[VF3_ST02_MAX_CARS];
+        const size_t count = vf3_stage_st02_car_positions(&trains, center_visible != 0, cars);
+        if (count != expected) {
+            fprintf(stderr, "ST02 draw case %u: %zu/%u cars\n", i, count, expected);
+            goto done;
+        }
+        for (size_t car = 0; car < count; ++car) {
+            float matrix[16];
+            vf3_native_matrix_euler_z_y_x(0, cars[car].yaw, 0, matrix);
+            memcpy(matrix + 12, cars[car].position, sizeof cars[car].position);
+            if (!check_stage_draw(capture, 2, matrix, &max_matrix_error, 2e-6f)) {
+                fprintf(stderr, "ST02 draw case %u, car %zu\n", i, car);
+                goto done;
+            }
+        }
+        cars_checked += count;
+    }
+    for (unsigned i = 0; i < tick_cases; ++i) {
+        vf3_st02_trains trains;
+        float expected[VF3_ST02_TRACK_COUNT];
+        unsigned center, outer, next_center, next_outer;
+        if (fscanf(capture, "%u%u%f%f%f%u%u%f%f%f", &center, &outer,
+                   &trains.track_z[0], &trains.track_z[1], &trains.track_z[2],
+                   &next_center, &next_outer, &expected[0], &expected[1], &expected[2]) != 10)
+            goto done;
+        trains.center_tick = center;
+        trains.outer_tick = outer;
+        vf3_stage_st02_trains_step(&trains);
+        for (size_t j = 0; j < SDL_arraysize(expected); ++j)
+            max_motion_error = fmaxf(max_motion_error, fabsf(trains.track_z[j] - expected[j]));
+        if (trains.center_tick != next_center || trains.outer_tick != next_outer || max_motion_error != 0) {
+            fprintf(stderr, "ST02 update case %u: center %u/%u, outer %u/%u, position error %.4g\n",
+                    i, trains.center_tick, next_center, trains.outer_tick, next_outer, max_motion_error);
+            goto done;
+        }
+    }
+    printf("ST02: %zu car matrices (maximum error %.4g), %u train updates (maximum position error %.4g)\n",
+           cars_checked, max_matrix_error, tick_cases, max_motion_error);
+    ok = true;
+done:
+    fclose(capture);
+    return ok;
+}
+
+int check_st06_spray(const char *path)
+{
+    FILE *capture = fopen(path, "r");
+    if (!capture)
+        return 0;
+    vf3_st06_spray spray;
+    unsigned kinds[2], seed, count, next_drift, frames;
+    size_t checked = 0;
+    float max_error = 0;
+    bool ok = false;
+    if (fscanf(capture, "%u%u%u%u%u%u", &kinds[0], &kinds[1], &seed,
+               &count, &next_drift, &frames) != 6 ||
+        count > VF3_ST06_DROPLETS || next_drift >= 10 || !frames)
+        goto done;
+    const uint8_t roster[2] = {(uint8_t)kinds[0], (uint8_t)kinds[1]};
+    vf3_stage_st06_spray_init(&spray, roster, 0);
+    if (spray.droplet_count != count) {
+        fprintf(stderr, "ST06 droplet allowance: %u/%u\n", spray.droplet_count, count);
+        goto done;
+    }
+    spray.random = seed;
+    spray.next_drift = (uint16_t)next_drift;
+    for (unsigned i = 0; i < 10; ++i) {
+        if (fscanf(capture, "%hu", &spray.drift_angle[i]) != 1)
+            goto done;
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        vf3_st06_droplet *drop = &spray.droplets[i];
+        if (fscanf(capture, "%f%f%f%hu", &drop->position[0], &drop->position[1],
+                   &drop->position[2], &drop->drift) != 4 || drop->drift >= 10)
+            goto done;
+    }
+    for (unsigned i = 0; i < VF3_ST06_EMITTERS; ++i) {
+        vf3_st06_emitter *group = &spray.emitters[i];
+        unsigned wait, age;
+        if (fscanf(capture, "%hu%hu%hu%hu%u%u", &group->count, &group->burst_age,
+                   &group->angle, &group->angle_step, &wait, &age) != 6 ||
+            group->count > VF3_ST06_SPLASH_POOL)
+            goto done;
+        group->wait = (uint8_t)wait;
+        group->spawn_age = (uint8_t)age;
+        for (unsigned j = 0; j < group->count; ++j) {
+            vf3_st06_splash *particle = &group->particles[j];
+            unsigned frame, frame_wait, long_spray;
+            if (fscanf(capture, "%f%f%f%f%f%f%hu%u%u%u", &particle->position[0],
+                       &particle->position[1], &particle->position[2], &particle->velocity[0],
+                       &particle->velocity[1], &particle->velocity[2], &particle->life,
+                       &frame, &frame_wait, &long_spray) != 10)
+                goto done;
+            particle->frame = (uint8_t)frame;
+            particle->frame_wait = (uint8_t)frame_wait;
+            particle->long_spray = long_spray != 0;
+        }
+    }
+    float previous_eye[3], previous_wind[2];
+    uint16_t previous_yaw = 0;
+    for (unsigned frame = 0; frame < frames; ++frame) {
+        float eye[3], wind[2];
+        unsigned expected;
+        uint16_t yaw;
+        if (fscanf(capture, "%hu%f%f%f%f%f%u", &yaw, &eye[0], &eye[1], &eye[2],
+                   &wind[0], &wind[1], &expected) != 7)
+            goto done;
+        if (frame)
+            vf3_stage_st06_spray_step(&spray, previous_eye, previous_yaw, previous_wind);
+        memcpy(previous_eye, eye, sizeof previous_eye);
+        memcpy(previous_wind, wind, sizeof previous_wind);
+        previous_yaw = yaw;
+        vf3_st06_spray_draw draws[VF3_ST06_DROPLETS + VF3_ST06_EMITTERS * VF3_ST06_SPLASH_POOL];
+        const size_t actual = vf3_stage_st06_spray_draws(&spray, yaw, draws);
+        if (actual != expected) {
+            fprintf(stderr, "ST06 spray frame %u: %zu/%u draws\n", frame, actual, expected);
+            goto done;
+        }
+        for (size_t i = 0; i < actual; ++i) {
+            float matrix[16];
+            vf3_native_matrix_euler_z_y_x(0, 0, 0, matrix);
+            memcpy(matrix + 12, draws[i].position, sizeof draws[i].position);
+            if (!check_stage_draw(capture, draws[i].slot, matrix, &max_error, 3e-6f)) {
+                fprintf(stderr, "ST06 spray draw %zu, frame %u\n", i, frame);
+                goto done;
+            }
+        }
+        checked += actual;
+    }
+    printf("ST06: %zu spray submissions over %u frames, maximum matrix error %.4g\n",
+           checked, frames, max_error);
+    ok = true;
+done:
+    fclose(capture);
+    return ok;
+}
+
+int check_st04_fire(const char *path)
+{
+    FILE *capture = fopen(path, "r");
+    if (!capture)
+        return 0;
+    vf3_st04_fire fire = {0};
+    unsigned seed, wrap, frames;
+    float eye[3], max_error = 0;
+    size_t checked = 0;
+    bool ok = false;
+    if (fscanf(capture, "%u%u%u%u%u%u%f%f%f", &seed, &fire.next_spawn,
+               &fire.spawn_wait, &wrap, &fire.flame_frame, &frames,
+               &eye[0], &eye[1], &eye[2]) != 9 || !frames)
+        goto done;
+    fire.random = seed;
+    fire.allow_spawn_wrap = wrap != 0;
+    for (size_t i = 0; i < VF3_ST04_SPARK_COUNT; ++i) {
+        vf3_st04_spark *spark = &fire.sparks[i];
+        unsigned phase[2];
+        int step[2];
+        if (fscanf(capture, "%f%f%f%f%f%f%f%f%f%u%u%d%d",
+                   &spark->position[0], &spark->position[1], &spark->position[2],
+                   &spark->rise, &spark->gravity, &spark->size, &spark->shrink,
+                   &spark->height_limit, &spark->drift, &phase[0], &phase[1], &step[0], &step[1]) != 13)
+            goto done;
+        for (size_t axis = 0; axis < 2; ++axis) {
+            spark->phase[axis] = phase[axis];
+            spark->phase_step[axis] = step[axis];
+        }
+    }
+    for (unsigned frame = 0; frame < frames; ++frame) {
+        vf3_st04_fire_draw draws[VF3_ST04_SPARK_COUNT + 1];
+        const size_t count = vf3_stage_st04_fire_draws(&fire, eye, draws);
+        unsigned expected;
+        if (fscanf(capture, "%u", &expected) != 1 || count != expected) {
+            fprintf(stderr, "ST04 mismatched fire submission count in frame %u\n", frame);
+            goto done;
+        }
+        for (size_t draw = 0; draw < count; ++draw)
+            if (!check_stage_draw(capture, draws[draw].slot, draws[draw].matrix, &max_error, 3e-6f)) {
+                fprintf(stderr, "ST04 fire draw %zu, frame %u\n", draw, frame);
+                goto done;
+            }
+        checked += count;
+        vf3_stage_st04_fire_step(&fire);
+    }
+    printf("ST04: %zu fire submissions, maximum matrix error %.4g\n", checked, max_error);
+    ok = true;
+done:
+    fclose(capture);
+    return ok;
+}
+
 bool draw_st0b_platforms(SDL_Renderer *renderer, vf3_fighter_view *view,
                                const char *input_path)
 {

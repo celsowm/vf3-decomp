@@ -7,6 +7,32 @@ int main(int argc, char **argv)
 {
     if (argc >= 2 && strcmp(argv[1], "--wall-alpha") == 0)
         return check_wall_alpha();
+    if (argc == 2 && strcmp(argv[1], "--st09-sky") == 0)
+        return check_st09_sky() ? 0 : 1;
+    if (argc == 3 && strcmp(argv[1], "--st09-birds") == 0)
+        return check_st09_birds(argv[2]) ? 0 : 1;
+    if (argc == 4 && strcmp(argv[1], "--st05-leaves") == 0)
+        return check_st05_leaves(argv[2], argv[3]) ? 0 : 1;
+    if (argc == 3 && strcmp(argv[1], "--st0f-swimmers") == 0)
+        return check_st0f_swimmers(argv[2]) ? 0 : 1;
+    if (argc == 3 && strcmp(argv[1], "--st06-water") == 0)
+        return check_st06_water(argv[2]) ? 0 : 1;
+    if (argc == 3 && strcmp(argv[1], "--st06-spray") == 0)
+        return check_st06_spray(argv[2]) ? 0 : 1;
+    if (argc == 4 && strcmp(argv[1], "--st0d-sand") == 0)
+        return check_st0d_sand(argv[2], argv[3]) ? 0 : 1;
+    if (argc == 3 && strcmp(argv[1], "--st0d-sand-init") == 0)
+        return check_st0d_sand_init(argv[2]) ? 0 : 1;
+    if (argc == 4 && strcmp(argv[1], "--st0d-dust") == 0)
+        return check_st0d_dust(argv[2], argv[3]) ? 0 : 1;
+    if (argc == 3 && strcmp(argv[1], "--st02-trains") == 0)
+        return check_st02_trains(argv[2]) ? 0 : 1;
+    if (argc == 3 && strcmp(argv[1], "--st04-fire") == 0)
+        return check_st04_fire(argv[2]) ? 0 : 1;
+    if (argc == 2 && strcmp(argv[1], "--st0b-motion") == 0)
+        return check_st0b_motion() ? 0 : 1;
+    if (argc == 3 && strcmp(argv[1], "--st0b-water") == 0)
+        return check_st0b_water(argv[2]) ? 0 : 1;
     if (argc >= 2 && strcmp(argv[1], "--title-camera") == 0)
         return check_title_camera(argc > 2 ? argv[2] : "build/vf3_assets.vfa");
     if (argc >= 2 && strcmp(argv[1], "--title-overlay") == 0)
@@ -293,7 +319,9 @@ int main(int argc, char **argv)
             goto done;
         }
         if (!check_st01_camera_motion() || !check_st01_framing(&terrain) ||
-            !check_camera_stage_floor() || !check_st01_sky())
+            !check_camera_stage_floor() || !check_st01_sky() || !check_st07_glass() ||
+            !check_st0d_stage() ||
+            !check_st0b_motion())
             goto done;
         if (!check_fighter_assembly(renderer, &pack)) {
             fprintf(stderr, "native_view_replay: fighter assembly or clip playback failed\n");

@@ -1,0 +1,623 @@
+[
+ {
+  "name": "one_in_zero",
+  "subs": [
+   [
+    "n == 0u || draw % n == 0u",
+    "n == 0u || draw % n == 1u"
+   ]
+  ]
+ },
+ {
+  "name": "free_bits",
+  "subs": [
+   [
+    "(4u | 1u)) == 0u",
+    "(4u)) == 0u"
+   ]
+  ]
+ },
+ {
+  "name": "two_part_bit",
+  "subs": [
+   [
+    "!(context->flags12 & 0x8000u) ||",
+    "!(context->flags12 & 0x4000u) ||"
+   ]
+  ]
+ },
+ {
+  "name": "timed_health",
+  "subs": [
+   [
+    "context->opponent->timer102 < 5",
+    "context->opponent->timer102 < 4"
+   ]
+  ]
+ },
+ {
+  "name": "timed_odds",
+  "subs": [
+   [
+    "brain->odds[VF3_ODDS_TIMED]",
+    "brain->odds[VF3_ODDS_TURN]"
+   ]
+  ]
+ },
+ {
+  "name": "twelve_bit",
+  "subs": [
+   [
+    "!(context->flags28 & 0x80000000u)) return 0;",
+    "!(context->flags28 & 0x40000000u)) return 0;"
+   ]
+  ]
+ },
+ {
+  "name": "ranged_guard_range",
+  "subs": [
+   [
+    "3.0f, CLOSE_GUARD",
+    "2.5f, CLOSE_GUARD"
+   ]
+  ]
+ },
+ {
+  "name": "ranged_15f_range",
+  "subs": [
+   [
+    "rule_ranged(b, c, 2.5f, MOVE_15F))\n        return 1;\n    if (env->rank",
+    "rule_ranged(b, c, 1.5f, MOVE_15F))\n        return 1;\n    if (env->rank"
+   ]
+  ]
+ },
+ {
+  "name": "ranged_timer",
+  "subs": [
+   [
+    "brain->timer30 != 0u ||",
+    "brain->timer30 > 100u ||"
+   ]
+  ]
+ },
+ {
+  "name": "chain_order",
+  "subs": [
+   [
+    "rule_timed(b, c, env) || rule_one_of_twelve(c) ||",
+    "rule_one_of_twelve(c) || rule_timed(b, c, env) ||"
+   ]
+  ]
+ },
+ {
+  "name": "rank_split",
+  "subs": [
+   [
+    "env->rank < 4",
+    "env->rank < 5"
+   ]
+  ]
+ },
+ {
+  "name": "versus_half",
+  "subs": [
+   [
+    "odds >>= 1;",
+    "odds >>= 0;"
+   ]
+  ]
+ },
+ {
+  "name": "versus_bit",
+  "subs": [
+   [
+    "context->flags12 & 0x1000u) && !(",
+    "context->flags12 & 0x2000u) && !("
+   ]
+  ]
+ },
+ {
+  "name": "m161_frame",
+  "subs": [
+   [
+    "foe->frame62 > 4u ||\n        (uint32_t)",
+    "foe->frame62 > 5u ||\n        (uint32_t)"
+   ]
+  ]
+ },
+ {
+  "name": "m161_left",
+  "subs": [
+   [
+    "foe->frame62 <= 7u || context->value36",
+    "foe->frame62 <= 6u || context->value36"
+   ]
+  ]
+ },
+ {
+  "name": "m161_near",
+  "subs": [
+   [
+    "context->value36 > 1.8f",
+    "context->value36 > 2.4f"
+   ]
+  ]
+ },
+ {
+  "name": "m161_far",
+  "subs": [
+   [
+    "context->value36 > 1.6f",
+    "context->value36 > 0.5f"
+   ]
+  ]
+ },
+ {
+  "name": "m16e_turn",
+  "subs": [
+   [
+    "turn >= 0x800",
+    "turn >= 0x801"
+   ]
+  ]
+ },
+ {
+  "name": "m16e_motion",
+  "subs": [
+   [
+    "motion == 0x0631u ||",
+    "motion == 0x0630u ||"
+   ]
+  ]
+ },
+ {
+  "name": "m16e_burst",
+  "subs": [
+   [
+    "brain->burst > 2u) return 0;",
+    "brain->burst > 3u) return 0;"
+   ]
+  ]
+ },
+ {
+  "name": "m16e_half",
+  "subs": [
+   [
+    "press >>= 1;",
+    "press >>= 0;"
+   ]
+  ]
+ },
+ {
+  "name": "m16e_near",
+  "subs": [
+   [
+    "brain->odds[VF3_ODDS_NEAR]",
+    "brain->odds[VF3_ODDS_PRESS]"
+   ]
+  ]
+ },
+ {
+  "name": "burst_mask",
+  "subs": [
+   [
+    "0x00A01800u",
+    "0x00A00800u"
+   ]
+  ]
+ },
+ {
+  "name": "burst_answer",
+  "subs": [
+   [
+    "brain->long_burst >= 38u && (",
+    "brain->long_burst >= 39u && ("
+   ]
+  ]
+ },
+ {
+  "name": "burst_self",
+  "subs": [
+   [
+    "context->self->timer102 <= 5u",
+    "context->self->timer102 <= 6u"
+   ]
+  ]
+ },
+ {
+  "name": "low_quiet",
+  "subs": [
+   [
+    "context->flags & 16u)) return choose(context, REACT);\n    }\n    if (!(context->flags20 & 8u) && (",
+    "context->flags & 8u)) return choose(context, REACT);\n    }\n    if (!(context->flags20 & 8u) && ("
+   ]
+  ]
+ },
+ {
+  "name": "low_burst",
+  "subs": [
+   [
+    "if (!already && brain->burst > 2u) return choose(context, REACT);\n    if (!one_in",
+    "if (already && brain->burst > 2u) return choose(context, REACT);\n    if (!one_in"
+   ]
+  ]
+ },
+ {
+  "name": "high_two",
+  "subs": [
+   [
+    "!(context->flags & 2u)) {",
+    "!(context->flags & 4u)) {"
+   ]
+  ]
+ },
+ {
+  "name": "high_odds",
+  "subs": [
+   [
+    "? 1u : brain->odds[VF3_ODDS_GUARD]",
+    "? 2u : brain->odds[VF3_ODDS_GUARD]"
+   ]
+  ]
+ },
+ {
+  "name": "can_soft",
+  "subs": [
+   [
+    "c == 12 || c == 9",
+    "c == 12 || c == 8"
+   ]
+  ]
+ },
+ {
+  "name": "spacing_distance",
+  "subs": [
+   [
+    "value1bce <= 20u",
+    "value1bce <= 21u"
+   ]
+  ]
+ },
+ {
+  "name": "random_idle",
+  "subs": [
+   [
+    "brain->idle < brain->odds[VF3_ODDS_IDLE_MIN]",
+    "brain->idle <= brain->odds[VF3_ODDS_IDLE_MIN]"
+   ]
+  ]
+ },
+ {
+  "name": "random_state",
+  "subs": [
+   [
+    "state != 18",
+    "state != 17"
+   ]
+  ]
+ },
+ {
+  "name": "random_gate",
+  "subs": [
+   [
+    "context->self->value5c > 3.0f",
+    "context->self->value5c > 5.0f"
+   ]
+  ]
+ },
+ {
+  "name": "answer_busy",
+  "subs": [
+   [
+    "(context->flags & 1u) || (foe & (0x10000u | 0x8000u))",
+    "(context->flags & 1u) || (foe & (0x10000u))"
+   ]
+  ]
+ },
+ {
+  "name": "answer_both",
+  "subs": [
+   [
+    "(foe & 0x00020000u) && (foe & 0x08000000u)) return 0;\n    return try",
+    "(foe & 0x00020000u)) return 0;\n    return try"
+   ]
+  ]
+ },
+ {
+  "name": "answer_low_bit",
+  "subs": [
+   [
+    "context->opponent->flags80 & 0x00080000u)\n        return try_answer_unless_busy(brain, context, env);\n    return try_answer(",
+    "context->opponent->flags80 & 0x00040000u)\n        return try_answer_unless_busy(brain, context, env);\n    return try_answer("
+   ]
+  ]
+ },
+ {
+  "name": "answer_high_direct",
+  "subs": [
+   [
+    "return choose(context, ANSWER);\n}\n\n/* 0x8C08C768",
+    "return choose(context, REACT);\n}\n\n/* 0x8C08C768"
+   ]
+  ]
+ },
+ {
+  "name": "e9_bit",
+  "subs": [
+   [
+    "(context->flags16 & 0x10000u)) return 0;\n    return choose(context, MOVE_E9)",
+    "(context->flags16 & 0x20000u)) return 0;\n    return choose(context, MOVE_E9)"
+   ]
+  ]
+ },
+ {
+  "name": "e9_turn",
+  "subs": [
+   [
+    "turn < 0x2000",
+    "turn < 0x1000"
+   ]
+  ]
+ },
+ {
+  "name": "e9_previous",
+  "subs": [
+   [
+    "0x20020000u",
+    "0x20000000u"
+   ]
+  ]
+ },
+ {
+  "name": "reset_countdown",
+  "subs": [
+   [
+    "brain->countdown = 1;",
+    "brain->countdown = 2;"
+   ]
+  ]
+ },
+ {
+  "name": "mode1_stage0",
+  "subs": [
+   [
+    "env->stage == 0",
+    "env->stage == 1"
+   ]
+  ]
+ },
+ {
+  "name": "mode1_stage",
+  "subs": [
+   [
+    "stage > 1 &&",
+    "stage > 2 &&"
+   ]
+  ]
+ },
+ {
+  "name": "mode1_eleven",
+  "subs": [
+   [
+    "stage == 11",
+    "stage == 12"
+   ]
+  ]
+ },
+ {
+  "name": "commit_phase",
+  "subs": [
+   [
+    "brain->phase = 0;\n}",
+    "brain->phase = 1;\n}"
+   ]
+  ]
+ },
+ {
+  "name": "table_mode",
+  "subs": [
+   [
+    "env->mode == 1 ? mode1_table",
+    "env->mode == 3 ? mode1_table"
+   ]
+  ]
+ },
+ {
+  "name": "gate_phase",
+  "subs": [
+   [
+    "0x30000000u",
+    "0x10000000u"
+   ]
+  ]
+ },
+ {
+  "name": "gate_phase4",
+  "subs": [
+   [
+    "0x00C00000u",
+    "0x00400000u"
+   ]
+  ]
+ },
+ {
+  "name": "gate_countdown",
+  "subs": [
+   [
+    "ask = brain->countdown == 0;",
+    "ask = 1;"
+   ]
+  ]
+ },
+ {
+  "name": "wait_gate",
+  "subs": [
+   [
+    "(int16_t)brain->wait > 0) return;",
+    "(int16_t)brain->wait > 1) return;"
+   ]
+  ]
+ },
+ {
+  "name": "hold_gate",
+  "subs": [
+   [
+    "if ((int16_t)brain->hold <= 0) {",
+    "if ((int16_t)brain->hold < 0) {"
+   ]
+  ]
+ },
+ {
+  "name": "mirror",
+  "subs": [
+   [
+    "buttons ^= 0xC0u;",
+    "buttons ^= 0x40u;"
+   ]
+  ]
+ },
+ {
+  "name": "flag2",
+  "subs": [
+   [
+    "0x0003D000u",
+    "0x0001D000u"
+   ]
+  ]
+ },
+ {
+  "name": "flag4",
+  "subs": [
+   [
+    "self->value1bce >= 1 &&",
+    "self->value1bce >= 0 &&"
+   ]
+  ]
+ },
+ {
+  "name": "flag8",
+  "subs": [
+   [
+    "foe->state3b == 26",
+    "foe->state3b == 25"
+   ]
+  ]
+ },
+ {
+  "name": "still",
+  "subs": [
+   [
+    "context->flags12 & 0x4000u",
+    "context->flags12 & 0x2000u"
+   ]
+  ]
+ },
+ {
+  "name": "reload_character",
+  "subs": [
+   [
+    "foe->character == 12 || foe->character == 0",
+    "foe->character == 12"
+   ]
+  ]
+ },
+ {
+  "name": "reload_burst",
+  "subs": [
+   [
+    "brain->burst >= 3u",
+    "brain->burst >= 4u"
+   ]
+  ]
+ },
+ {
+  "name": "reload_long",
+  "subs": [
+   [
+    ": brain->long_burst >= 38u;",
+    ": brain->long_burst >= 39u;"
+   ]
+  ]
+ },
+ {
+  "name": "roll_period",
+  "subs": [
+   [
+    "count & 0x3Fu",
+    "count & 0x1Fu"
+   ]
+  ]
+ },
+ {
+  "name": "long_class",
+  "subs": [
+   [
+    "foe->attack_class == 1 &&",
+    "foe->attack_class == 2 &&"
+   ]
+  ]
+ },
+ {
+  "name": "ready_cap",
+  "subs": [
+   [
+    "count >= 7u",
+    "count >= 8u"
+   ]
+  ]
+ },
+ {
+  "name": "level",
+  "subs": [
+   [
+    "0x60u : 0x23u",
+    "0x61u : 0x23u"
+   ]
+  ]
+ },
+ {
+  "name": "timer30",
+  "subs": [
+   [
+    "if (brain->timer30 != 0u) --brain->timer30;",
+    "if (brain->timer30 > 1u) --brain->timer30;"
+   ]
+  ]
+ },
+ {
+  "name": "hold_tick",
+  "subs": [
+   [
+    "    else if ((int16_t)brain->hold > 0)\n        --brain->hold;",
+    "    if ((int16_t)brain->hold > 0)\n        --brain->hold;"
+   ]
+  ]
+ },
+ {
+  "name": "idle_bit",
+  "subs": [
+   [
+    "context->flags32 & 0x00100000u",
+    "context->flags32 & 0x00200000u"
+   ]
+  ]
+ },
+ {
+  "name": "stop",
+  "subs": [
+   [
+    "0x00080001u",
+    "0x00000001u"
+   ]
+  ]
+ },
+ {
+  "name": "pause",
+  "subs": [
+   [
+    "env->pause_flags & 2u",
+    "env->pause_flags & 4u"
+   ]
+  ]
+ }
+]

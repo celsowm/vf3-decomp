@@ -22,6 +22,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from flycast_env import with_flycast_runtime
+
 REPO = Path(__file__).resolve().parent.parent
 EMU_DIR = REPO / 'tools' / 'emu' / 'flycast-build'
 ROM = REPO / 'rom' / 'vf3.gdi'
@@ -60,6 +62,7 @@ def main() -> int:
                 'VF3_TRACE': str(trace), 'VF3_TRACE_FRAMES': str(a.frames),
                 'VF3_RAMN': str(a.pairs), 'VF3_RAMNEXIT': str(a.pairs),
                 'VF3_INSTR': '0', 'VF3_STATE': str(Path(a.state).resolve())})
+    env = with_flycast_runtime(env)
     if a.play:
         env['VF3_PLAY'] = str(Path(a.play).resolve())
     # This Flycast build stages VF3_STATE over data/vf3.state and can update

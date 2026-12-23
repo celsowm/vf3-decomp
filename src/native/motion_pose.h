@@ -167,10 +167,21 @@ typedef struct {
 uint8_t vf3_native_fight_face_slot(const vf3_native_motion_player *player,
                                    unsigned round_tick, unsigned actor, bool active);
 
+typedef struct {
+    uint16_t id;
+    uint8_t cycle;
+    uint8_t strike_key;
+} vf3_native_fight_clip;
+
+/* Bind clips supplied by the caller. Zero IDs leave optional poses empty.
+ * A zero cycle uses the timing stored in the motion record. */
+int vf3_native_motion_bank_load_clips(vf3_native_motion_bank *bank, const MtFile *file,
+    const vf3_native_fight_clip clips[VF3_NATIVE_POSE_COUNT]);
 int vf3_native_motion_bank_load(vf3_native_motion_bank *bank, const MtFile *file,
                                 uint8_t kind);
 int vf3_native_motion_bank_load_events(vf3_native_motion_bank *bank, const void *data, size_t size);
-float vf3_native_motion_step_distance(const void *banks, uint8_t kind,
+int vf3_native_motion_bank_load_punch_events(vf3_native_motion_bank *bank, const void *data, size_t size);
+float vf3_native_motion_step_distance(const vf3_native_motion_bank *bank,
     vf3_native_pose_state pose, uint32_t frame, unsigned *period);
 int vf3_native_motion_player_step(vf3_native_motion_player *player,
     const vf3_native_motion_bank *bank, const vf3_native_fighter *fighter);
@@ -188,6 +199,10 @@ int vf3_native_fight_motion_capsules(vf3_native_pose_workspace *workspace,
     vf3_native_capsule capsules[VF3_NATIVE_CAPSULE_LIMIT], float attachment_10[3]);
 
 /* Build the matrices from the opening actor's evaluated channels. */
+void vf3_native_motion_blend_channels(const float from[VF3_NATIVE_MOTION_CHANNELS],
+    const float to[VF3_NATIVE_MOTION_CHANNELS], float fraction,
+    float out[VF3_NATIVE_MOTION_CHANNELS]);
+
 int vf3_native_title_motion_pose(vf3_native_pose_workspace *workspace,
     const float channels[VF3_NATIVE_MOTION_CHANNELS], uint8_t kind,
     const float position[3], uint16_t yaw, uint32_t actor_flags,

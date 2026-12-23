@@ -77,23 +77,19 @@ def module_sets() -> dict[str, tuple[set[int], set[int], str]]:
 def fallback_module() -> tuple[str, set[int], str]:
     """The module the chain ends with, and the PCs it serves.
 
-    The chain's last `return vf3_X(entry,s,ram);` is not guarded by a
+    The resolver's last `return vf3_X;` is not guarded by a
     `_contains` test, so X serves every PC its translation carries.  It has no
     claim array and no `_contains` symbol, so it is invisible to a scan that
     only looks for those - and the PCs only it owns would look unreachable.
     """
     text = (SRC / "matrix_family.c").read_text(encoding="utf-8", errors="replace")
-    start = text.find("static int vf3_matrix_family_core")
+    start = text.index("static vf3_adapter_fn vf3_find_adapter(uint32_t entry)\n{")
     end = text.find("static int vf3_matrix_family_dispatch")
     body = text[start:end]
-    guarded = {body[m.start():m.end()] for m in re.finditer(
-        r"if\(vf3_\w+_contains\(entry\)\) return vf3_\w+\(entry,s,ram\);", body)}
-    name = None
-    for m in re.finditer(r"return (vf3_\w+)\(entry,s,ram\);", body):
-        if body[m.start():m.end()] not in guarded:
-            name = m.group(1)
-    if name is None:
+    fallback = re.search(r"^\s*return (vf3_\w+);\n}", body, re.M)
+    if fallback is None:
         return "", set(), ""
+    name = fallback.group(1)
     for path in sorted(SRC.glob("*.c")):
         text = path.read_text(encoding="utf-8", errors="replace")
         if re.search(rf"^int {re.escape(name)}\(uint32_t entry,", text, re.M):

@@ -505,13 +505,7 @@ int vf3_native_motion_finish_frame(vf3_native_pose_workspace *workspace,
 
 /* The basic standing strikes, guard entry and two reaction clips were observed
  * in Normal Mode. Locomotion and transitions still include preview behavior. */
-typedef struct {
-    uint16_t id;
-    uint8_t cycle;
-    uint8_t strike_key;
-} fight_clip;
-
-static const fight_clip akira_clips[VF3_NATIVE_POSE_COUNT] = {
+static const vf3_native_fight_clip akira_clips[VF3_NATIVE_POSE_COUNT] = {
     [VF3_NATIVE_POSE_IDLE]         = {0x41a, 60, 0},
     [VF3_NATIVE_POSE_ADVANCE]      = {0x6f1, 28, 0},
     [VF3_NATIVE_POSE_STEP_FORWARD] = {0x921, 32, 0},
@@ -530,7 +524,7 @@ static const fight_clip akira_clips[VF3_NATIVE_POSE_COUNT] = {
     [VF3_NATIVE_POSE_COUNTER_LOW_FALL] = {0x1a3, VF3_NATIVE_COUNTER_LOW_FALL_CYCLE, 0},
 };
 
-static const fight_clip wolf_clips[VF3_NATIVE_POSE_COUNT] = {
+static const vf3_native_fight_clip wolf_clips[VF3_NATIVE_POSE_COUNT] = {
     [VF3_NATIVE_POSE_IDLE]         = {0x5c8, 48, 0},
     [VF3_NATIVE_POSE_ADVANCE]      = {0x753, 28, 0},
     [VF3_NATIVE_POSE_STEP_FORWARD] = {0x921, 32, 0},
@@ -552,12 +546,19 @@ static const fight_clip wolf_clips[VF3_NATIVE_POSE_COUNT] = {
 int vf3_native_motion_bank_load(vf3_native_motion_bank *bank, const MtFile *file,
                                 uint8_t kind)
 {
-    if (!bank || !file || (kind != 0 && kind != 7))
+    if (kind != 0 && kind != 7)
+        return -1;
+    return vf3_native_motion_bank_load_clips(bank, file, kind == 7 ? wolf_clips : akira_clips);
+}
+
+int vf3_native_motion_bank_load_clips(vf3_native_motion_bank *bank, const MtFile *file,
+    const vf3_native_fight_clip clips[VF3_NATIVE_POSE_COUNT])
+{
+    if (!bank || !file || !clips || !clips[VF3_NATIVE_POSE_IDLE].id)
         return -1;
     *bank = (vf3_native_motion_bank){0};
-    const fight_clip *clips = kind == 7 ? wolf_clips : akira_clips;
     for (unsigned pose = 0; pose < VF3_NATIVE_POSE_COUNT; ++pose) {
-        const fight_clip clip = clips[pose];
+        const vf3_native_fight_clip clip = clips[pose];
         if (!clip.id)
             continue;
         if (vf3_native_motion_load(file, clip.id, clip.cycle,
@@ -632,15 +633,23 @@ int vf3_native_motion_bank_load_events(vf3_native_motion_bank *bank, const void 
     return 0;
 }
 
-float vf3_native_motion_step_distance(const void *banks, uint8_t kind,
+int vf3_native_motion_bank_load_punch_events(vf3_native_motion_bank *bank, const void *data, size_t size)
+{
+    const vf3_native_pose_state punch = VF3_NATIVE_POSE_PUNCH;
+    if (!bank || !load_strike(&bank->strikes[0], data, size,
+            bank->views[punch].motion_id, bank->streams[punch].cycle))
+        return -1;
+    bank->mothead = data;
+    bank->mothead_size = size;
+    return 0;
+}
+
+float vf3_native_motion_step_distance(const vf3_native_motion_bank *bank,
     vf3_native_pose_state pose, uint32_t frame, unsigned *period)
 {
     *period = 0;
-    if (!banks || (kind != 0 && kind != 7) ||
-        pose < VF3_NATIVE_POSE_ADVANCE || pose > VF3_NATIVE_POSE_STEP_BACK)
+    if (!bank || pose < VF3_NATIVE_POSE_ADVANCE || pose > VF3_NATIVE_POSE_STEP_BACK)
         return 0.0f;
-    const vf3_native_motion_bank *bank = banks;
-    bank += kind == 7;
     const int retreat = pose == VF3_NATIVE_POSE_RETREAT;
     const int lateral = pose == VF3_NATIVE_POSE_STEP_FORWARD || pose == VF3_NATIVE_POSE_STEP_BACK;
     const vf3_native_motion_stream *stream = &bank->streams[retreat ? VF3_NATIVE_POSE_ADVANCE : pose];
@@ -706,7 +715,7 @@ static float animation_frame(const vf3_native_fighter *fighter,
     }
 }
 
-static void blend_motion_channels(const float from[VF3_NATIVE_MOTION_CHANNELS],
+void vf3_native_motion_blend_channels(const float from[VF3_NATIVE_MOTION_CHANNELS],
                                    const float to[VF3_NATIVE_MOTION_CHANNELS],
                                    float fraction, float out[VF3_NATIVE_MOTION_CHANNELS])
 {
@@ -817,7 +826,7 @@ int vf3_native_motion_player_step(vf3_native_motion_player *player,
     if (player->blend_tick < blend_ticks) {
         const float t = (float)++player->blend_tick / (float)blend_ticks;
         const float eased = t * t * (3.0f - 2.0f * t);
-        blend_motion_channels(player->transition_from, target, eased, player->current);
+        vf3_native_motion_blend_channels(player->transition_from, target, eased, player->current);
     } else {
         memcpy(player->current, target, sizeof target);
     }
@@ -909,7 +918,7 @@ int vf3_native_fight_motion_pose(vf3_native_pose_workspace *workspace,
     fraction = fmaxf(0.0f, fminf(1.0f, fraction));
     float channels[VF3_NATIVE_MOTION_CHANNELS];
     uint16_t fields[VF3_NATIVE_POSE_FIELDS];
-    blend_motion_channels(player->previous, player->current, fraction, channels);
+    vf3_native_motion_blend_channels(player->previous, player->current, fraction, channels);
     if (vf3_native_motion_pack_pose_fields(channels + 21, fields) != 0)
         return -2;
 

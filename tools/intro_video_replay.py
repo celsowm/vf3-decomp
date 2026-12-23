@@ -10,6 +10,7 @@ import sys
 from pvr2_frame_diff import read_ppm
 from pvr2_scanout import scanout
 from ta_split import split
+from flycast_env import with_flycast_runtime
 
 
 CASES = (
@@ -25,7 +26,8 @@ CASES = (
 
 def verify_sdl(sdl: Path, state: Path, output: Path, width: int, height: int, rgb: bytes) -> None:
     subprocess.run([sdl, "--preview-pvr", state, "--frames", "1", "--dump-frame", output],
-                   env={**os.environ, "SDL_VIDEODRIVER": "dummy"}, check=True)
+                   env=with_flycast_runtime({**os.environ, "SDL_VIDEODRIVER": "dummy"}),
+                   check=True)
     output_w, output_h, pixels = read_ppm(output)
     if (output_w, output_h) != (640, 480) or width > output_w or height > output_h:
         raise ValueError(f"unexpected SDL output dimensions {output_w}x{output_h}")

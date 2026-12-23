@@ -14,10 +14,12 @@
 import argparse
 import collections
 from pathlib import Path
+import re
 import struct
 
 from pol_model_inventory import tagged_spans
 from title_head_parts import COSTUMES, RECORD, model_slots
+from title_travel import MARKER
 
 
 def shadow(args):
@@ -82,6 +84,42 @@ def attachments(args):
               f"records {count} slots {names.get(costume, {}).get(node)}")
 
 
+def av(args):
+    with args.travel.open("rb") as source:
+        magic, count = struct.unpack("<8sI", source.read(12))
+        if not magic.startswith(b"VF3TRVL") or count != 6:
+            raise ValueError("expected a six-pair travel sidecar")
+        lengths = struct.unpack(f"<{count}I", source.read(count * 4))
+
+    keys, markers = [], {}
+    first_card = None
+    key_on = re.compile(r"\[vf3aica\] key-on sample (\d+) .*?address ([0-9a-f]+)")
+    with args.track.open(encoding="utf-8", errors="replace") as source:
+        for line in source:
+            if match := MARKER.search(line):
+                ta, cycles, state, substate = map(int, match.groups())
+                markers[ta] = cycles
+                if (state, substate) == (3, 7):
+                    first_card = ta
+                    break
+            elif match := key_on.search(line):
+                # BGM_VAN is resident here in the cold boot (sound_bgm.md).
+                sample, address = int(match[1]), int(match[2], 16)
+                if 0x086e50 <= address < 0x086e50 + 1014948:
+                    keys.append(sample)
+
+    if first_card is None or not keys:
+        raise ValueError("capture needs the title card marker and music key-ons")
+    # The sidecar indexes the frame before the capture's list marker.
+    ta = 150
+    first_cycle = markers[ta]
+    for pair, length in enumerate(lengths, 1):
+        print(f"pair {pair} at {(markers[ta] - first_cycle) / 200_000_000:.3f} emulated s (TA {ta})")
+        ta += length
+    print(f"card at {(markers[first_card] - first_cycle) / 200_000_000:.3f} emulated s (TA {first_card})")
+    print(f"music key-ons span {(keys[-1] - keys[0]) / 44100:.3f} audio s")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -94,6 +132,10 @@ def main():
             command.add_argument("--frame", type=int, nargs="+")
         else:
             command.add_argument("assets", type=Path, nargs="?" if function is cloth else None)
+    sync = commands.add_parser("av", help="report visual and audio markers in a cold Flycast log")
+    sync.set_defaults(run=av)
+    sync.add_argument("track", type=Path)
+    sync.add_argument("travel", type=Path)
     args = parser.parse_args()
     args.run(args)
 

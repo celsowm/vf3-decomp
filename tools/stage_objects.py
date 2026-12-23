@@ -2,6 +2,7 @@
 """Decode the arena object table and inspect live ST0B platform records."""
 
 import argparse
+import io
 import json
 import math
 import mmap
@@ -18,6 +19,8 @@ PLATFORM_TICK = 0x0c087e04
 PLATFORM_TICK_CAPSULE = PLATFORM_TICK | 0x80000000
 PLATFORM_TICK_RETURN = 0x0c088136
 PLATFORM_DRAW = 0x0c08814c
+RAIL_DRAW = 0x0c08b128
+RAIL_TICK = 0x0c08acc0
 MODEL_DRAW = 0x0c0a7662
 TERRAIN_HEIGHT = 0x0c068e0e
 PLATFORM_END = 0xd4 + 8 * 0xb0
@@ -280,6 +283,87 @@ def make_draw_fixture(directory):
         "variants": [{"target_pc": PLATFORM_DRAW, "memory": memory,
                       "registers": {"r4": base, "pr": 0x0c0b0528}}],
     })
+
+
+def make_rail_draw_fixture():
+    address = 0x0c400000
+    # Constructor X/Y and directed Z positions. Include trains entering and
+    # leaving the bounded tracks, and the scene bit that hides the third track.
+    positions = ((0, 0, 0, 0), (240, -240, -205, 0),
+                 (-300, 300, 260, 0x10), (-300, 300, -300, 0))
+    variants = []
+    for east, west, center, flags in positions:
+        fields = (22.099998474121094, 2.3499999046325684, center, 0,
+                  10.499999046325684, 2.3499999046325684, east,
+                  -10.499999046325684, 2.3499999046325684, west)
+        raw = struct.pack("<10f", *fields)
+        memory = {address + 24 + 4 * i: value for i, (value,) in enumerate(struct.iter_unpack("<I", raw))}
+        memory.update({0x0c29b868: 0, 0x0c29b880: flags | 2, MODEL_TABLE + 0xf22 * 4: 0})
+        variants.append({"memory": memory, "registers": {"r4": address, "pr": 0x0c0b0528}})
+    return build_entry_patch({"trigger_pc": 0x8c0b0524, "target_pc": RAIL_DRAW, "variants": variants})
+
+
+def make_rail_tick_fixture():
+    address = 0x0c400000
+    variants = []
+    for outer, center in ((400, 550), (559, 550), (1797, 550), (1798, 1999)):
+        memory = {address + offset: 0 for offset in range(16, 64, 4)}
+        memory[address + 16] = (outer << 16) | center
+        # Scratch destination for the train arrival event bits.
+        memory.update({0x0c29b868: 0, 0x0c29b880: 2, 0x0c29bcc0: 0,
+                       0x0c29bbf8: address + 0x80, address + 0x80: 0})
+        variants.append({"memory": memory, "registers": {"r4": address, "pr": 0x0c0b0528}})
+    return build_entry_patch({"trigger_pc": 0x8c0b0524, "target_pc": RAIL_TICK, "variants": variants})
+
+
+def export_rail_inputs(draw_cases, tick_cases, out):
+    from mt_pose_capture_compare import load_case
+
+    def count(directory, entry):
+        return len((directory / f"f_{entry:08x}.cases").read_text().splitlines())
+
+    def tracks(shadow, windows, address):
+        return tuple(captured_field(shadow, windows, address + offset, "<f")[0]
+                     for offset in (48, 60, 32))
+
+    draw_entry = RAIL_DRAW | 0x80000000
+    tick_entry = RAIL_TICK | 0x80000000
+    model_entry = MODEL_DRAW | 0x80000000
+    draw_count, tick_count = count(draw_cases, draw_entry), count(tick_cases, tick_entry)
+    if (draw_count, tick_count) != (4, 4):
+        raise ValueError(f"expected four draw and four tick specimens, got {draw_count} and {tick_count}")
+    matrices = (draw_cases / f"f_{model_entry:08x}.xfin.bin").read_bytes()
+    model_count = count(draw_cases, model_entry)
+    if len(matrices) != 64 * model_count:
+        raise ValueError("the train model draws must each contain one XF matrix")
+    model_index = 0
+    with io.StringIO() as target:
+        print(draw_count, tick_count, file=target)
+        for case in range(1, draw_count + 1):
+            _, registers, before, _, windows = load_case(draw_cases, draw_entry, case)
+            z = tracks(before, windows, registers[4])
+            flags, = captured_field(before, windows, 0x0c29b880, "<B")
+            visible = not (flags & 16)
+            # The seeded specimens have 24, 14, 5 and 5 submissions. These
+            # boundaries associate the nested model records with each call.
+            cars = (24, 14, 5, 5)[case - 1]
+            print(*z, int(visible), cars, file=target)
+            for _ in range(cars):
+                _, registers, _, _, _ = load_case(draw_cases, model_entry, model_index + 1)
+                if registers[4] != 0xf22:
+                    raise ValueError("the draw callback submitted a model other than the train")
+                print(2, *struct.unpack_from("<16f", matrices, model_index * 64), file=target)
+                model_index += 1
+        if model_index != model_count:
+            raise ValueError(f"unexpected extra train draws ({model_count - model_index})")
+        for case in range(1, tick_count + 1):
+            _, registers, before, after, windows = load_case(tick_cases, tick_entry, case)
+            address = registers[4]
+            counters = captured_field(before, windows, address + 16, "<2H")
+            next_counters = captured_field(after, windows, address + 16, "<2H")
+            print(*counters, *tracks(before, windows, address),
+                  *next_counters, *tracks(after, windows, address), file=target)
+        out.write_text(target.getvalue(), encoding="ascii")
 
 
 def export_draw_inputs(tick_cases, draw_cases, out):
@@ -561,6 +645,10 @@ def main():
                           help="probe the retail terrain lookup from captured ST0B platform transforms")
     captures.add_argument("--height-inputs", nargs=2, type=Path, metavar=("HEIGHT_CASES", "OUT"),
                           help="export captured ST0B terrain queries and expected heights")
+    captures.add_argument("--rail-draw-fixture", type=Path, help="seed directed ST02 train draws")
+    captures.add_argument("--rail-tick-fixture", type=Path, help="seed directed ST02 train updates")
+    captures.add_argument("--rail-inputs", nargs=3, type=Path, metavar=("DRAW_CASES", "TICK_CASES", "OUT"),
+                          help="export the captured train matrices and updates for native replay")
     captures.add_argument('--platform-replay', nargs=2, type=Path, metavar=('STATE_SERIES', 'OUT'),
                           help='export consecutive platform snapshots from an active Training match')
     captures.add_argument('--compare-platform-series', nargs=3, type=Path, metavar=('NEUTRAL', 'PULSE', 'OUT'),
@@ -583,6 +671,15 @@ def main():
     if (args.registration_fixture or args.registration_cases) and (args.stage != 11 or not args.gamedata):
         parser.error("registration captures require --stage 0b and --gamedata")
     try:
+        if args.rail_draw_fixture:
+            args.rail_draw_fixture.write_text(make_rail_draw_fixture(), encoding="ascii")
+            return
+        if args.rail_tick_fixture:
+            args.rail_tick_fixture.write_text(make_rail_tick_fixture(), encoding="ascii")
+            return
+        if args.rail_inputs:
+            export_rail_inputs(*args.rail_inputs)
+            return
         if args.platform_replay or args.compare_platform_series or args.actor_height_inputs:
             if args.stage != 11 or not args.samples or args.samples < 1:
                 raise ValueError('the platform series needs a positive --samples count for ST0B')

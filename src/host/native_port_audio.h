@@ -30,6 +30,7 @@ typedef struct {
     vf3_port_audio_voice voices[VF3_PORT_AUDIO_VOICES];
     DtpkPlayer *opening;
     size_t music_frame;
+    uint64_t submitted_frames;
     float music_gain, music_target;
     bool title_music;
 } vf3_port_audio;
@@ -38,6 +39,8 @@ void vf3_port_audio_init(vf3_port_audio *audio, vf3_asset_pack *pack);
 void vf3_port_audio_tick(vf3_port_audio *audio, const vf3_native_fight *fight);
 void vf3_port_audio_mix(vf3_port_audio *audio, float *stereo, size_t frames);
 void vf3_port_audio_pump(vf3_port_audio *audio);
+uint64_t vf3_port_audio_opening_duration(const vf3_port_audio *audio);
+bool vf3_port_audio_played_frames(const vf3_port_audio *audio, uint64_t *frames);
 void vf3_port_audio_close(vf3_port_audio *audio);
 
 #endif

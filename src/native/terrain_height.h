@@ -14,6 +14,28 @@ typedef struct {
     float size_xz[2];
 } vf3_st0b_platform;
 
+void vf3_st0b_platforms_init(vf3_st0b_platform platforms[VF3_ST0B_PLATFORM_COUNT]);
+
+typedef struct {
+    float vertical_speed;
+    float torque_x, torque_z, torque_length;
+} vf3_st0b_region_motion;
+
+typedef struct {
+    vf3_st0b_platform platforms[VF3_ST0B_PLATFORM_COUNT];
+    vf3_st0b_region_motion regions[VF3_ST0B_PLATFORM_COUNT];
+    uint16_t phase;
+} vf3_st0b_motion;
+
+typedef struct {
+    float position[3];
+    float force;
+} vf3_st0b_load;
+
+/* ST0B wave and rigid-body update from 0x8C087E04. */
+void vf3_st0b_motion_init(vf3_st0b_motion *motion);
+void vf3_st0b_motion_step(vf3_st0b_motion *motion, const vf3_st0b_load *loads, size_t load_count);
+
 /* The ST0B CLI grid and the eight regions from the current platform tick. */
 float vf3_st0b_terrain_height(const uint8_t *grid,
     const vf3_st0b_platform platforms[VF3_ST0B_PLATFORM_COUNT], float x, float z);

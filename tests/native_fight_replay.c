@@ -335,13 +335,28 @@ static void check_fighter_separation(void)
           "fighters on different levels pushed each other sideways");
 }
 
-static float test_step_distance(const void *context, uint8_t kind,
+static float test_step_distance(const void *context, const vf3_native_fighter *fighter,
     vf3_native_pose_state pose, uint32_t frame, unsigned *period)
 {
-    (void)context;
-    (void)kind;
+    const vf3_native_fight *fight = context;
+    const float stride = fight && fighter == &fight->cpu ? 0.25f : 0.125f;
     *period = 3;
-    return frame && pose != VF3_NATIVE_POSE_IDLE ? 0.125f * (float)frame : 0.0f;
+    return frame && pose != VF3_NATIVE_POSE_IDLE ? stride * (float)frame : 0.0f;
+}
+
+static void check_same_kind_motion_step(void)
+{
+    vf3_native_fight fight;
+    vf3_native_fight_init(&fight);
+    fight.cpu.fighter_kind = fight.player.fighter_kind;
+    fight.step_distance = test_step_distance;
+    fight.step_distance_context = &fight;
+    const float left = fight.player.x, right = fight.cpu.x;
+    for (unsigned tick = 0; tick < 3; ++tick)
+        vf3_native_fight_step_pair(&fight, VF3_NATIVE_MOVE_LEFT, VF3_NATIVE_MOVE_LEFT, NULL, NULL);
+    CHECK(fight.player.x == left - 0.125f / VF3_NATIVE_RING_SCENE_WIDTH &&
+          fight.cpu.x == right + 0.25f / VF3_NATIVE_RING_SCENE_WIDTH,
+          "same-kind actors did not receive independent motion steps");
 }
 
 static void check_motion_step(void)
@@ -1243,6 +1258,7 @@ int main(void)
     check_preview_contact_units();
     check_fighter_separation();
     check_motion_step();
+    check_same_kind_motion_step();
     check_diagonal_motion_step();
     check_launch_contacts();
     check_posed_launch_contacts();

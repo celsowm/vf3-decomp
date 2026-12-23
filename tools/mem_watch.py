@@ -23,6 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from flycast_env import with_flycast_runtime
 from mem_trace_decode import decode_trace, parse_range
 
 REPO = Path(__file__).resolve().parent.parent
@@ -118,6 +119,7 @@ def main() -> int:
                              for addr, length in ranges), encoding='ascii')
 
     env = dict(os.environ)
+    env = with_flycast_runtime(env)
     for key in ('VF3_CAPSULE', 'VF3_HITS', 'VF3_RAM_PATCH', 'VF3_ENTRY_PATCH'):
         env.pop(key, None)
     env.update({'VF3_INTERPRETER': '1', 'VF3_FULL': '1',

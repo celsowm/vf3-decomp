@@ -19,6 +19,7 @@ tools/katana_raw/
 
 # Build output
 build/
+/build-rel/
 build_tmu/
 build_sdl/
 

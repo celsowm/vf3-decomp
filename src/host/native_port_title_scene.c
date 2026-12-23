@@ -75,22 +75,35 @@ static bool draw_title_slot(SDL_Renderer *renderer, vf3_fighter_view *view, uint
     return !required;
 }
 
-bool vf3_port_draw_wolf_hat(SDL_Renderer *renderer, vf3_fighter_view *head,
+bool vf3_port_draw_fight_headwear(SDL_Renderer *renderer, vf3_fighter_view *head, unsigned costume,
     const vf3_native_fighter *fighter, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
     vf3_stage_projection root)
 {
-    /* WO2 slot 20 relative to the head while attached (retail opening TA 277).
-     * The live fight uses this attached pose until the hat physics is ported. */
-    static const float local[16] = {
-        -0.000383763783f, -0.999999541f, -0.000765739619f, 0,
-         0.173229173f, -0.000820751684f, 0.984881124f, 0,
-        -0.98488133f, 0.000245398578f, 0.173229405f, 0,
-         0.0241713257f, 0.000000949228242f, 0.229499285f, 1,
+    /* Head-relative records at 0x0c10f940, with selectors resolved against
+     * the MKAO slots. The live preview keeps the accessories attached. */
+    static const struct {
+        uint8_t slot;
+        uint16_t x, y, z;
+        float offset[3];
+    } parts[TITLE_COSTUME_COUNT] = {
+        [16] = {31, 0x3ffc, 0, 0xc004, {0.099999994f, 0, 0.099999994f}},
+        [18] = {20, 0x3ffc, 0, 0xc004, {0.024719998f, 0, 0.232659966f}},
+        [19] = {23, 0x45ac, 0, 0xc004, {-0.007019999f, 0, 0.204349980f}},
+        [20] = {20, 0xb8e8, 0x7ff8, 0x3ffc, {0.024169996f, 0, 0.229499966f}},
     };
-    float parent[16];
+    if (costume >= SDL_arraysize(parts))
+        return false;
+    const uint8_t slot = parts[costume].slot;
+    if (!slot)
+        return true;
+    float parent[16], local[16];
+    if (vf3_native_matrix_euler_z_y_x(parts[costume].z, parts[costume].y,
+                                     parts[costume].x, local) != 0)
+        return false;
+    memcpy(local + 12, parts[costume].offset, sizeof parts[costume].offset);
     memcpy(parent, matrices[1], sizeof parent);
     vf3_native_matrix_multiply(parent, local, matrices[1]);
-    const bool drawn = draw_title_slot(renderer, head, 20, fighter, matrices, 1, root, true);
+    const bool drawn = draw_title_slot(renderer, head, slot, fighter, matrices, 1, root, true);
     memcpy(matrices[1], parent, sizeof parent);
     return drawn;
 }
@@ -506,7 +519,8 @@ bool vf3_port_costume_draw(SDL_Renderer *renderer, title_costume_view *view,
 
 bool vf3_title_draw_actor(SDL_Renderer *renderer, vf3_fighter_raster *raster,
     title_cast *cast, vf3_native_pose_workspace *workspace,
-    const vf3_stage_camera *camera, uint16_t time, uint64_t ta, unsigned actor, bool trace)
+    const vf3_stage_camera *camera, uint16_t time, uint64_t ta, unsigned actor,
+    float pose_fraction, bool trace)
 {
     const title_actor_state *state = &cast->actors[actor];
     const unsigned costume = state->placement.costume;
@@ -524,7 +538,31 @@ bool vf3_title_draw_actor(SDL_Renderer *renderer, vf3_fighter_raster *raster,
                                  (pelvis_origin ? 0x20000000u : 0u);
     uint16_t yaw = state->placement.yaw;
     vf3_title_travel_yaw(&cast->travel, cast->pair, time, actor, &yaw);
-    if (!positioned || vf3_native_title_motion_pose(workspace, state->clip.channels, kind, position,
+    const float *channels = state->clip.channels;
+    float blended[VF3_NATIVE_MOTION_CHANNELS];
+    vf3_title_pose_sample next;
+    float next_position[3];
+    bool interpolated = false;
+    /* Smooth the interactive preview between adjacent samples of the same
+     * actor. Leave cuts, clip changes and pose context changes discrete. */
+    if (positioned && pose_fraction > 0.0f && state->recorded_pose &&
+        time < UINT16_MAX && cast->tick < state->next_placement &&
+        vf3_title_travel_pose(&cast->travel, cast->pair, time + 1u, actor, &next) &&
+        next.motion == state->clip.motion && next.flags == state->pose_flags &&
+        next.aim.support_flags == state->aim.support_flags &&
+        vf3_title_travel_position(&cast->travel, cast->pair, time + 1u, actor, next_position)) {
+        vf3_native_motion_blend_channels(channels, next.channels, pose_fraction, blended);
+        channels = blended;
+        for (unsigned axis = 0; axis < 3; ++axis)
+            position[axis] += (next_position[axis] - position[axis]) * pose_fraction;
+        uint16_t next_yaw;
+        if (vf3_title_travel_yaw(&cast->travel, cast->pair, time + 1u, actor, &next_yaw)) {
+            const int delta = (int)((next_yaw + 0x8000u - yaw) & 0xffffu) - 0x8000;
+            yaw = (uint16_t)(yaw + (int)(delta * pose_fraction));
+        }
+        interpolated = true;
+    }
+    if (!positioned || vf3_native_title_motion_pose(workspace, channels, kind, position,
                                      yaw, actor_flags, state->recorded_pose ? &state->aim : NULL,
                                      matrices) != 0)
         return SDL_SetError("cannot pose %s using opening motion 0x%x",
@@ -560,8 +598,8 @@ bool vf3_title_draw_actor(SDL_Renderer *renderer, vf3_fighter_raster *raster,
         }
     }
     if (trace)
-        fprintf(stderr, "title face TA=%u actor=%u costume=%u slot=%u\n",
-                (unsigned)ta, actor, costume, face_slot);
+        fprintf(stderr, "title face TA=%u actor=%u costume=%u slot=%u blend=%.3f\n",
+                (unsigned)ta, actor, costume, face_slot, interpolated ? pose_fraction : 0.0f);
     uint16_t eye_turns[2][2] = {{0}};
     bool eyes_submitted = true;
     if (!vf3_title_travel_eye_turns(&cast->travel, cast->pair, time, actor, eye_turns,

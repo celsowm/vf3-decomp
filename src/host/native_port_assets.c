@@ -30,6 +30,31 @@ int vf3_port_asset_load(const vf3_asset_pack *pack, const char *name, loaded_ass
     return 0;
 }
 
+bool vf3_port_motion_pair_load(const vf3_asset_pack *pack, const char *first,
+    const char *second, char name[VF3_PORT_MOTION_PAIR_NAME_SIZE], loaded_asset *asset)
+{
+    if (strlen(first) != 3 || strlen(second) != 3)
+        return SDL_SetError("invalid motion package codes '%s' and '%s'", first, second);
+
+    char reverse[VF3_PORT_MOTION_PAIR_NAME_SIZE];
+    SDL_snprintf(name, VF3_PORT_MOTION_PAIR_NAME_SIZE, "MT%s%s.BIN", first, second);
+    SDL_snprintf(reverse, sizeof reverse, "MT%s%s.BIN", second, first);
+    const int direct = vf3_asset_pack_read(pack, name, NULL, 0, NULL);
+    const bool different = SDL_strcasecmp(name, reverse) != 0;
+    const int other = different ? vf3_asset_pack_read(pack, reverse, NULL, 0, NULL) : -1;
+    if (direct == -3 || other == -3)
+        return SDL_SetError("cannot look up motion package %s or %s", name, reverse);
+    if (direct != -1 && other != -1)
+        return SDL_SetError("ambiguous motion package: %s and %s", name, reverse);
+    if (direct == -1 && other == -1)
+        return SDL_SetError("missing motion package: %s or %s", name, reverse);
+    if (direct == -1)
+        memcpy(name, reverse, sizeof reverse);
+    if (vf3_port_asset_load(pack, name, asset) != 0)
+        return SDL_SetError("cannot read motion package %s", name);
+    return true;
+}
+
 size_t vf3_port_load_platform_replay(const char *path, vf3_st0b_platform **out)
 {
     enum { HEADER_BYTES = 8, RECORD_BYTES = 21 * 4 };

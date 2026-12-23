@@ -2,28 +2,29 @@
 #include "fight.h"
 #include "pvr_texture.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { COLUMNS = 6, SIDE = 512, PAGE_SIZE = SIDE * SIDE * 2, UNAVAILABLE = 255 };
+enum { COLUMNS = 6, SIDE = 512, PAGE_SIZE = SIDE * SIDE * 2 };
 
 /* Row-major order from the Normal Mode character grid. */
 static const struct {
     uint8_t kind;
     uint16_t name_x, name_y, name_width;
 } roster[VF3_PORT_ROSTER_SIZE] = {
-    {0,            0, 112,  80},
-    {UNAVAILABLE, 160, 136,  48},
-    {UNAVAILABLE, 392, 112,  48},
-    {7,           320, 112,  72},
-    {UNAVAILABLE, 416, 136,  96},
-    {UNAVAILABLE,  80, 112,  64},
-    {UNAVAILABLE, 208, 136,  80},
-    {UNAVAILABLE,   0, 136,  80},
-    {UNAVAILABLE, 288, 136,  64},
-    {UNAVAILABLE, 352, 136,  64},
-    {UNAVAILABLE, 440, 112,  48},
-    {UNAVAILABLE, 144, 112, 176}
+    { 0,   0, 112,  80},
+    { 6, 160, 136,  48},
+    { 4, 392, 112,  48},
+    { 7, 320, 112,  72},
+    { 5, 416, 136,  96},
+    { 3,  80, 112,  64},
+    {12, 208, 136,  80},
+    {11,   0, 136,  80},
+    {10, 288, 136,  64},
+    { 8, 352, 136,  64},
+    { 1, 440, 112,  48},
+    { 2, 144, 112, 176}
 };
 
 static SDL_Texture *texture_page(SDL_Renderer *renderer, const loaded_asset *asset, uint32_t offset)
@@ -63,20 +64,26 @@ void vf3_port_select_free(vf3_port_select *select)
         if (select->pages[i]) SDL_DestroyTexture(select->pages[i]);
     for (unsigned i = 0; i < SDL_arraysize(select->heads); ++i)
         vf3_fighter_view_free(&select->heads[i]);
+    for (unsigned i = 0; i < SDL_arraysize(select->scenes); ++i)
+        vf3_fighter_view_free(&select->scenes[i]);
 }
 
 void vf3_port_select_open(vf3_port_select *select)
 {
     select->cursor = 0;
     select->elapsed = 0;
+    select->head_age = 0;
+    select->first_head = true;
     select->active = true;
     select->rejected = false;
 }
 
-bool vf3_port_select_step(vf3_port_select *select, uint32_t pressed, uint8_t *player_kind)
+bool vf3_port_select_step(vf3_port_select *select, uint32_t pressed, uint32_t available_kinds,
+                          uint8_t *player_kind)
 {
     if (select->elapsed < 100 + 19 * 64)
         ++select->elapsed;
+    ++select->head_age;
     if (pressed & VF3_NATIVE_KICK) {
         select->active = false;
         return false;
@@ -87,16 +94,22 @@ bool vf3_port_select_step(vf3_port_select *select, uint32_t pressed, uint8_t *pl
         unsigned row = select->cursor / COLUMNS;
         const int column = (int)(select->cursor % COLUMNS);
         row ^= vertical != 0;
-        select->cursor = row * COLUMNS + (column + COLUMNS + horizontal) % COLUMNS;
+        const unsigned cursor = row * COLUMNS + (column + COLUMNS + horizontal) % COLUMNS;
+        if (cursor != select->cursor) {
+            select->head_age = 0;
+            select->first_head = false;
+        }
+        select->cursor = cursor;
         select->rejected = false;
     }
     if (!(pressed & (VF3_NATIVE_START | VF3_NATIVE_PUNCH)))
         return false;
-    if (roster[select->cursor].kind == UNAVAILABLE) {
+    const uint8_t kind = roster[select->cursor].kind;
+    if (!(available_kinds & (UINT32_C(1) << kind))) {
         select->rejected = true;
         return false;
     }
-    *player_kind = roster[select->cursor].kind;
+    *player_kind = kind;
     select->active = false;
     return true;
 }
@@ -111,6 +124,11 @@ typedef struct {
 } profile_strip;
 
 typedef struct {
+    unsigned slot;
+    float matrix[3][4]; /* part-local to head space */
+} select_part;
+
+typedef struct {
     const char *model;
     unsigned costume;
     float projection[3][4];
@@ -118,6 +136,32 @@ typedef struct {
 } select_head;
 
 #include "native_port_select_data.inc"
+
+/* Head motion, measured from the Normal Mode roster capture
+ * (tools/select_head_motion.py, docs/re/select_head_motion.md).
+ *
+ * Recovered: once a head is drawn it turns about the model's Z axis by
+ * exactly -6/65536 of a turn per TA list, with no easing, on all twelve
+ * fighters.  The light is a world light that orbits at 256/65536 of a turn
+ * per list, so in the head's own frame it turns the other way round by
+ * +262/65536.  A blink hides the face's eye patch for nine lists.
+ *
+ * Preview, not recovered: the lists between a cursor move and the head
+ * appearing (21 on entry, 22..30 after a move; 24 here) and the blink
+ * schedule (retail timing is irregular across fighters; only Akira shows two
+ * blinks, 42 lists apart, the first one list after the head appears). */
+enum {
+    HEAD_SPIN_UNITS = 6,
+    HEAD_LIGHT_UNITS = 262, /* 256 orbit + 6 spin, in the head's own frame */
+    HEAD_ENTRY_GAP = 21,
+    HEAD_MOVE_GAP = 24,
+    BLINK_PERIOD = 42,
+    BLINK_LISTS = 9
+};
+
+/* Opening director's eyelid sequence (docs/re/native_facial_animation.md),
+ * held on its last slot for the ninth list. */
+static const uint8_t blink_slots[BLINK_LISTS] = {4, 5, 6, 7, 6, 5, 4, 4, 4};
 
 /* Normal Mode TA 313. CP_SELVF page 0 has the frame and backdrop; page 1
  * has the grid and lettering. UVs address the unflipped PVR pages. */
@@ -159,6 +203,8 @@ static bool draw_portrait(vf3_port_select *select, SDL_Renderer *renderer,
 {
     const select_head *head = &head_views[select->cursor];
     vf3_fighter_view *view = &select->heads[select->cursor];
+    vf3_fighter_view *scene = &select->scenes[select->cursor];
+    const unsigned part_count = head_part_counts[select->cursor];
     if (!view->scene.meshes) {
         char model[16], texture[16];
         snprintf(model, sizeof model, "MKAO_%s.POL", head->model);
@@ -169,20 +215,64 @@ static bool draw_portrait(vf3_port_select *select, SDL_Renderer *renderer,
                             assets[0].size <= UINT32_MAX &&
                             vf3_fighter_view_init_faces(renderer, assets[0].data,
                                 (uint32_t)assets[0].size, assets[1].data, assets[1].size,
-                                raster, 1u << 1, view) == 0;
+                                raster, 0xFAu, view) == 0 && /* slots 1, 3 and the eyelids 4-7 */
+                            (!part_count || (vf3_fighter_view_init_raster(renderer,
+                                assets[0].data, (uint32_t)assets[0].size, assets[1].data,
+                                assets[1].size, raster, scene) == 0));
         vf3_port_assets_release(assets, 2);
         if (!loaded)
             return SDL_SetError("cannot load selection head %s", head->model);
     }
     const SDL_Rect panel = {(int)(left + 21 * scale), (int)(59 * scale),
                             (int)(288 * scale), (int)(280 * scale)};
+    const unsigned gap = select->first_head ? HEAD_ENTRY_GAP : HEAD_MOVE_GAP;
+    if (select->head_age < gap)
+        return true;
+    const unsigned lists = select->head_age - gap;
+    /* M * Rz(theta) turns the model before it is projected. */
+    const float theta = -(float)(lists * HEAD_SPIN_UNITS) * 6.28318531f / 65536.0f;
+    const float c = cosf(theta), s = sinf(theta);
+    const float psi = (float)(lists * HEAD_LIGHT_UNITS) * 6.28318531f / 65536.0f;
+    const float lc = cosf(psi), ls = sinf(psi);
+    float projection[3][4], light[4] = {head->light[0],
+        lc * head->light[1] - ls * head->light[2], ls * head->light[1] + lc * head->light[2],
+        head->light[3]};
+    for (unsigned row = 0; row < 3; ++row) {
+        const float *m = head->projection[row];
+        projection[row][0] = m[0] * c + m[1] * s;
+        projection[row][1] = -m[0] * s + m[1] * c;
+        projection[row][2] = m[2];
+        projection[row][3] = m[3];
+    }
+    const unsigned phase = lists % BLINK_PERIOD;
+    const unsigned face = phase >= 1 && phase <= BLINK_LISTS ? blink_slots[phase - 1] : 1;
     raster->fog = false;
     raster->receiving = false;
     vf3_fighter_raster_clear(raster);
-    const bool drawn = SDL_SetRenderClipRect(renderer, &panel) &&
-        vf3_fighter_view_draw_projected_head(view, head->projection, head->light, head->costume,
-                                            left, scale) == 0 &&
-        vf3_fighter_raster_present(renderer, raster);
+    bool drawn = SDL_SetRenderClipRect(renderer, &panel) &&
+        vf3_fighter_view_draw_projected_head(view, projection, light, head->costume, face,
+                                            left, scale) == 0;
+    /* Rigid parts the capture shows (Kage's mask, buns, ...): the head's
+     * projection after the part's own part-local to head-space map. */
+    for (unsigned i = 0; drawn && i < part_count; ++i) {
+        const select_part *part = &head_parts[select->cursor][i];
+        float composed[3][4], local_light[4] = {light[0]};
+        for (unsigned row = 0; row < 3; ++row) {
+            for (unsigned col = 0; col < 4; ++col) {
+                composed[row][col] = projection[row][3] * (col == 3);
+                for (unsigned k = 0; k < 3; ++k)
+                    composed[row][col] += projection[row][k] * part->matrix[k][col];
+            }
+        }
+        for (unsigned col = 0; col < 3; ++col) {
+            local_light[1 + col] = 0;
+            for (unsigned k = 0; k < 3; ++k)
+                local_light[1 + col] += part->matrix[k][col] * light[1 + k];
+        }
+        drawn = vf3_fighter_view_draw_projected_slot(scene, composed, local_light,
+                                                    part->slot, left, scale) == 0;
+    }
+    drawn = drawn && vf3_fighter_raster_present(renderer, raster);
     return SDL_SetRenderClipRect(renderer, aperture) && drawn;
 }
 

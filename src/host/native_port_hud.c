@@ -155,7 +155,7 @@ static void round_result(const hud_view *hud, vf3_native_round_result result)
 }
 
 void vf3_port_hud_status(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Texture *font,
-    const vf3_native_fight *fight, unsigned seconds, int width, int height)
+    const vf3_native_fight *fight, const SDL_FRect names[2], unsigned seconds, int width, int height)
 {
     /* Sprite rectangle globals in the ST01 snapshot. Center the original
      * 640x480 display within the SDL viewport, as for the fight camera. */
@@ -172,9 +172,10 @@ void vf3_port_hud_status(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Texture
     /* 0x8C080C16 submits cursors 0x1b8 and 0x1bc under font 0x4003. */
     tile(&timer, 224, 24, (SDL_FRect){16.0f * (seconds / 10u), 40, 16, 24});
     tile(&timer, 240, 24, (SDL_FRect){16.0f * (seconds % 10u), 40, 16, 24});
-    /* Akira 0x40FF and Wolf 0x4114 share the same size and atlas row. */
-    tile(&hud, 16, 56, (SDL_FRect){fight->player.fighter_kind == 7 ? 144 : 0, 408, 48, 16});
-    tile(&hud, 432, 56, (SDL_FRect){fight->cpu.fighter_kind == 7 ? 144 : 0, 408, 48, 16});
+    if (names[0].w > 0)
+        tile(&hud, 16, 56, names[0]);
+    if (names[1].w > 0)
+        tile(&hud, 432, 56, names[1]);
     rounds(&hud, fight->player.rounds, false);
     rounds(&hud, fight->cpu.rounds, true);
     if (fight->phase == VF3_NATIVE_ROUND_END)
@@ -241,12 +242,18 @@ static void text(SDL_Renderer *r, int x, int y, int scale, const char *s)
 }
 
 void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *hud, SDL_Texture *hud_font,
-                      const vf3_native_fight *fight, unsigned fps, int width, int height,
+                      const vf3_native_fight *fight, const SDL_FRect names[2],
+                      const char *const labels[2], unsigned fps, int width, int height,
                       bool main_menu)
 {
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
-    vf3_port_hud_status(r, hud, hud_font, fight,
+    vf3_port_hud_status(r, hud, hud_font, fight, names,
                        (fight->timer_frames + fps - 1u) / fps, width, height);
+    color(r, 242, 238, 218, 255);
+    if (names[0].w <= 0)
+        text(r, 150, 88, 2, labels[0]);
+    if (names[1].w <= 0)
+        text(r, 755, 88, 2, labels[1]);
     if (fight->phase == VF3_NATIVE_FIGHT || fight->phase == VF3_NATIVE_ROUND_END) {
         SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
         color(r, 12, 24, 34, 215);

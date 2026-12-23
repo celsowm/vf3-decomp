@@ -185,16 +185,30 @@ static void draw_sky_sprite(SDL_Renderer *renderer, SDL_Texture *texture,
 }
 
 void vf3_port_draw_stage_sky(SDL_Renderer *renderer, SDL_Texture *const textures[2],
-                           const vf3_camera_filter *camera, uint8_t stage, float fog, uint32_t tint)
+    const vf3_camera_filter *camera, uint8_t stage, uint64_t tick, float fog, uint32_t tint)
 {
     vf3_stage_sky_sprite sprites[VF3_STAGE_SKY_MAX_SPRITES];
     const float left_edge = (640.0f - WIDTH * 480.0f / HEIGHT) * 0.5f;
-    const size_t count = stage == 1 ? vf3_stage_st01_sky(camera, left_edge, 640.0f - left_edge, sprites) :
-                                     vf3_stage_st0c_sky(camera, sprites);
+    const size_t count = vf3_stage_sky(stage, camera, left_edge, 640.0f - left_edge, sprites);
     /* Continue the first tile into the SDL view's extra left margin. */
     for (size_t i = 0; i < count; ++i) {
         SDL_Texture *texture = textures[sprites[i].texture_page];
-        if ((!sprites[i].nearest && stage == 1) || (stage == 0x0c && i + 1 != count &&
+        if (stage == 0x0d && i + 2 >= count) {
+            /* The second ST0D tile wraps by the full width (0x8C0C5A00). */
+            sprites[i].x = sprites[count - 2].x + (i + 1 == count ? sprites[i].width : 0.0f);
+            vf3_stage_sky_sprite rows[VF3_ST0D_SKY_ROWS];
+            const size_t row_count = vf3_stage_st0d_sky_rows(sprites[i], tick, rows);
+            for (size_t row = 0; row < row_count; ++row) {
+                if (i + 2 == count && rows[row].x > left_edge) {
+                    vf3_stage_sky_sprite extra = rows[row];
+                    extra.x -= extra.width;
+                    draw_sky_sprite(renderer, texture, extra, fog, tint);
+                }
+                draw_sky_sprite(renderer, texture, rows[row], fog, tint);
+            }
+            continue;
+        }
+        if ((!sprites[i].nearest && stage == 1) || (stage != 1 && i + 1 != count &&
             sprites[i].x > left_edge)) {
             vf3_stage_sky_sprite extra = sprites[i];
             extra.x -= extra.width;

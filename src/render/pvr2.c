@@ -32,6 +32,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "sys/env_cache.h"
+
+VF3_DEFINE_ENV_FLAG(pvr_debug3, "VF3_PVR_DEBUG3")
 
 /* ---------------------------------------------------------------- the rasteriser */
 
@@ -530,7 +533,7 @@ static void draw_polygon(vf3_pvr2 *p, const vf3_ta_prim *prim,
     vf3_pvr2_read_texture(p, prim, &t);
     read_prim(prim, p, &s);
     s.shadow = shadow;
-    if (getenv("VF3_PVR_DEBUG3"))
+    if (pvr_debug3())
         fprintf(stderr, "prim list %u fmt %u %ux%u col %u shad %u src %u dst %u ua %d gour %d off %d v0 %08x oc %08x isp %08x\n",
                 prim->list_type, t.format, t.width, t.height, vf3_ta_coltype(prim->param.pcw), s.shad_instr,
                 s.src_instr, s.dst_instr, s.use_alpha, s.gouraud, s.offset, verts[0].colour,
@@ -596,7 +599,7 @@ static void draw_sprite(vf3_pvr2 *p, const vf3_ta_prim *prim,
     vf3_pvr2_read_texture(p, prim, &t);
     read_prim(prim, p, &s);
     s.shadow = shadow;
-    if (getenv("VF3_PVR_DEBUG3"))
+    if (pvr_debug3())
         fprintf(stderr, "sprite list %u fmt %u %ux%u shad %u src %u dst %u ua %d ign %d col %08x off %08x tsp %08x\n",
                 prim->list_type, t.format, t.width, t.height, s.shad_instr, s.src_instr, s.dst_instr, s.use_alpha, s.ignore_alpha, verts[0].colour, verts[0].offset_colour, prim->param.tsp);
     /* the sprite's cull mode is flipped by the hardware */
@@ -611,14 +614,14 @@ static void draw_sprite(vf3_pvr2 *p, const vf3_ta_prim *prim,
     make_vertex(prim, &verts[2], &rv[1]);
     make_vertex(prim, &verts[3], &rv[0]);
     sprite_plane(rv);
-    if (getenv("VF3_PVR_DEBUG3"))
+    if (pvr_debug3())
         for (int k = 0; k < 4; ++k)
             fprintf(stderr, "  rv%d x %.1f y %.1f z %g u %.3f v %.3f c %.2f %.2f %.2f %.2f\n", k, rv[k].x, rv[k].y, rv[k].z, rv[k].u, rv[k].v, rv[k].r, rv[k].g, rv[k].b, rv[k].a);
 
     submit_triangle(p, translucent, &rv[0], &rv[1], &rv[2], &t, &s);
     s.cull_mode ^= 1u;
     submit_triangle(p, translucent, &rv[1], &rv[2], &rv[3], &t, &s);
-    if (getenv("VF3_PVR_DEBUG3"))
+    if (pvr_debug3())
         fprintf(stderr, "  -> pixels %u depth_mode %u cull %u zwd %d\n", p->stats.pixels, s.depth_mode, s.cull_mode, s.z_write_dis);
 }
 

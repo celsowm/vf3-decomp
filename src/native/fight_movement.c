@@ -41,7 +41,7 @@ vf3_native_pose_state vf3_fight_move_fighter(const vf3_native_fight *fight,
         if (!frame)
             fighter->stride_x = 0.0f;
         if (direction)
-            dx = fight->step_distance(fight->step_distance_context, fighter->fighter_kind,
+            dx = fight->step_distance(fight->step_distance_context, fighter,
                     horizontal, frame, &period_x) / VF3_NATIVE_RING_SCENE_WIDTH;
         fighter->depth_step_frame = depth_direction && depth_direction == fighter->depth_step_direction &&
                 fighter->depth_step_frame < UINT32_MAX ? fighter->depth_step_frame + 1u : 0u;
@@ -49,7 +49,7 @@ vf3_native_pose_state vf3_fight_move_fighter(const vf3_native_fight *fight,
         if (!fighter->depth_step_frame)
             fighter->stride_depth = 0.0f;
         if (depth_direction)
-            dz = fight->step_distance(fight->step_distance_context, fighter->fighter_kind,
+            dz = fight->step_distance(fight->step_distance_context, fighter,
                     lateral, fighter->depth_step_frame, &period_depth) / VF3_NATIVE_RING_SCENE_DEPTH;
     }
     const float old_x = fighter->x, old_depth = fighter->depth;

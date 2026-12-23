@@ -14,7 +14,6 @@ typedef struct {
 
 bool vf3_port_sprites_load(vf3_port_sprites *sprites, SDL_Renderer *renderer,
                            const vf3_asset_pack *pack, const char *archive);
-bool vf3_port_sprites_has_frame(const vf3_port_sprites *sprites, uint64_t frame);
 bool vf3_port_sprites_draw(const vf3_port_sprites *sprites, SDL_Renderer *renderer,
                            uint64_t frame, int width, int height);
 void vf3_port_sprites_free(vf3_port_sprites *sprites);

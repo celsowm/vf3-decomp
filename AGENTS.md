@@ -3,6 +3,14 @@
 Goal: clean-room C source port of Virtua Fighter 3tb (Dreamcast, MK-51001 V1.002).
 Byte-matching is NOT the goal; readable C mirror of behavior is.
 
+## Playable product and research hosts
+- `vf3port` is the playable game. Use the `play` CMake preset and
+  `build/play/vf3port.exe` for player-facing work.
+- `vf3sdl` runs the guest boot for reverse engineering, and `vf3` runs
+  the guest replay harness. Both support the playable port with evidence.
+- Report game presentation FPS from `vf3port`, including the renderer and
+  raster backend. Report `vf3sdl` throughput as guest fields/s.
+
 ## Fidelity in the playable port
 - Derive gameplay and presentation behavior from the retail code, extracted
   data, or Dreamcast/Flycast captures. Do not tune scale, camera, placement,

@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "configurePresets": [
+    {
+      "name": "play",
+      "displayName": "VF3tb playable port (Release)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/play",
+      "environment": {
+        "PATH": "C:\\msys64\\ucrt64\\bin;$penv{PATH}"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "VF3_ASSET_BUNDLE": "ON",
+        "VF3_NATIVE_PORT": "ON",
+        "VF3_SDL3": "OFF",
+        "VF3_NATIVE_ASSETS": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "play",
+      "configurePreset": "play",
+      "targets": ["vf3port"],
+      "environment": {
+        "PATH": "C:\\msys64\\ucrt64\\bin;$penv{PATH}"
+      }
+    }
+  ]
+}

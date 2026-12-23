@@ -6,6 +6,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "sys/env_cache.h"
+
+VF3_DEFINE_ENV_FLAG(pvr_debug, "VF3_PVR_DEBUG")
+VF3_DEFINE_ENV_FLAG(pvr_debug2, "VF3_PVR_DEBUG2")
 
 /* A vector-quantised texture keeps a codebook of 256 entries in front of it:
  * every entry holds the four texels of a two by two block, and the texture's
@@ -69,10 +73,10 @@ void vf3_pvr2_read_texture(const vf3_pvr2 *p, const vf3_ta_prim *prim, texinfo *
     default: t->bpp = 2; break;  /* YUV and the reserved format */
     }
     t->textured = vf3_ta_texture(prim->param.pcw) != 0;
-    if (getenv("VF3_PVR_DEBUG") && t->textured)
+    if (pvr_debug() && t->textured)
         fprintf(stderr, "tex fmt %u vq %d mip %d lin %d %ux%u tcw %08x tsp %08x\n",
                 t->format, t->vq, t->mip, t->linear, t->width, t->height, tcw, tsp, t->addr);
-    if (getenv("VF3_PVR_DEBUG2")) fprintf(stderr, "col %u face %.2f %.2f %.2f %.2f off %d\n", vf3_ta_coltype(prim->param.pcw), prim->param.face[0], prim->param.face[1], prim->param.face[2], prim->param.face[3], (prim->param.pcw >> 2) & 1);
+    if (pvr_debug2()) fprintf(stderr, "col %u face %.2f %.2f %.2f %.2f off %d\n", vf3_ta_coltype(prim->param.pcw), prim->param.face[0], prim->param.face[1], prim->param.face[2], prim->param.face[3], (prim->param.pcw >> 2) & 1);
     t->clamp_u = (tsp >> 16) & 1u;
     t->clamp_v = (tsp >> 15) & 1u;
     t->flip_u = (tsp >> 18) & 1u;

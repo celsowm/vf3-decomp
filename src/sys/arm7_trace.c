@@ -24,8 +24,9 @@ static int g_seq_requested;
 
 static void seq_maybe_open(uint64_t icount)
 {
-    if (g_seq || g_seq_requested) return;
-    if (!getenv("VF3_ARMSEQ")) return;
+    static int checked;
+    if (g_seq || g_seq_requested || checked) return;
+    if (!getenv("VF3_ARMSEQ")) { checked = 1; return; }
     g_seq_requested = 1;
     const char *lo = getenv("VF3_ARMSEQLO"), *hi = getenv("VF3_ARMSEGHI");
     g_seq_lo = lo ? strtoull(lo, NULL, 0) : 0;

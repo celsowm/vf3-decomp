@@ -15,6 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from flycast_env import with_flycast_runtime
+
 REPO = Path(__file__).resolve().parent.parent
 EMU = REPO / 'tools' / 'emu' / 'flycast-build' / 'flycast.exe'
 ROM = REPO / 'rom' / 'vf3.gdi'
@@ -40,6 +42,7 @@ def main() -> int:
     env.update({'VF3_INTERPRETER': '1', 'VF3_FULL': '1', 'VF3_WATCH': str(watch), 'VF3_TRACE': str(trace),
                 'VF3_TRACE_FRAMES': str(a.frames), 'VF3_INSTR': '0',
                 'VF3_STATE': str((REPO / 'tools' / 'emu' / 'flycast-build' / 'data' / f'vf3_{a.state}.state').resolve())})
+    env = with_flycast_runtime(env)
     with open(log, 'w', encoding='utf-8', errors='replace') as lf:
         subprocess.run([str(EMU), str(ROM)], env=env, stdout=lf, stderr=lf, cwd=str(REPO), timeout=a.timeout)
     data = trace.read_bytes() if trace.exists() else b''

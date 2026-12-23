@@ -160,10 +160,10 @@ int vf3_away_batch{batch_num}_adapter_contains(uint32_t);
         raise RuntimeError(f"Could not find dispatch marker: {dispatch_marker}")
 
     # Find the line after this dispatch
-    insert_idx = content.find("\n", idx)
-    insert_idx = content.find("\n", insert_idx + 1)  # Next line
+    insert_idx = content.index("\n", idx) + 1
 
-    dispatch_text = f"        if(vf3_away_batch{batch_num}_adapter_contains(entry)) return vf3_away_batch{batch_num}_adapter(entry,s,ram);\n"
+    adapter = f"vf3_away_batch{batch_num}_adapter"
+    dispatch_text = f"    if({adapter}_contains(entry)) return {adapter};\n"
     content = content[:insert_idx] + dispatch_text + content[insert_idx:]
 
     MATRIX_FAMILY.write_text(content, encoding="utf-8")

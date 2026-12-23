@@ -28,6 +28,7 @@ import sys
 import wave
 
 from boot_reads import REIOS_RE
+from flycast_env import with_flycast_runtime
 from ta_split import BLOCK, MARKER
 from title_timing_compare import REFERENCE
 
@@ -60,7 +61,10 @@ def validate_play(path: Path) -> int:
 def isolated_build(source_exe: Path, destination: Path) -> Path:
     destination.mkdir(parents=True)
     exe = destination / source_exe.name
-    shutil.copy2(source_exe, exe)
+    try:
+        os.link(source_exe, exe)
+    except OSError:
+        shutil.copy2(source_exe, exe)
 
     source_root = source_exe.parent
     config = source_root / "emu.cfg"
@@ -102,7 +106,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--reference-frame", type=int,
                         help="capture TA and PVR state at this list-init index; omit --state for cold boot")
     parser.add_argument("--reference-metadata", action="store_true",
-                        help="keep only title and GD-ROM event logs through at least the --reference-frame index")
+                        help="capture logs and requested checkpoints without storing the full TA stream; "
+                             "supports cold-boot --play schedules with --hle-bios")
     parser.add_argument("--reference-dynarec", action="store_true",
                         help="use Flycast's dynamic recompiler to survey GD-ROM reads without TA markers")
     parser.add_argument("--pvr-checkpoint", type=int, action="append", default=[], metavar="INDEX",
@@ -187,8 +192,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError(f"play script does not exist: {play}")
         if arcade_pad is not None and not arcade_pad.is_file():
             raise ValueError(f"Maple poll script does not exist: {arcade_pad}")
-        if args.arcade_trace and (play or args.reference_metadata):
-            raise ValueError("--arcade-trace uses a separate reference capture")
+        if args.arcade_trace and (play or args.reference_dynarec):
+            raise ValueError("--arcade-trace cannot be combined with --play or --reference-dynarec")
         if arcade_pad is not None and not args.arcade_trace:
             raise ValueError("--arcade-pad requires --arcade-trace for verification")
         if state is not None and not state.is_file():
@@ -201,16 +206,18 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("--timeout must be positive")
         if args.reference_dynarec and (not args.reference_metadata or args.reference_frame is not None):
             raise ValueError("--reference-dynarec requires --reference-metadata without --reference-frame")
-        if args.reference_metadata and (state is not None or not args.hle_bios or play or watch or
+        if args.reference_metadata and (state is not None or not args.hle_bios or watch or
                 args.trace_instructions or args.ram_pairs or
-                args.pvr_checkpoint or args.reference_rgb or args.reference_pcm or
+                args.pvr_checkpoint or args.reference_rgb or
                 args.reference_arm or args.reference_aica_command is not None or
                 args.reference_aica_state_pc is not None or
-                args.reference_state_pc_series or
+                (args.reference_state_pc_series and args.reference_state_limit is None) or
                 args.reference_ta_sprites or args.reference_ta_word is not None or args.reference_dma2_irq):
-            raise ValueError("--reference-metadata requires --hle-bios without state or extra capture options")
+            raise ValueError("--reference-metadata requires --hle-bios without a loaded state or unbounded state series")
         if args.reference_metadata and not args.reference_dynarec and args.reference_frame is None:
             raise ValueError("--reference-metadata requires --reference-frame or --reference-dynarec")
+        if args.reference_metadata and args.reference_draw_tas and args.reference_frame is None:
+            raise ValueError("a metadata draw log requires --reference-frame")
         if args.hle_bios and state is not None:
             raise ValueError("--hle-bios requires a cold boot without --state")
         if (args.reference_rgb or args.reference_pcm) and args.reference_frame is None:
@@ -273,8 +280,9 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("--reference-aica-state-pc requires --reference-frame and an aligned 32-bit PC")
         if args.reference_title_poses and (not args.reference_metadata or args.reference_frame is None):
             raise ValueError("--reference-title-poses requires cold --reference-metadata with --reference-frame")
-        if args.reference_title_hair and (not args.reference_metadata or args.reference_frame is None or state):
-            raise ValueError("--reference-title-hair requires cold --reference-metadata with --reference-frame")
+        if args.reference_title_hair and (not (args.reference_metadata or args.arcade_trace) or
+                                         args.reference_frame is None or state):
+            raise ValueError("--reference-title-hair requires a cold metadata or arcade capture with --reference-frame")
         if args.reference_write_range:
             address, length = args.reference_write_range
             if ((args.reference_frame is None and not args.arcade_trace) or
@@ -292,8 +300,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.reference_frame is not None:
             if args.reference_frame <= 0:
                 raise ValueError("--reference-frame requires a positive frame number")
-            if play or watch or args.trace_instructions or args.ram_pairs:
-                raise ValueError("reference builds use TA and PVR capture without observer options")
+            if ((play and not args.reference_metadata) or watch or
+                    args.trace_instructions or args.ram_pairs):
+                raise ValueError("reference frames cannot be combined with watch or instruction traces")
             pvr_indices = sorted({args.reference_frame, *args.pvr_checkpoint})
             if len(pvr_indices) > 16 or pvr_indices[0] <= 0 or pvr_indices[-1] > 0xFFFFFFFF:
                 raise ValueError("the reference recorder supports up to 16 positive 32-bit PVR indices")
@@ -322,6 +331,7 @@ def main(argv: list[str] | None = None) -> int:
 
     env = {key: value for key, value in os.environ.items()
            if not key.upper().startswith("VF3_")}
+    env = with_flycast_runtime(env)
     if args.reference_metadata:
         env["VF3_GDREAD_TRACE"] = "1"
         if not args.reference_dynarec:
@@ -440,6 +450,10 @@ def main(argv: list[str] | None = None) -> int:
     command.append(str(rom))
     timed_out = False
     state_limit_reached = False
+    state_bytes = None
+    if args.reference_state_limit is not None:
+        no_ram = int(state_pc_specs[0].split(":")[-1])
+        state_bytes = 55 * 8 if no_ram else 59 * 8 + 2 * 0x01000000
     try:
         with log_path.open("w", encoding="utf-8", errors="replace") as log:
             if args.reference_state_limit is None:
@@ -450,8 +464,14 @@ def main(argv: list[str] | None = None) -> int:
                 with subprocess.Popen(command, cwd=out, env=env, stdout=log, stderr=subprocess.STDOUT) as process:
                     try:
                         while process.poll() is None:
-                            # The next file starting guarantees the prior ones have closed.
-                            if len(list(out.glob('reference_state.bin.*'))) > args.reference_state_limit:
+                            # Count only closed, complete files. Counting the next
+                            # file as soon as it appears can kill Flycast halfway
+                            # through its 32 MiB RAM snapshot.
+                            complete_states = sum(
+                                path.is_file() and path.stat().st_size == state_bytes
+                                for path in out.glob('reference_state.bin.*')
+                            )
+                            if complete_states >= args.reference_state_limit:
                                 state_limit_reached = True
                                 break
                             if time.monotonic() >= deadline:
@@ -484,6 +504,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"flycast_capture: state series did not reach {args.reference_state_limit}; log={log_path}",
               file=sys.stderr)
         return 2
+    if args.reference_title_hair and (timed_out or result.returncode == 0):
+        hair = out / "reference_title_hair.bin"
+        if not hair.is_file() or not hair.stat().st_size or hair.stat().st_size % 80:
+            print("flycast_capture: missing or incomplete head attachment matrices", file=sys.stderr)
+            return 2
+        cloth = out / "reference_title_cloth.bin"
+        if not cloth.is_file() or not cloth.stat().st_size:
+            print("flycast_capture: missing cloth vertices", file=sys.stderr)
+            return 2
     if args.reference_metadata and (timed_out or result.returncode == 0):
         last_marker = -1
         has_gd = False
@@ -500,20 +529,19 @@ def main(argv: list[str] | None = None) -> int:
         if not has_gd or (args.reference_frame is not None and last_marker < args.reference_frame):
             print("flycast_capture: missing GD-ROM events or requested title marker", file=sys.stderr)
             return 2
-        if args.reference_title_hair:
-            hair = out / "reference_title_hair.bin"
-            if not hair.is_file() or not hair.stat().st_size or hair.stat().st_size % 80:
-                print("flycast_capture: missing or incomplete title hair matrices", file=sys.stderr)
-                return 2
-            cloth = out / "reference_title_cloth.bin"
-            if not cloth.is_file() or not cloth.stat().st_size:
-                print("flycast_capture: missing title cloth vertices", file=sys.stderr)
-                return 2
+        if args.reference_pcm and (not pcm_path.is_file() or pcm_path.stat().st_size == 0):
+            print(f"flycast_capture: missing PCM capture: {pcm_path}", file=sys.stderr)
+            return 2
         for pc in args.reference_state_pc:
             suffix = f".{(pc + 2) & 0xffffffff:08x}" if len(state_pc_specs) > 1 else ""
             checkpoint = out / f"reference_state.bin{suffix}"
             if not checkpoint.is_file() or checkpoint.stat().st_size == 0:
                 print(f"flycast_capture: missing reference checkpoint at 0x{pc:08x}", file=sys.stderr)
+                return 2
+        if args.reference_draw_tas:
+            draws = out / "reference_draws.txt"
+            if not draws.is_file() or draws.stat().st_size == 0:
+                print(f"flycast_capture: missing reference draw log; log={log_path}", file=sys.stderr)
                 return 2
         return 0
     if args.reference_frame is not None and (timed_out or result.returncode == 0):

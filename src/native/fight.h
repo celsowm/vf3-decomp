@@ -175,7 +175,7 @@ const vf3_native_strike *vf3_native_fight_strike(const vf3_native_fighter *fight
 
 /* Sample the world-space travel of a locomotion clip at a given tick.
  * Report the number of intervals in its cycle through period. */
-typedef float (*vf3_native_step_distance)(const void *context, uint8_t kind,
+typedef float (*vf3_native_step_distance)(const void *context, const vf3_native_fighter *fighter,
     vf3_native_pose_state pose, uint32_t frame, unsigned *period);
 typedef float (*vf3_native_ground_height)(const void *context, const vf3_native_fighter *fighter);
 

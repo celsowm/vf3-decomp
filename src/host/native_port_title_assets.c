@@ -370,11 +370,41 @@ bool vf3_title_load_travel(const char *archive, const vf3_title_data *data, titl
     return load_title_faces(archive, &cast->faces, rows);
 }
 
+static bool append_fight_cloth_links(const unsigned char *pol, uint32_t size,
+    unsigned costume, PolLinkNode *links, uint32_t *count)
+{
+    /* ROB chain heads and attachment rows matched against retail cloth
+     * submissions. Use the POL rest vertices for the live fight preview. */
+    static const struct { uint32_t node; uint8_t attachment; } panels[TITLE_COSTUME_COUNT][4] = {
+        [0]  = {{0x5120, 11}, {0x4400, 11}},
+        [4]  = {{0x5b80, 11}, {0x3fa8, 11}},
+        [11] = {{0x8988, 7}, {0x9f38, 3}},
+        [12] = {{0x4210, 11}},
+        [19] = {{0x5808, 11}, {0x6150, 11}, {0x47e8, 11}, {0x4f98, 11}},
+        [21] = {{0x3c08, 0}},
+    };
+    for (size_t i = 0; i < SDL_arraysize(panels[costume]); ++i) {
+        const uint32_t node = panels[costume][i].node;
+        if (!node)
+            break;
+        if (node > size || size - node < 48u)
+            return false;
+        const uint8_t attachment = panels[costume][i].attachment;
+        links[(*count)++] = (PolLinkNode){node, attachment, POL_LINK_NEW_CHAIN};
+        const uint32_t next = vf3_title_head_word(pol + node + 0x2c);
+        if (next)
+            links[(*count)++] = (PolLinkNode){next, attachment, 0};
+    }
+    return true;
+}
+
 static bool load_title_model(SDL_Renderer *renderer, const vf3_asset_pack *pack,
-    vf3_fighter_raster *raster, const char *prefix, const char *suffix,
-    bool body, uint32_t face_mask, vf3_fighter_view *view)
+    vf3_fighter_raster *raster, unsigned costume, bool body, bool fight_cloth,
+    uint32_t face_mask, vf3_fighter_view *view)
 {
     char pol[16], tex[16];
+    const char *prefix = body ? "ROB" : "MKAO";
+    const char *suffix = title_costumes[costume].suffix;
     snprintf(pol, sizeof pol, "%s_%s.POL", prefix, suffix);
     snprintf(tex, sizeof tex, "%s_%s.TEX", prefix, suffix);
     loaded_asset assets[2] = {{0}};
@@ -382,13 +412,17 @@ static bool load_title_model(SDL_Renderer *renderer, const vf3_asset_pack *pack,
     if (vf3_port_asset_load(pack, pol, &assets[0]) == 0 &&
         vf3_port_asset_load(pack, tex, &assets[1]) == 0 && assets[0].size <= UINT32_MAX) {
         const uint32_t size = (uint32_t)assets[0].size;
-        PolLinkNode links[POL_FIGHTER_LINK_COUNT];
-        if (body && pol_fighter_links(assets[0].data, size, links) == 0)
-            loaded = vf3_fighter_view_init_linked(renderer, assets[0].data, size,
-                assets[1].data, assets[1].size, raster, links, SDL_arraysize(links), view) == 0;
-        else if (!body)
+        if (body) {
+            PolLinkNode links[POL_FIGHTER_LINK_COUNT + TITLE_CLOTH_NODES];
+            uint32_t count = POL_FIGHTER_LINK_COUNT;
+            loaded = pol_fighter_links(assets[0].data, size, links) == 0 &&
+                (!fight_cloth || append_fight_cloth_links(assets[0].data, size, costume, links, &count)) &&
+                vf3_fighter_view_init_linked(renderer, assets[0].data, size, assets[1].data,
+                    assets[1].size, raster, links, count, view) == 0;
+        } else {
             loaded = vf3_fighter_view_init_faces(renderer, assets[0].data, size,
                 assets[1].data, assets[1].size, raster, face_mask, view) == 0;
+        }
     }
     vf3_port_assets_release(assets, SDL_arraysize(assets));
     if (!loaded)
@@ -397,13 +431,13 @@ static bool load_title_model(SDL_Renderer *renderer, const vf3_asset_pack *pack,
 }
 
 bool vf3_port_costume_load(SDL_Renderer *renderer, const vf3_asset_pack *pack,
-    vf3_fighter_raster *raster, unsigned costume, uint32_t face_mask, title_costume_view *view)
+    vf3_fighter_raster *raster, unsigned costume, uint32_t face_mask, bool fight_cloth,
+    title_costume_view *view)
 {
     if (costume >= TITLE_COSTUME_COUNT || !title_costumes[costume].suffix)
         return SDL_SetError("invalid fighter costume %u", costume);
-    const char *suffix = title_costumes[costume].suffix;
-    if (!load_title_model(renderer, pack, raster, "ROB", suffix, true, 0, &view->body) ||
-        !load_title_model(renderer, pack, raster, "MKAO", suffix, false, face_mask, &view->head))
+    if (!load_title_model(renderer, pack, raster, costume, true, fight_cloth, 0, &view->body) ||
+        !load_title_model(renderer, pack, raster, costume, false, false, face_mask, &view->head))
         return false;
     view->capacity = (size_t)view->body.scene.mesh_count + view->head.scene.mesh_count;
     view->draws = calloc(view->capacity, sizeof *view->draws);
@@ -443,7 +477,7 @@ bool vf3_title_load_cast(SDL_Renderer *renderer, const vf3_asset_pack *pack,
     for (size_t i = 0; i < SDL_arraysize(title_costumes); ++i) {
         if (!title_costumes[i].suffix)
             continue;
-        if (!vf3_port_costume_load(renderer, pack, raster, (unsigned)i, face_masks[i],
+        if (!vf3_port_costume_load(renderer, pack, raster, (unsigned)i, face_masks[i], false,
                                    &cast->costumes[i]) ||
             !load_title_cloth_view(renderer, pack, raster, &cast->cloth_parts, (unsigned)i,
                                    &cast->cloth[i]))
