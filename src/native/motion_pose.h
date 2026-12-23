@@ -183,6 +183,10 @@ int vf3_native_motion_bank_load_events(vf3_native_motion_bank *bank, const void 
 int vf3_native_motion_bank_load_punch_events(vf3_native_motion_bank *bank, const void *data, size_t size);
 float vf3_native_motion_step_distance(const vf3_native_motion_bank *bank,
     vf3_native_pose_state pose, uint32_t frame, unsigned *period);
+/* Forward root travel of the running punch or kick between the previous and
+ * the current action frame, in world units. */
+float vf3_native_motion_attack_travel(const vf3_native_motion_bank *bank,
+    const vf3_native_fighter *fighter);
 int vf3_native_motion_player_step(vf3_native_motion_player *player,
     const vf3_native_motion_bank *bank, const vf3_native_fighter *fighter);
 

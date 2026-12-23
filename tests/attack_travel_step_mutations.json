@@ -1,0 +1,47 @@
+[
+ {
+  "name": "facing",
+  "subs": [
+   [
+    "(float)fighter->facing * forward /",
+    "forward /"
+   ]
+  ]
+ },
+ {
+  "name": "scale",
+  "subs": [
+   [
+    "forward / VF3_NATIVE_RING_SCENE_WIDTH",
+    "forward / VF3_NATIVE_RING_SCENE_DEPTH"
+   ]
+  ]
+ },
+ {
+  "name": "ring_left",
+  "subs": [
+   [
+    "forward / VF3_NATIVE_RING_SCENE_WIDTH,\n                        VF3_NATIVE_RING_LEFT",
+    "forward / VF3_NATIVE_RING_SCENE_WIDTH,\n                        -1000.0f"
+   ]
+  ]
+ },
+ {
+  "name": "strikes_only",
+  "subs": [
+   [
+    "if (!fight->attack_travel ||\n        (fighter->action != VF3_NATIVE_ACTION_PUNCH && fighter->action != VF3_NATIVE_ACTION_KICK))",
+    "if (!fight->attack_travel)"
+   ]
+  ]
+ },
+ {
+  "name": "punch_travels",
+  "subs": [
+   [
+    "(fighter->action != VF3_NATIVE_ACTION_PUNCH && fighter->action != VF3_NATIVE_ACTION_KICK))\n        return;\n    const float forward",
+    "fighter->action != VF3_NATIVE_ACTION_KICK)\n        return;\n    const float forward"
+   ]
+  ]
+ }
+]

@@ -45,6 +45,7 @@ vf3_native_pose_state vf3_fight_step_cpu(vf3_native_fight *fight);
 vf3_native_pose_state vf3_fight_move_fighter(const vf3_native_fight *fight,
     vf3_native_fighter *fighter, int direction, int depth_direction);
 void vf3_fight_update_facing(vf3_native_fight *fight);
+void vf3_fight_travel_attack(const vf3_native_fight *fight, vf3_native_fighter *fighter);
 void vf3_fight_separate_grounded_fighters(vf3_native_fight *fight);
 void vf3_fight_update_pose(vf3_native_fighter *fighter, vf3_native_pose_state locomotion, int tick);
 

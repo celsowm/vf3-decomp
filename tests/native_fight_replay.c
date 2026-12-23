@@ -359,6 +359,41 @@ static void check_same_kind_motion_step(void)
           "same-kind actors did not receive independent motion steps");
 }
 
+static float test_attack_travel(const void *context, const vf3_native_fighter *fighter)
+{
+    return fighter->action_frame ? *(const float *)context : 0.0f;
+}
+
+static void check_attack_travel(void)
+{
+    vf3_native_fight fight;
+    float forward = 0.018f;
+    vf3_native_fight_init(&fight);
+    fight.attack_travel = test_attack_travel;
+    fight.attack_travel_context = &forward;
+    fight.cpu.x = 0.9f;
+    const float left = fight.player.x, right = fight.cpu.x;
+    fight.player.action = VF3_NATIVE_ACTION_PUNCH;
+    fight.cpu.action = VF3_NATIVE_ACTION_KICK;
+    fight.player.action_frame = fight.cpu.action_frame = 1;
+    vf3_native_fight_step_pair(&fight, 0, 0, NULL, NULL);
+    CHECK(fabsf(fight.player.x - left - 0.001f) < 1e-6f &&
+          fabsf(fight.cpu.x - right + 0.001f) < 1e-6f,
+          "strikes did not travel towards the opponent");
+    fight.player.action = VF3_NATIVE_ACTION_THROW;
+    fight.cpu.action = VF3_NATIVE_HIT;
+    const float held = fight.player.x, reacting = fight.cpu.x;
+    vf3_native_fight_step_pair(&fight, 0, 0, NULL, NULL);
+    CHECK(fight.player.x == held && fight.cpu.x == reacting,
+          "an action other than a strike travelled");
+    forward = -1000.0f;
+    fight.player.action = VF3_NATIVE_ACTION_PUNCH;
+    fight.player.action_frame = 1;
+    vf3_native_fight_step_pair(&fight, 0, 0, NULL, NULL);
+    CHECK(fight.player.x == VF3_NATIVE_RING_LEFT && fight.phase == VF3_NATIVE_FIGHT,
+          "strike travel left the ring");
+}
+
 static void check_motion_step(void)
 {
     vf3_native_fight fight;
@@ -1258,6 +1293,7 @@ int main(void)
     check_preview_contact_units();
     check_fighter_separation();
     check_motion_step();
+    check_attack_travel();
     check_same_kind_motion_step();
     check_diagonal_motion_step();
     check_launch_contacts();

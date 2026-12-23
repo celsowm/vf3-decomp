@@ -119,6 +119,8 @@ static void step_active_round(vf3_native_fight *fight, uint32_t input, const uin
                           &fight->previous_opponent_attack_buttons, &fight->queued_opponent_attack,
                           &fight->opponent_direction_history)
         : vf3_fight_step_cpu(fight);
+    vf3_fight_travel_attack(fight, &fight->player);
+    vf3_fight_travel_attack(fight, &fight->cpu);
     vf3_fight_separate_grounded_fighters(fight);
     vf3_fight_update_facing(fight);
     vf3_fight_update_pose(&fight->player, player_step, 1);

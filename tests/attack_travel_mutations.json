@@ -1,0 +1,47 @@
+[
+ {
+  "name": "travel_sign",
+  "subs": [
+   [
+    "previous[2] - current[2]",
+    "current[2] - previous[2]"
+   ]
+  ]
+ },
+ {
+  "name": "travel_axis",
+  "subs": [
+   [
+    "previous[2] - current[2]",
+    "previous[0] - current[0]"
+   ]
+  ]
+ },
+ {
+  "name": "previous_frame",
+  "subs": [
+   [
+    "(uint32_t)fighter->action_frame - 1u",
+    "(uint32_t)fighter->action_frame - 2u"
+   ]
+  ]
+ },
+ {
+  "name": "first_frame",
+  "subs": [
+   [
+    "!fighter || fighter->action_frame <= 0 ||",
+    "!fighter || fighter->action_frame < 0 ||"
+   ]
+  ]
+ },
+ {
+  "name": "strikes_only",
+  "subs": [
+   [
+    "(fighter->action != VF3_NATIVE_ACTION_PUNCH && fighter->action != VF3_NATIVE_ACTION_KICK))\n        return 0.0f;\n    vf3_native_fighter sample",
+    "0)\n        return 0.0f;\n    vf3_native_fighter sample"
+   ]
+  ]
+ }
+]

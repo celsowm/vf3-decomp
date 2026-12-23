@@ -260,3 +260,29 @@ yet measured.
 
 Also found: `describe()` leaves +30, +0x6A, +0x1394 and +0x3B at zero, though
 retail varies all four.
+
+## Strikes travel (2026-12-23)
+
+Cause of the port CPU never landing.  In the write trace of the Normal Mode
+fight (`extract/analysis/cpuai-both-actors-v1/run.log`, actor +0x1F0/+0x1F8 on
+every frame) a punch, motion 0x966, takes the CPU from 1.78 to 0.95 units; 0.65
+of that is its own travel.  The travel is the clip's root channel (MT channel
+2, forward is -Z).  Motion 0x2cd, frames 10..24: 1.61 captured, 1.61 in
+`MTAKIPAI.BIN`, at most 0.05 apart on the frames between.
+
+The port cancelled 93% of that channel when drawing and never moved the
+fighter.  `vf3_native_motion_attack_travel` now moves both fighters during
+punches and kicks.  Checks: `vf3attacktravel` (the captured positions above),
+`vf3nativefight`; mutations 5/5 and 5/5.
+
+Headless, 3600 frames, idle player (`--physics-input` with zero lines): no
+hits before, 3 hits now.  Live controller input still reaches a run without
+`--physics-input`.
+
+Not reproduced:
+- the start of a motion.  Retail eases in from the stance: 0x966 has covered
+  0.47 at frame 7 and 0.65 at frame 9, the clip alone 0.42 and 0.54;
+- sideways root travel, and travel that would leave the ring (held at the edge);
+- travel of throws and reactions.
+
+Open: near 1.4 units the CPU picks throws over and over and none connects.

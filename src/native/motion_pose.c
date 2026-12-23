@@ -715,6 +715,39 @@ static float animation_frame(const vf3_native_fighter *fighter,
     }
 }
 
+static float clip_frame(const vf3_native_fighter *fighter,
+                        const vf3_native_motion_stream *stream, unsigned strike_key)
+{
+    return fighter->active_preview_motion && !strike_key
+        ? fminf((float)stream->cycle, 1.0f + (float)fighter->pose_frame)
+        : animation_frame(fighter, stream->cycle, strike_key);
+}
+
+float vf3_native_motion_attack_travel(const vf3_native_motion_bank *bank,
+    const vf3_native_fighter *fighter)
+{
+    if (!bank || !fighter || fighter->action_frame <= 0 ||
+        (fighter->action != VF3_NATIVE_ACTION_PUNCH && fighter->action != VF3_NATIVE_ACTION_KICK))
+        return 0.0f;
+    vf3_native_fighter sample = *fighter;
+    sample.pose = fighter->action == VF3_NATIVE_ACTION_PUNCH
+        ? VF3_NATIVE_POSE_PUNCH : VF3_NATIVE_POSE_KICK;
+    const vf3_native_move_motion *custom = fighter->active_preview_motion;
+    const vf3_native_motion_stream *stream = custom ? &custom->stream : &bank->streams[sample.pose];
+    const unsigned strike_key = custom ? custom->impact_frame : bank->strike_keys[sample.pose];
+    float previous[VF3_NATIVE_MOTION_CHANNELS], current[VF3_NATIVE_MOTION_CHANNELS];
+    if (stream->cycle < 2u)
+        return 0.0f;
+    sample.pose_frame = (uint32_t)fighter->action_frame - 1u;
+    if (vf3_native_motion_eval(stream, (int32_t)(clip_frame(&sample, stream, strike_key) * 256.0f), previous) != 0)
+        return 0.0f;
+    sample.pose_frame = (uint32_t)fighter->action_frame;
+    if (vf3_native_motion_eval(stream, (int32_t)(clip_frame(&sample, stream, strike_key) * 256.0f), current) != 0)
+        return 0.0f;
+    const float travel = previous[2] - current[2]; /* the clip advances on -Z */
+    return isfinite(travel) ? travel : 0.0f;
+}
+
 void vf3_native_motion_blend_channels(const float from[VF3_NATIVE_MOTION_CHANNELS],
                                    const float to[VF3_NATIVE_MOTION_CHANNELS],
                                    float fraction, float out[VF3_NATIVE_MOTION_CHANNELS])
@@ -779,9 +812,7 @@ int vf3_native_motion_player_step(vf3_native_motion_player *player,
     if (stream->cycle < 2u)
         return -2;
     const unsigned strike_key = custom ? custom->impact_frame : bank->strike_keys[clip];
-    const float frame = custom && !strike_key
-        ? fminf((float)stream->cycle, 1.0f + (float)fighter->pose_frame)
-        : animation_frame(fighter, stream->cycle, strike_key);
+    const float frame = clip_frame(fighter, stream, strike_key);
     float target[VF3_NATIVE_MOTION_CHANNELS];
     if (vf3_native_motion_eval(stream, (int32_t)(frame * 256.0f), target) != 0)
         return -2;
@@ -793,11 +824,13 @@ int vf3_native_motion_player_step(vf3_native_motion_player *player,
     step_fight_motion_events(player, bank, fighter->fighter_kind, motion, (uint16_t)frame);
     player->motion_id = motion;
 
-    /* The simulation already moves the fighter around the ring. Keep the
-     * clip's local joint motion and only a small amount of its root travel. */
+    /* The simulation already moves the fighter around the ring for steps and
+     * strikes. Other clips keep a small amount of their root travel. */
     const bool locomotion = fighter->pose >= VF3_NATIVE_POSE_ADVANCE &&
                             fighter->pose <= VF3_NATIVE_POSE_STEP_BACK;
-    const float travel = locomotion ? 0.0f : fighter->pose == VF3_NATIVE_POSE_KNOCKOUT ? 0.30f : 0.07f;
+    const bool strike = fighter->pose == VF3_NATIVE_POSE_PUNCH ||
+                        fighter->pose == VF3_NATIVE_POSE_KICK;
+    const float travel = locomotion || strike ? 0.0f : fighter->pose == VF3_NATIVE_POSE_KNOCKOUT ? 0.30f : 0.07f;
     const float shift_x = target[0] * (1.0f - travel);
     const float shift_z = target[2] * (1.0f - travel);
     for (unsigned anchor = 0; anchor < 21; anchor += 3) {

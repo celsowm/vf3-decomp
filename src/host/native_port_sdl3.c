@@ -354,6 +354,13 @@ static float fight_step_distance(const void *context, const vf3_native_fighter *
     return vf3_native_motion_step_distance(binding->actors[actor].bank, pose, frame, period);
 }
 
+static float fight_attack_travel(const void *context, const vf3_native_fighter *fighter)
+{
+    const fight_contact_pose *binding = context;
+    return vf3_native_motion_attack_travel(
+        binding->actors[fighter != binding->first].bank, fighter);
+}
+
 static float fight_ground_height(const void *context, const vf3_native_fighter *fighter)
 {
     float origin[3];
@@ -928,6 +935,8 @@ int main(int argc, char **argv)
             mothead == 0 ? fight_assets[ASSET_FIGHT_MOTHEAD].size : 0, &fight_motions, i);
     fight.step_distance = fight_step_distance;
     fight.step_distance_context = &contact;
+    fight.attack_travel = fight_attack_travel;
+    fight.attack_travel_context = &contact;
     fight.ground_height = fight_ground_height;
     fight.ground_height_context = &terrain;
     if (title) {

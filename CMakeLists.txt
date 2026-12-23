@@ -7064,6 +7064,8 @@ add_executable(vf3nativeviewtest tests/native_view_replay.c tests/native_view_su
     tests/native_view_motion.c src/host/native_port_hud.c)
 target_include_directories(vf3nativeviewtest PRIVATE src/host)
 target_link_libraries(vf3nativeviewtest PRIVATE vf3nativeview vf3assetpack)
+add_executable(vf3attacktravel tests/attack_travel_replay.c)
+target_link_libraries(vf3attacktravel PRIVATE vf3nativeview)
 add_executable(vf3nativemotionvectors tests/native_motion_vectors_replay.c)
 target_link_libraries(vf3nativemotionvectors PRIVATE vf3nativegame)
 add_executable(vf3nativemotionpose tests/native_motion_pose_replay.c)

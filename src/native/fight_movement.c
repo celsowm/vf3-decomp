@@ -64,6 +64,19 @@ vf3_native_pose_state vf3_fight_move_fighter(const vf3_native_fight *fight,
     return pose;
 }
 
+/* Retail adds the clip's root channel to the fighter, so a strike closes
+ * distance (docs/re/cpu_ai_recon.md).  Preview limits: only along the facing
+ * axis, and held inside the ring as walking is. */
+void vf3_fight_travel_attack(const vf3_native_fight *fight, vf3_native_fighter *fighter)
+{
+    if (!fight->attack_travel ||
+        (fighter->action != VF3_NATIVE_ACTION_PUNCH && fighter->action != VF3_NATIVE_ACTION_KICK))
+        return;
+    const float forward = fight->attack_travel(fight->attack_travel_context, fighter);
+    fighter->x = clampf(fighter->x + (float)fighter->facing * forward / VF3_NATIVE_RING_SCENE_WIDTH,
+                        VF3_NATIVE_RING_LEFT, VF3_NATIVE_RING_RIGHT);
+}
+
 void vf3_fight_separate_grounded_fighters(vf3_native_fight *fight)
 {
     vf3_native_fighter *player = &fight->player, *cpu = &fight->cpu;

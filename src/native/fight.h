@@ -177,6 +177,9 @@ const vf3_native_strike *vf3_native_fight_strike(const vf3_native_fighter *fight
  * Report the number of intervals in its cycle through period. */
 typedef float (*vf3_native_step_distance)(const void *context, const vf3_native_fighter *fighter,
     vf3_native_pose_state pose, uint32_t frame, unsigned *period);
+/* World-space travel towards the facing side that the running punch or kick
+ * makes on the current action frame. */
+typedef float (*vf3_native_attack_travel)(const void *context, const vf3_native_fighter *fighter);
 typedef float (*vf3_native_ground_height)(const void *context, const vf3_native_fighter *fighter);
 
 typedef struct {
@@ -211,6 +214,8 @@ typedef struct {
     float preview_units_per_ring_unit;
     vf3_native_step_distance step_distance;
     const void *step_distance_context;
+    vf3_native_attack_travel attack_travel; /* optional, attacks stay in place without it */
+    const void *attack_travel_context;
     vf3_native_ground_height ground_height;
     const void *ground_height_context;
 } vf3_native_fight;
