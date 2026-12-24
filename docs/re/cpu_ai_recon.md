@@ -320,26 +320,38 @@ a hypothesis: the pair update applies it only to an attacking or reacting
 opponent, and the catch code has not been found.  Other characters are not
 measured.  The port's hand capsules miss at 1.17 and beyond.
 
-### Where the throw is decided (2026-12-23, partly traced)
+### Where the throw is decided (2026-12-23)
 
 From a catching Training throw (walk `2630 2668 80`, then `2691 2696 404`),
-watching one field at a time with `--reference-write-range` (watching both
-whole actor records is too slow to reach the fight).  Player record at
-0x0C1FEFE4:
+player record at 0x0C1FEFE4, at distance 1.388:
 
-| field | TA | value | writer |
-|---|---|---|---|
-| +0x30 (request) | 1443 | `0x08000000` (P+G) | 0x0C077EE4 |
-| +0x30 (request) | 1444 | `0x0C0009C1` | 0x0C078908 |
-| +0x38 (current) | 1444 | `0x0C0009C1` | 0x0C0AA192, a copy of +0x30 |
-| +0x3C (motion) | 1444 | `0x09C1` | 0x0C0AD2BE, from 0x0C0AC900 |
+| TA | request (+0x30) | writer |
+|---|---|---|
+| 1443 | `0x08000000` (one frame of motion 0x93) | 0x0C077EE4 |
+| 1444 | `0x0C0009C1`, the catch | 0x0C078908 |
 
-So there is no catch after the throw attempt: the command recogniser asks for
-the catching motion directly.  0x0C078908 builds the request from four bytes
-(`0C C1 09 00`) of a command table entry, reached through the pointer at
-r15+0x890.  The distance test is among that entry's conditions, run by the
-interpreter from 0x0C0782E4 (`src/fight/g782ea.c` translates it).  The bytes
-are not stored that way in any file under `extract/gamedata`.
+The command tables are static data in 1ST_READ.BIN (load address 0x0C010000);
+the interpreter starts at 0x8C0782E4 and reads one opcode at 0x8C07837C.  At TA
+1444 the player's path ends:
 
-Next: capture RAM and registers at 0x8C078908, dump the entry, and read which
-condition compares the distance.
+| address | bytes | meaning |
+|---|---|---|
+| 0x0C02160C | `26 01` | bit 30 of the situation word; clear, skipped |
+| 0x0C02161A | `26 08` | bit 23 of the situation word; set |
+| 0x0C02161C | `02 C1 09 00 0C` | request `0x0C0009C1` |
+| (after)    | `02 2B 05 00 00` | request `0x052B`, the miss |
+
+Opcode 0x26 `n` (0x8C0793E4) tests bit `31-n` of the word the recogniser was
+handed, which is the fighter's own +0x50.  `src/native/pair_flags.c` already
+computes +0x50.  Bit 23 (0x00800000) needs the two fighters facing each other
+and the distance not above the near range (+0x14E4: 1.4 for Akira, plus 0.1
+in some opponent states).  This matches the measured limit, between 1.388 and
+1.443.
+
+Not checked: the other conditions earlier in the path (the P+G input match),
+other characters, and throws from behind (the `26 01` arm).
+
+Reproduce: `--reference-state-ta 1440 --reference-state-pc-series
+0x8c078906:1:0` for memory at the request, `--reference-state-ta 1443
+--reference-state-pc-series 0x8c07837c:1:0:1` for the opcode path (r2 is the
+table pointer), `--reference-frame 1446`.
