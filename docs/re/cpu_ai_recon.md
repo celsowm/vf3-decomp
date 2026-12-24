@@ -238,6 +238,10 @@ inlined.  The special case 0x8C0B1134 is reported, not run.
 - `vf3pairflags --snapshots extract/analysis/pairflags-v1`: every captured pass
   of an Akira Normal Mode fight matches.  Capture with flycast_capture.py and
   `--reference-state-pc-series 0x8c0b08a4:47:0` and `0x8c0b0f24:47:0`.
+  The capture (44 GB) was deleted on 2026-12-23; to make it again, run it with
+  `--emulator tools/emu/flycast-ref-build/flycast.exe --hle-bios --arcade-trace`,
+  `--arcade-pad extract/analysis/normal-fight-akira-early-kick.pad` and
+  `--reference-frame 2600`.
 - Install command 0x0B (0x8C0ADD3E) writes +0x1A38 and +0x1A40; motion_install.c
   keeps both.
 
@@ -296,3 +300,22 @@ used above has no CPU throw.
 
 `--physics-input` values are hexadecimal (`10` punch, `20` kick, `200` throw),
 with an optional `,mask` for the opponent.
+
+### Retail standing throw range, Akira (2026-12-23)
+
+Twelve Training captures, `throw-range-v1/w<N>` (deleted on 2026-12-23):
+the probe route up to poll 2600, then forward `80` from poll 2630 for N polls,
+and `404` (P+G) from 23 polls after the walk ends.  The opponent stands idle.
+Distance is horizontal, between the actor positions the trace logs, at the
+P+G poll.  A catch is motion `0x9c1` on Akira and `0x00a` on the opponent.
+
+| N | distance | result |
+|---|---|---|
+| 20, 30, 32, 34, 36 | 1.84, 1.59, 1.51, 1.44, 1.44 | miss (`0x52b`) |
+| 38, 40, 50, 60, 80, 95, 110 | 1.39, 1.35, 1.33, 1.32, 1.35, 1.31, 1.13 | catch |
+
+So the limit is in (1.388, 1.443].  The record at `0x0C11D8E8` has 1.4 at +12
+for Akira (identity 0), inside that interval.  That the catch test reads it is
+a hypothesis: the pair update applies it only to an attacking or reacting
+opponent, and the catch code has not been found.  Other characters are not
+measured.  The port's hand capsules miss at 1.17 and beyond.
