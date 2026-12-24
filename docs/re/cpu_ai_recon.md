@@ -319,3 +319,27 @@ for Akira (identity 0), inside that interval.  That the catch test reads it is
 a hypothesis: the pair update applies it only to an attacking or reacting
 opponent, and the catch code has not been found.  Other characters are not
 measured.  The port's hand capsules miss at 1.17 and beyond.
+
+### Where the throw is decided (2026-12-23, partly traced)
+
+From a catching Training throw (walk `2630 2668 80`, then `2691 2696 404`),
+watching one field at a time with `--reference-write-range` (watching both
+whole actor records is too slow to reach the fight).  Player record at
+0x0C1FEFE4:
+
+| field | TA | value | writer |
+|---|---|---|---|
+| +0x30 (request) | 1443 | `0x08000000` (P+G) | 0x0C077EE4 |
+| +0x30 (request) | 1444 | `0x0C0009C1` | 0x0C078908 |
+| +0x38 (current) | 1444 | `0x0C0009C1` | 0x0C0AA192, a copy of +0x30 |
+| +0x3C (motion) | 1444 | `0x09C1` | 0x0C0AD2BE, from 0x0C0AC900 |
+
+So there is no catch after the throw attempt: the command recogniser asks for
+the catching motion directly.  0x0C078908 builds the request from four bytes
+(`0C C1 09 00`) of a command table entry, reached through the pointer at
+r15+0x890.  The distance test is among that entry's conditions, run by the
+interpreter from 0x0C0782E4 (`src/fight/g782ea.c` translates it).  The bytes
+are not stored that way in any file under `extract/gamedata`.
+
+Next: capture RAM and registers at 0x8C078908, dump the entry, and read which
+condition compares the distance.
