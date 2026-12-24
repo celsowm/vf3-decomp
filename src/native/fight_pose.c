@@ -60,6 +60,8 @@ void vf3_fight_update_pose(vf3_native_fighter *fighter, vf3_native_pose_state lo
         VF3_NATIVE_POSE_THROW, VF3_NATIVE_POSE_HIT, VF3_NATIVE_POSE_KNOCKOUT,
         VF3_NATIVE_POSE_LAUNCHED
     };
+    if (fighter->dashing && fighter->action != VF3_NATIVE_IDLE)
+        vf3_fight_end_dash(fighter);
     vf3_native_pose_state pose = action_pose[fighter->action];
     if ((fighter->action == VF3_NATIVE_HIT || fighter->action == VF3_NATIVE_LAUNCHED) &&
         fighter->reaction_pose != VF3_NATIVE_POSE_IDLE)
@@ -92,6 +94,8 @@ void vf3_fight_update_pose(vf3_native_fighter *fighter, vf3_native_pose_state lo
     } else if (tick && fighter->pose_frame < UINT32_MAX) {
         ++fighter->pose_frame;
     }
+    if (fighter->dashing)
+        fighter->pose_frame = fighter->dash_tick - 1u;
     if (tick && fighter->action != VF3_NATIVE_IDLE && fighter->action != VF3_NATIVE_KNOCKOUT)
         fighter->pose_frame = (uint32_t)fighter->action_frame;
     if ((pose == VF3_NATIVE_POSE_STEP_FORWARD || pose == VF3_NATIVE_POSE_STEP_BACK) &&

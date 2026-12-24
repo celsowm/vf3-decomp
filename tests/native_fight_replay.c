@@ -1430,10 +1430,85 @@ static void check_throw_path(void)
     }
 }
 
+static void check_dash(void)
+{
+    static const vf3_native_move_motion forward, back;
+    static const float ahead[] = {0.0f, 0.2f, 0.5f}, away[] = {-0.1f, -0.4f};
+    static const vf3_native_dash dashes[] = {{&forward, ahead, 3}, {&back, away, 2}};
+    vf3_native_fight fight;
+    unsigned gap;
+
+    for (gap = VF3_NATIVE_DASH_TAP_TICKS; gap <= VF3_NATIVE_DASH_TAP_TICKS + 1u; ++gap) {
+        vf3_native_fight_init(&fight);
+        fight.player.dashes = dashes;
+        vf3_native_fight_step_pair(&fight, VF3_NATIVE_MOVE_RIGHT, 0, NULL, NULL);
+        for (unsigned i = 1; i < gap; ++i) vf3_native_fight_step_pair(&fight, 0, 0, NULL, NULL);
+        vf3_native_fight_step_pair(&fight, VF3_NATIVE_MOVE_RIGHT, 0, NULL, NULL);
+        CHECK((fight.player.dashing == &dashes[VF3_NATIVE_DASH_FORWARD]) ==
+              (gap == VF3_NATIVE_DASH_TAP_TICKS), "wrong double tap window");
+    }
+
+    /* Forward runs its travel towards the opponent, in depth too, and ends. */
+    vf3_native_fight_init(&fight);
+    fight.player.dashes = dashes;
+    fight.cpu.depth = fight.player.depth + 0.2f;
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_MOVE_RIGHT, 0, NULL, NULL);
+    vf3_native_fight_step_pair(&fight, 0, 0, NULL, NULL);
+    const float x = fight.player.x, depth = fight.player.depth;
+    for (unsigned i = 0; i < 3; ++i) {
+        vf3_native_fight_step_pair(&fight, i ? 0 : VF3_NATIVE_MOVE_RIGHT, 0, NULL, NULL);
+        CHECK(fight.player.pose == VF3_NATIVE_POSE_ADVANCE &&
+              fight.player.pose_frame == i &&
+              fight.player.active_preview_motion == &forward, "dash did not play its clip");
+    }
+    const float went_x = (fight.player.x - x) * VF3_NATIVE_RING_SCENE_WIDTH;
+    const float went_z = (fight.player.depth - depth) * VF3_NATIVE_RING_SCENE_DEPTH;
+    CHECK(fabsf(hypotf(went_x, went_z) - 0.5f) < 0.001f && went_z > 0.05f,
+          "dash did not travel towards the opponent");
+    vf3_native_fight_step_pair(&fight, 0, 0, NULL, NULL);
+    CHECK(!fight.player.dashing && !fight.player.active_preview_motion, "dash did not end");
+
+    /* Two taps back retreat; an attack cuts the dash short. */
+    vf3_native_fight_init(&fight);
+    fight.player.dashes = dashes;
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_MOVE_LEFT, 0, NULL, NULL);
+    vf3_native_fight_step_pair(&fight, 0, 0, NULL, NULL);
+    const float start = fight.player.x;
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_MOVE_LEFT, 0, NULL, NULL);
+    CHECK(fight.player.dashing == &dashes[VF3_NATIVE_DASH_BACK] &&
+          fight.player.pose == VF3_NATIVE_POSE_RETREAT && fight.player.x < start,
+          "back dash did not retreat");
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_PUNCH, 0, NULL, NULL);
+    CHECK(!fight.player.dashing && fight.player.action == VF3_NATIVE_ACTION_PUNCH &&
+          !fight.player.active_preview_motion, "punch did not cut the dash");
+
+    /* A move with its own clip keeps it when it cuts the dash. */
+    static const vf3_native_move_motion strike_clip;
+    vf3_native_fight_init(&fight);
+    fight.player.dashes = dashes;
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_MOVE_RIGHT, 0, NULL, NULL);
+    vf3_native_fight_step_pair(&fight, 0, 0, NULL, NULL);
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_MOVE_RIGHT, 0, NULL, NULL);
+    fight.player.action = VF3_NATIVE_ACTION_PUNCH;
+    fight.player.active_preview_motion = &strike_clip;
+    vf3_native_fight_step_pair(&fight, 0, 0, NULL, NULL);
+    CHECK(!fight.player.dashing && fight.player.active_preview_motion == &strike_clip,
+          "dash took the clip of the move that cut it");
+
+    /* Forward then back is not a double tap. */
+    vf3_native_fight_init(&fight);
+    fight.player.dashes = dashes;
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_MOVE_RIGHT, 0, NULL, NULL);
+    vf3_native_fight_step_pair(&fight, 0, 0, NULL, NULL);
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_MOVE_LEFT, 0, NULL, NULL);
+    CHECK(!fight.player.dashing, "opposite taps dashed");
+}
+
 int main(void)
 {
     check_throw_range();
     check_throw_path();
+    check_dash();
     check_start_move_rematch();
     check_hit_guard_and_match();
     check_timeout();

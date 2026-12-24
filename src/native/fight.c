@@ -39,6 +39,9 @@ static void reset_round_fighter(vf3_native_fighter *fighter, float x, int facing
     fighter->action = VF3_NATIVE_IDLE;
     fighter->active_preview_strike = NULL;
     fighter->active_preview_motion = NULL;
+    fighter->dashing = NULL;
+    fighter->dash_tick = 0;
+    fighter->tap_direction = fighter->held_direction = 0;
     fighter->active_preview_command = NULL;
     fighter->preview_reaction_ticks = 0;
     fighter->preview_throw = NULL;

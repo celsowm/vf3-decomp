@@ -406,3 +406,28 @@ to depth with the same sign as the AI bridge; that is unverified on screen.
 
 With this, an idle player is caught twice in 3600 frames instead of 18 times.
 The CPU still idles for long stretches and hits nothing else in that run.
+
+## Dashes (why the CPU stood still)
+
+Far from the player the AI picks move 0x15F (behaviour 5), whose pad sequence is
+forward, release, forward: a dash. The port only walked, one tick per press, so
+the CPU did not move. Measured in retail (Training, and Normal Mode for Wolf):
+
+| | forward | back |
+|---|---|---|
+| Akira motion, ticks, travel | 002d, 36, 1.10 | 07aa, 30, 0.92 |
+| Wolf motion, ticks, travel | 01a4, 39, 0.94 | 07b5, 30, 0.92 |
+
+- The travel is the clip's root channel, the same as on disc.
+- A second forward tap dashes when its press comes at most 16 game frames after
+  the first; at 17 it is a second step (06f1). Only Akira forward was measured;
+  the port uses the same window for back and for Wolf.
+- Actor x holds the anchor during the clip and the root is added when it ends.
+  Akira's and Wolf's forward dashes were held back by body collision (anchor
+  -0.26 and -0.52), leaving the two about 1.25 apart. The port's capsule
+  push-apart lets them reach 0.90: not ported.
+
+The port moves a dash along the line to the opponent (fight_movement.c). Against
+an idle player over 3600 frames the retail CPU now dashes 3 times, throws 4
+times (before: 2) and stands idle 47% of the frames (before: 60%).
+Captures: extract/analysis/dash-v1.

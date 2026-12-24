@@ -64,6 +64,65 @@ vf3_native_pose_state vf3_fight_move_fighter(const vf3_native_fight *fight,
     return pose;
 }
 
+void vf3_fight_end_dash(vf3_native_fighter *fighter)
+{
+    if (!fighter->dashing) return;
+    if (fighter->active_preview_motion == fighter->dashing->motion)
+        fighter->active_preview_motion = NULL;
+    fighter->dashing = NULL;
+    fighter->dash_tick = 0;
+}
+
+bool vf3_fight_step_dash(const vf3_native_fight *fight, vf3_native_fighter *fighter,
+    int horizontal, vf3_native_pose_state *pose)
+{
+    const bool tapped = horizontal && horizontal != fighter->held_direction;
+    fighter->held_direction = horizontal;
+    if (fighter->tap_age <= VF3_NATIVE_DASH_TAP_TICKS) ++fighter->tap_age;
+
+    if (fighter->dashing && (!vf3_fight_can_act(fighter) || fighter->guarding ||
+                             fighter->dash_tick >= fighter->dashing->ticks))
+        vf3_fight_end_dash(fighter);
+    if (tapped) {
+        const bool twice = horizontal == fighter->tap_direction &&
+                           fighter->tap_age <= VF3_NATIVE_DASH_TAP_TICKS;
+        fighter->tap_direction = horizontal;
+        fighter->tap_age = 0;
+        if (twice && !fighter->dashing && fighter->dashes && !fighter->guarding &&
+            vf3_fight_can_act(fighter)) {
+            const vf3_native_fighter *other = fighter == &fight->player ? &fight->cpu : &fight->player;
+            const float dx = (other->x - fighter->x) * VF3_NATIVE_RING_SCENE_WIDTH;
+            const float dz = (other->depth - fighter->depth) * VF3_NATIVE_RING_SCENE_DEPTH;
+            const float length = hypotf(dx, dz);
+            fighter->dashing = &fighter->dashes[horizontal > 0 ? VF3_NATIVE_DASH_FORWARD
+                                                              : VF3_NATIVE_DASH_BACK];
+            fighter->dash_x = length > 0.0f ? dx / length : (float)fighter->facing;
+            fighter->dash_depth = length > 0.0f ? dz / length : 0.0f;
+            fighter->dash_tick = 0;
+            fighter->tap_direction = 0;
+            if (!fighter->dashing->motion || !fighter->dashing->ticks)
+                fighter->dashing = NULL;
+        }
+    }
+    if (!fighter->dashing) return false;
+
+    const unsigned tick = fighter->dash_tick++;
+    const float travel = fighter->dashing->travel[tick] -
+                         (tick ? fighter->dashing->travel[tick - 1u] : 0.0f);
+    fighter->x = clampf(fighter->x + fighter->dash_x * travel / VF3_NATIVE_RING_SCENE_WIDTH,
+                        VF3_NATIVE_RING_LEFT, VF3_NATIVE_RING_RIGHT);
+    fighter->depth = clampf(fighter->depth +
+                                fighter->dash_depth * travel / VF3_NATIVE_RING_SCENE_DEPTH,
+                            VF3_NATIVE_RING_REAR, VF3_NATIVE_RING_FRONT);
+    fighter->stride_x = fighter->stride_depth = 0.0f;
+    fighter->depth_step_direction = 0;
+    fighter->active_preview_motion = fighter->dashing->motion;
+    fighter->clip_start = 0;
+    *pose = fighter->dashing == &fighter->dashes[VF3_NATIVE_DASH_FORWARD]
+        ? VF3_NATIVE_POSE_ADVANCE : VF3_NATIVE_POSE_RETREAT;
+    return true;
+}
+
 /* Retail adds the clip's root channel to the fighter, so a strike closes
  * distance (docs/re/cpu_ai_recon.md).  Preview limits: only along the facing
  * axis, and held inside the ring as walking is. */

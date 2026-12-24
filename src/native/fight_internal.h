@@ -42,6 +42,10 @@ void vf3_fight_age_escape(vf3_native_fighter *fighter);
 
 vf3_native_pose_state vf3_fight_step_cpu(vf3_native_fight *fight);
 
+void vf3_fight_end_dash(vf3_native_fighter *fighter);
+/* Read the taps and run a dash; false leaves the tick to walking. */
+bool vf3_fight_step_dash(const vf3_native_fight *fight, vf3_native_fighter *fighter,
+    int horizontal, vf3_native_pose_state *pose);
 vf3_native_pose_state vf3_fight_move_fighter(const vf3_native_fight *fight,
     vf3_native_fighter *fighter, int direction, int depth_direction);
 void vf3_fight_update_facing(vf3_native_fight *fight);

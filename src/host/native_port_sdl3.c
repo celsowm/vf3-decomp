@@ -259,6 +259,48 @@ static void bind_recorded_catch(recorded_catch *slot, vf3_native_fighter *fighte
         fighter->standing_catch = &slot->command;
 }
 
+/* The dashes recorded in retail: clip and length per character, forward
+ * then back.  Other characters have not been recorded. */
+enum { DASH_TICKS = 39 };
+
+typedef struct {
+    vf3_native_dash dash[VF3_NATIVE_DASHES];
+    vf3_native_move_motion clips[VF3_NATIVE_DASHES];
+    float travel[VF3_NATIVE_DASHES][DASH_TICKS];
+} recorded_dashes;
+
+static void bind_recorded_dashes(recorded_dashes *slot, vf3_native_fighter *fighter,
+                                 const MtFile *motions)
+{
+    static const struct { uint8_t kind; uint16_t motion[2], ticks[2]; } records[] = {
+        {0, {0x002d, 0x07aa}, {36, 30}}, /* Akira */
+        {7, {0x01a4, 0x07b5}, {39, 30}}, /* Wolf */
+    };
+    fighter->dashes = NULL;
+    for (unsigned i = 0; i < SDL_arraysize(records); ++i) {
+        if (records[i].kind != fighter->fighter_kind)
+            continue;
+        for (unsigned side = 0; side < VF3_NATIVE_DASHES; ++side) {
+            float root[2];
+            if (vf3_native_move_motion_load(&slot->clips[side], motions,
+                                            records[i].motion[side], 1) != 0)
+                return;
+            slot->clips[side].impact_frame = 0;
+            for (unsigned tick = 0; tick < records[i].ticks[side]; ++tick) {
+                if (!clip_root(&slot->clips[side], tick, root))
+                    return;
+                slot->travel[side][tick] = root[0];
+            }
+            slot->dash[side] = (vf3_native_dash){&slot->clips[side], slot->travel[side],
+                                                 records[i].ticks[side]};
+            if (SDL_getenv("VF3_RETAIL_MOTION"))
+                SDL_Log("dash %03x travels %.3f", (unsigned)records[i].motion[side],
+                        slot->travel[side][records[i].ticks[side] - 1u]);
+        }
+        fighter->dashes = slot->dash;
+    }
+}
+
 static void follow_retail_motions(vf3_retail_motion retail[2], const vf3_native_fight *fight,
     const fight_actor_assets actors[2])
 {
@@ -784,6 +826,7 @@ int main(int argc, char **argv)
     void *throw_image = NULL;
     size_t throw_image_size = 0;
     recorded_catch catches[2];
+    recorded_dashes dashes[2];
     const uint8_t *catch_data = NULL;
     uint8_t catch_kinds[2] = {0};
     vf3_retail_cpu retail_cpu;
@@ -1257,6 +1300,7 @@ int main(int argc, char **argv)
                         fighters[i]->standing_catch)
                         continue;
                     bind_recorded_catch(&catches[i], fighters[i], &fight_motions);
+                    bind_recorded_dashes(&dashes[i], fighters[i], &fight_motions);
                     catch_kinds[i] = fighters[i]->fighter_kind;
                 }
                 catch_data = fight_motions.data;

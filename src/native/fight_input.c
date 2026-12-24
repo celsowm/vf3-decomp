@@ -176,6 +176,11 @@ vf3_native_pose_state vf3_fight_step_controlled(vf3_native_fight *fight,
     const int depth = !!(movement & VF3_NATIVE_MOVE_FWD) - !!(movement & VF3_NATIVE_MOVE_BACK);
     fighter->guarding = !!(input & VF3_NATIVE_GUARD) && vf3_fight_can_act(fighter);
     step_controlled_attack(fighter, attack_command(fighter, input, previous_attack_buttons, history), queued);
+    /* Taps are read from this tick's input, not the delayed walking one. */
+    vf3_native_pose_state dash;
+    if (vf3_fight_step_dash(fight, fighter,
+            !!(input & VF3_NATIVE_MOVE_RIGHT) - !!(input & VF3_NATIVE_MOVE_LEFT), &dash))
+        return dash;
     return fighter->guarding ? VF3_NATIVE_POSE_IDLE
         : vf3_fight_move_fighter(fight, fighter, horizontal * fighter->facing, depth);
 }

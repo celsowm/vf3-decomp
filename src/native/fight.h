@@ -62,6 +62,19 @@ typedef struct {
     unsigned next, count;
 } vf3_native_direction_history;
 
+/* A retail dash: the clip and how far it has gone on each of its ticks,
+ * in scene units towards the opponent (negative backs away). */
+typedef struct {
+    const struct vf3_native_move_motion *motion;
+    const float *travel;
+    unsigned ticks;
+} vf3_native_dash;
+
+/* A second tap of a direction this many ticks after the first still dashes;
+ * measured in retail, one more gives a second step (docs/re/cpu_ai_recon.md). */
+enum { VF3_NATIVE_DASH_TAP_TICKS = 16, VF3_NATIVE_DASH_FORWARD = 0,
+       VF3_NATIVE_DASH_BACK = 1, VF3_NATIVE_DASHES = 2 };
+
 typedef struct {
     unsigned first, end, duration;
     int damage;
@@ -183,6 +196,13 @@ typedef struct {
     unsigned last_contact_window;
     unsigned escape_age;
     bool escape_down;
+    /* Optional, VF3_NATIVE_DASHES entries owned by the caller. */
+    const vf3_native_dash *dashes;
+    const vf3_native_dash *dashing;
+    unsigned dash_tick;
+    float dash_x, dash_depth; /* unit direction towards the opponent at the start */
+    int tap_direction, held_direction;
+    unsigned tap_age;
     int guarding;
     int action_frame;
     int action_hit;
