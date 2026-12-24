@@ -122,7 +122,12 @@ typedef struct {
     unsigned throw_turn_tick; /* the victim faces back from here; 0 never */
     const vf3_native_throw_damage *throw_damage;
     unsigned throw_damage_count;
+    /* Retail keeps a combo press and starts it on this tick of chain_from;
+     * 0 switches moves on the press. */
+    unsigned chain_at;
 } vf3_native_preview_command;
+
+enum { VF3_NATIVE_COMBO_PENDING = 3 };
 
 enum {
     VF3_NATIVE_THROW_UNKNOWN,
@@ -210,6 +215,9 @@ typedef struct {
     vf3_native_pose_state reaction_pose;
     unsigned preview_reaction_ticks;
     const vf3_native_preview_command *preview_throw;
+    /* Combo presses waiting for their tick, oldest first. */
+    const vf3_native_preview_command *combo[VF3_NATIVE_COMBO_PENDING];
+    unsigned combo_count;
     /* The retail catch test for this tick, set by the host before the step:
      * VF3_NATIVE_THROW_UNKNOWN leaves the hand contact preview in charge. */
     uint8_t throw_range;

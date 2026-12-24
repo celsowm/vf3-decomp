@@ -174,6 +174,56 @@ typedef struct {
     float points[CATCH_SIDES][CATCH_TICKS][2];
 } recorded_catch;
 
+/* Pai's three punches into forward+kick. Each move starts on the tick of the
+ * one before it that retail used (docs/re/cpu_ai_recon.md). */
+enum { PAI_COMBO_KIND = 6, PAI_COMBO_MOVES = 4 };
+
+typedef struct {
+    vf3_native_preview_command commands[PAI_COMBO_MOVES];
+    vf3_native_strike strikes[PAI_COMBO_MOVES];
+    vf3_native_move_motion motions[PAI_COMBO_MOVES];
+} recorded_combo;
+
+static void bind_recorded_combo(recorded_combo *slot, vf3_native_fighter *fighter,
+                                const MtFile *motions, const loaded_asset *events)
+{
+    static const uint32_t forward[] = {VF3_NATIVE_MOVE_RIGHT};
+    /* Later moves first: the first matching row wins. */
+    static const struct {
+        uint16_t clip;
+        unsigned id, from, at;
+        vf3_native_action action;
+    } rows[PAI_COMBO_MOVES] = {
+        {0x676, 4, 3, 17, VF3_NATIVE_ACTION_KICK},
+        {0x969, 3, 2, 8, VF3_NATIVE_ACTION_PUNCH},
+        {0x968, 2, 1, 9, VF3_NATIVE_ACTION_PUNCH},
+        {0x966, 1, 0, 0, VF3_NATIVE_ACTION_PUNCH},
+    };
+    fighter->preview_commands = NULL;
+    fighter->preview_command_count = 0;
+    fighter->combo_count = 0;
+    if (fighter->fighter_kind != PAI_COMBO_KIND)
+        return;
+    for (unsigned i = 0; i < PAI_COMBO_MOVES; ++i) {
+        if (vf3_native_move_motion_load_authored(&slot->motions[i], &slot->strikes[i], motions,
+                rows[i].clip, events->data, events->size) != 0) {
+            fprintf(stderr, "vf3port: Pai's combo needs clip %x; not bound\n", rows[i].clip);
+            return;
+        }
+        slot->commands[i] = (vf3_native_preview_command){
+            .trigger = rows[i].action, .action = rows[i].action,
+            .strike = &slot->strikes[i], .motion = &slot->motions[i],
+            .id = rows[i].id, .chain_from = rows[i].from,
+            .chain_end = rows[i].at, .chain_at = rows[i].at
+        };
+    }
+    slot->commands[0].directions = forward;
+    slot->commands[0].direction_count = 1;
+    slot->commands[0].window = 1;
+    fighter->preview_commands = slot->commands;
+    fighter->preview_command_count = PAI_COMBO_MOVES;
+}
+
 /* Root of a clip on a tick, as {forward, side}; the clips face -Z. */
 static bool clip_root(const vf3_native_move_motion *clip, unsigned tick, float point[2])
 {
@@ -827,6 +877,7 @@ int main(int argc, char **argv)
     void *throw_image = NULL;
     size_t throw_image_size = 0;
     recorded_catch catches[2];
+    recorded_combo combos[2];
     recorded_dashes dashes[2];
     const uint8_t *catch_data = NULL;
     uint8_t catch_kinds[2] = {0};
@@ -1297,6 +1348,11 @@ int main(int argc, char **argv)
             if (throw_image && fight.phase == VF3_NATIVE_FIGHT) {
                 vf3_native_fighter *fighters[2] = {&fight.player, &fight.cpu};
                 for (unsigned i = 0; i < 2; ++i) {
+                    if (!moves_path && (catch_data != fight_motions.data ||
+                            (fighters[i]->fighter_kind == PAI_COMBO_KIND) !=
+                            (fighters[i]->preview_commands == combos[i].commands)))
+                        bind_recorded_combo(&combos[i], fighters[i], &fight_motions,
+                                            &fight_assets[ASSET_FIGHT_MOTHEAD]);
                     if (catch_data == fight_motions.data &&
                         catch_kinds[i] == fighters[i]->fighter_kind &&
                         fighters[i]->standing_catch)

@@ -231,7 +231,8 @@ uint32_t vf3_retail_cpu_step(vf3_retail_cpu *cpu, const vf3_native_fight *fight,
      * opens) that line, or the two can stay apart in depth for good. */
     const uint32_t walk = cpu->self.pad & (PAD_FORWARD | PAD_BACK);
     const float deep = dz * length;
-    if (walk && !(cpu->self.pad & PAD_ESCAPE) && fabsf(deep) > DEPTH_SLACK)
+    /* Not with a button: a command reads the exact direction. */
+    if (walk && !(cpu->self.pad & (PAD_ESCAPE | PAD_PUNCH | PAD_KICK)) && fabsf(deep) > DEPTH_SLACK)
         input |= (deep > 0.0f) == (walk == PAD_FORWARD) ? VF3_NATIVE_MOVE_FWD
                                                        : VF3_NATIVE_MOVE_BACK;
     return input;

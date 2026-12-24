@@ -51,6 +51,7 @@ bool vf3_native_preview_command_valid(const vf3_native_preview_command *command)
     if (!command || !vf3_fight_is_attack(command->action) || !vf3_fight_is_attack(command->trigger) ||
         (command->chain_from && command->chain_first >= command->chain_end) ||
         (!command->chain_from && (command->chain_first || command->chain_end)) ||
+        (command->chain_at && !command->chain_from) ||
         command->escape_window > INT_MAX ||
         (command->escape_window && command->action != VF3_NATIVE_ACTION_THROW) ||
         (command->throw_reaction && command->action != VF3_NATIVE_ACTION_THROW) ||
@@ -88,6 +89,9 @@ bool vf3_native_preview_command_valid(const vf3_native_preview_command *command)
 
 static bool chain_allowed(const vf3_native_fighter *fighter, const vf3_native_preview_command *command)
 {
+    if (command && command->chain_at && fighter->combo_count)
+        return fighter->combo_count < VF3_NATIVE_COMBO_PENDING &&
+            fighter->combo[fighter->combo_count - 1]->id == command->chain_from;
     return command && command->chain_from && fighter->active_preview_command &&
         fighter->active_preview_command->id == command->chain_from &&
         (unsigned)fighter->action_frame >= command->chain_first &&
@@ -133,10 +137,33 @@ static vf3_native_attack_request attack_command(const vf3_native_fighter *fighte
     return request;
 }
 
+/* Start the oldest waiting combo move once its parent reaches the tick. A
+ * parent that ended or was interrupted takes the waiting presses with it. */
+static bool release_combo(vf3_native_fighter *fighter)
+{
+    if (!fighter->combo_count)
+        return false;
+    const vf3_native_preview_command *next = fighter->combo[0];
+    const vf3_native_preview_command *parent = fighter->active_preview_command;
+    if (!parent || parent->id != next->chain_from) {
+        fighter->combo_count = 0;
+        return false;
+    }
+    if ((unsigned)fighter->action_frame < next->chain_at)
+        return false;
+    for (unsigned i = 1; i < fighter->combo_count; ++i)
+        fighter->combo[i - 1] = fighter->combo[i];
+    --fighter->combo_count;
+    vf3_fight_start_attack(fighter,
+        (vf3_native_attack_request){next->action, next->strike, next->motion, next});
+    return true;
+}
+
 static void step_controlled_attack(vf3_native_fighter *player, vf3_native_attack_request request,
                                    vf3_native_attack_request *queued)
 {
     const bool attacking = vf3_fight_is_attack(player->action);
+    const bool released = release_combo(player);
     const bool fresh = request.action != VF3_NATIVE_IDLE;
     if (!fresh && queued->command && queued->command->chain_from) {
         request = *queued;
@@ -144,10 +171,13 @@ static void step_controlled_attack(vf3_native_fighter *player, vf3_native_attack
     }
     if (chain_allowed(player, request.command)) {
         *queued = (vf3_native_attack_request){0};
-        vf3_fight_start_attack(player, request);
+        if (request.command->chain_at)
+            player->combo[player->combo_count++] = request.command;
+        else
+            vf3_fight_start_attack(player, request);
         return;
     }
-    if (request.command && request.command->chain_from)
+    if (released || (request.command && request.command->chain_from))
         return;
     if (attacking && (unsigned)player->action_frame >= vf3_fight_last_active_end(player) &&
         request.action != VF3_NATIVE_IDLE)

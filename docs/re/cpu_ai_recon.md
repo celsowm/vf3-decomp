@@ -467,3 +467,35 @@ Captures: extract/analysis/dash-v1.
 Idle share: in three captured retail fights the CPU held its standing motion
 (1480) 46%, 50% and 71% of the frames, so the port's 47% is in that range.
 Another character and another player script: a rough comparison only.
+
+## Moves the retail CPU used (surveyed, not ported)
+
+The CPU opponent in the arcade_polls.csv (identity 19, idle 952) is Pai, not
+Wolf: all 13 attack clips below and the idle clip are present together only in
+MTAKIPAI.BIN.  In the arcade_polls.csv of 36 normal-fight-* captures (25 distinct
+motion sequences, mostly the same opening): 13 attack motions (attack class
+from the MOTHEAD script is nonzero), none of them among the port's clips.
+Starts over all captures: 676 27, 6a4 17, 1b0 11, 675 11, 9fa 11, 1ac 9,
+8b8 6, 5ce 4, 90d 4, b38 2, 0fe 1, 8ed 1, 8ee 1.  The first six are 86 of
+105.  No capture of a CPU Wolf, the port's default opponent, has been surveyed.
+
+## Pai's string P,P,P,forward+K (966, 968, 969, 676)
+
+Retail pad in `cpu-moves-v1`: punch three times, every other tick, then
+forward+kick. Actor 1 starts the moves 0, 9, 17 and 34 game frames after the
+first; the early presses are kept until each move's own tick.
+
+`vf3port` binds it for Pai, player or CPU, when no `--preview-moves` file is
+given (`bind_recorded_combo`). Clips and strike windows come from the disc.
+`chain_at` holds a press for tick 9, 8 and 17 of the move before. Headless, the
+port starts them at 1, 10, 18 and 35 and returns at 85 (retail 966..952: 85).
+
+- The three punches take 10, 10 and 12; 676 takes 20, the retail figure
+  (health 179 to 159 in `normal-fight-akira-a`).
+- 676 hits with the player starting about 1.1 away and misses from the opening
+  2.04, because the port's hit reactions push the defender out. Retail hit it
+  in that capture. Reactions are still preview.
+- The tick numbers are measured, not read from the retail command table.
+- `tests/native_fight_replay.c` covers the holding of presses; 8 of 8 planted
+  faults in `tests/fight_combo_mutations.json` are caught.
+- Measure with `--title` and the menu inputs: the direct start opposes Wolf.

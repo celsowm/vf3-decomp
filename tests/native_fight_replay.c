@@ -993,6 +993,68 @@ static void check_preview_move_chain(void)
     }
 }
 
+/* Combo presses made early wait for their tick of the parent, in order. */
+static void check_buffered_combo(void)
+{
+    static const vf3_native_strike strike = {.first = 2, .end = 3, .duration = 20, .damage = 1};
+    static const vf3_native_preview_command commands[] = {
+        {.trigger = VF3_NATIVE_ACTION_KICK, .action = VF3_NATIVE_ACTION_KICK, .strike = &strike,
+         .id = 4, .chain_from = 3, .chain_end = 6, .chain_at = 6},
+        {.trigger = VF3_NATIVE_ACTION_PUNCH, .action = VF3_NATIVE_ACTION_PUNCH, .strike = &strike,
+         .id = 3, .chain_from = 2, .chain_end = 4, .chain_at = 4},
+        {.trigger = VF3_NATIVE_ACTION_PUNCH, .action = VF3_NATIVE_ACTION_PUNCH, .strike = &strike,
+         .id = 2, .chain_from = 1, .chain_end = 9, .chain_at = 9},
+        {.trigger = VF3_NATIVE_ACTION_PUNCH, .action = VF3_NATIVE_ACTION_PUNCH, .strike = &strike,
+         .id = 1},
+    };
+    for (unsigned presses = 2; presses <= 4; ++presses) {
+        vf3_native_fight fight;
+        vf3_native_fight_init(&fight);
+        fight.player.preview_commands = commands;
+        fight.player.preview_command_count = 4;
+        unsigned seen[5] = {0};
+        for (unsigned tick = 1; tick <= 45; ++tick) {
+            uint32_t input = 0;
+            if (tick < 2 * presses && (tick & 1))
+                input = tick == 7 ? VF3_NATIVE_KICK : VF3_NATIVE_PUNCH;
+            vf3_native_fight_step_pair(&fight, input, 0, NULL, NULL);
+            const vf3_native_preview_command *now = fight.player.active_preview_command;
+            if (now && !seen[now->id])
+                seen[now->id] = tick;
+            if (tick == 10)
+                CHECK(fight.player.combo_count == presses - 2, "a started move stayed queued");
+        }
+        CHECK(seen[1] == 1 && seen[2] == 10, "second move did not wait for tick 9 of the first");
+        CHECK(seen[3] == (presses > 2 ? 14u : 0u), "third move did not wait for the second");
+        CHECK(seen[4] == (presses > 3 ? 20u : 0u), "fourth move did not wait for the third");
+        CHECK(!fight.player.combo_count, "combo presses were left waiting");
+    }
+    /* Without its parent a waiting press is dropped, not started later. */
+    vf3_native_fight fight;
+    vf3_native_fight_init(&fight);
+    fight.player.preview_commands = commands;
+    fight.player.preview_command_count = 4;
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_PUNCH, 0, NULL, NULL);
+    vf3_native_fight_step_pair(&fight, 0, 0, NULL, NULL);
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_PUNCH, 0, NULL, NULL);
+    fight.player.active_preview_command = NULL;
+    vf3_native_fight_step_pair(&fight, 0, 0, NULL, NULL);
+    CHECK(!fight.player.combo_count, "a press outlived its parent move");
+
+    /* Nor may it follow some other move that replaced the parent. */
+    vf3_native_fight_init(&fight);
+    fight.player.preview_commands = commands;
+    fight.player.preview_command_count = 4;
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_PUNCH, 0, NULL, NULL);
+    vf3_native_fight_step_pair(&fight, 0, 0, NULL, NULL);
+    vf3_native_fight_step_pair(&fight, VF3_NATIVE_PUNCH, 0, NULL, NULL);
+    fight.player.active_preview_command = &commands[0];
+    for (unsigned tick = 4; tick <= 8; ++tick)
+        vf3_native_fight_step_pair(&fight, 0, 0, NULL, NULL);
+    CHECK(fight.player.active_preview_command == &commands[0] && !fight.player.combo_count,
+          "a press followed a move that was not its parent");
+}
+
 static void check_preview_multiple_impacts(void)
 {
     const vf3_native_strike strike = {.first = 1, .end = 3, .duration = 9, .damage = 7};
@@ -1531,6 +1593,7 @@ int main(void)
     check_preview_strike_profiles();
     check_preview_throw_profile();
     check_preview_move_chain();
+    check_buffered_combo();
     check_preview_multiple_impacts();
     check_preview_throw_escape();
     check_preview_throw_damage();
