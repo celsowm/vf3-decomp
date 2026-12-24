@@ -851,9 +851,10 @@ def basic_throws_check(args):
                                matched=(sequence == [(0x93, 1), (throw_motion, 1)]
                                         and len(target_life) == 1)))
         for guarded in (True, False):
-            # Akira's recorded catch beats the guard the walk leaves in range.
-            catches = guarded and fighter == 'akira'
-            length = 105 if catches else ticks
+            # Both recorded catches beat the guard the walk leaves in range.
+            catches = guarded
+            entry, taken, held = {'akira': (0x9c1, 40, 105), 'wolf': (0x450, 60, 150)}[fighter]
+            length = held if catches else ticks
             scenario = 'guarded' if guarded else 'out-of-range'
             case = args.out / f'{fighter}-{scenario}'
             script = case.with_suffix('.txt')
@@ -876,13 +877,14 @@ def basic_throws_check(args):
             if catches:
                 expected = [(start, side, 3, 0, 0)]
             problems = []
-            entry = 0x9c1 if catches else throw_motion
+            if not catches:
+                entry = throw_motion
             if (int(begin['action']), int(begin['motion']), int(begin['motion_frame'])) != (3, entry, 1):
                 problems.append('throw entry')
             if not catches and (int(rows[recovery - 1, side]['action']) != 3 or
                                 int(rows[recovery, side]['action']) != 0):
                 problems.append('throw recovery')
-            if observed != expected or lost != (40 if catches else 24 if guarded else 0):
+            if observed != expected or lost != (taken if catches else 0):
                 problems.append('contact or life loss')
             if guarded and not catches and not int(rows[contact - 1, side ^ 1]['guarding']):
                 problems.append('defender did not enter guard')

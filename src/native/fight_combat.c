@@ -272,6 +272,52 @@ static preview_contact find_contact(const vf3_native_fighter *attacker,
     };
 }
 
+static void start_throw_path(vf3_native_fighter *fighter, const vf3_native_throw_path *path,
+                             const vf3_native_fighter *thrower)
+{
+    fighter->throw_path = path;
+    fighter->throw_origin_x = thrower->x;
+    fighter->throw_origin_depth = thrower->depth;
+    fighter->throw_direction = thrower->facing;
+    fighter->throw_ease = 0.0f;
+}
+
+static float within(float value, float low, float high)
+{
+    return value < low ? low : value > high ? high : value;
+}
+
+/* Place the fighter where the catch has it on its current action tick. */
+static void follow_throw_path(vf3_native_fighter *fighter)
+{
+    const vf3_native_throw_path *path = fighter->throw_path;
+    if (!path || !path->ticks)
+        return;
+    const unsigned tick = (unsigned)fighter->action_frame < path->ticks
+        ? (unsigned)fighter->action_frame : path->ticks - 1u;
+    const float direction = (float)fighter->throw_direction;
+    /* Retail halves the thrower's remaining slide on each tick. */
+    const float slide = fighter->throw_ease *
+        (1.0f - (tick < 16u ? 1.0f / (float)(1u << tick) : 0.0f));
+    fighter->x = within(fighter->throw_origin_x +
+            direction * (path->points[tick][0] + slide) / VF3_NATIVE_RING_SCENE_WIDTH,
+        VF3_NATIVE_RING_LEFT, VF3_NATIVE_RING_RIGHT);
+    fighter->depth = within(fighter->throw_origin_depth +
+            direction * path->points[tick][1] / VF3_NATIVE_RING_SCENE_DEPTH,
+        VF3_NATIVE_RING_REAR, VF3_NATIVE_RING_FRONT);
+}
+
+static void follow_throw_clips(vf3_native_fighter *fighter,
+    const struct vf3_native_move_motion *const clips[VF3_NATIVE_THROW_STAGES],
+    const unsigned starts[VF3_NATIVE_THROW_STAGES])
+{
+    for (unsigned i = 0; fighter->throw_path && i < VF3_NATIVE_THROW_STAGES; ++i)
+        if (clips[i] && (unsigned)fighter->action_frame == starts[i]) {
+            fighter->active_preview_motion = clips[i];
+            fighter->clip_start = starts[i];
+        }
+}
+
 static void apply_contact(vf3_native_contact_event *event, vf3_native_fighter *attacker,
                           vf3_native_fighter *defender, preview_contact hit)
 {
@@ -305,6 +351,16 @@ static void apply_contact(vf3_native_contact_event *event, vf3_native_fighter *a
                     defender->preview_reaction_ticks = hit.command->throw_reaction_ticks;
                     if (hit.command->throw_damage_count)
                         defender->preview_throw = hit.command;
+                    if (hit.command->throw_path && attacker->throw_catch == VF3_NATIVE_THROW_IN_RANGE) {
+                        const float base = (defender->x - attacker->x) * VF3_NATIVE_RING_SCENE_WIDTH *
+                            (float)attacker->facing - hit.command->throw_victim_path->reach;
+                        start_throw_path(attacker, hit.command->throw_path, attacker);
+                        start_throw_path(defender, hit.command->throw_victim_path, attacker);
+                        attacker->throw_ease = base;
+                        defender->throw_origin_x += (float)attacker->facing * base /
+                                                    VF3_NATIVE_RING_SCENE_WIDTH;
+                        defender->facing = attacker->facing;
+                    }
                 }
                 defender->action_frame = 0;
             }
@@ -343,6 +399,8 @@ static void apply_throw_damage(vf3_native_fighter *fighter)
             fighter->active_preview_motion = NULL;
             fighter->preview_reaction_ticks = 0;
             fighter->preview_throw = NULL;
+            fighter->throw_path = NULL;
+            fighter->clip_start = 0;
         }
         return;
     }
@@ -374,7 +432,13 @@ void vf3_fight_advance_action(vf3_native_fighter *fighter)
     const preview_move *move = attack_move(fighter->action);
     if (move) {
         ++fighter->action_frame;
+        follow_throw_path(fighter);
+        if (fighter->active_preview_command)
+            follow_throw_clips(fighter, fighter->active_preview_command->thrower_follow,
+                               fighter->active_preview_command->thrower_follow_start);
         if ((unsigned)fighter->action_frame >= attack_timing(fighter, move).duration) {
+            fighter->throw_path = NULL;
+            fighter->clip_start = 0;
             fighter->action = VF3_NATIVE_IDLE;
             fighter->active_preview_strike = NULL;
             fighter->active_preview_motion = NULL;
@@ -393,7 +457,18 @@ void vf3_fight_advance_action(vf3_native_fighter *fighter)
             end = VF3_NATIVE_COUNTER_LOW_FALL_CYCLE;
         else if (fighter->reaction_pose == VF3_NATIVE_POSE_COUNTER_STAGGER)
             end = VF3_NATIVE_COUNTER_STAGGER_CYCLE;
-        if (++fighter->action_frame >= end) {
+        ++fighter->action_frame;
+        follow_throw_path(fighter);
+        const vf3_native_preview_command *scene = fighter->preview_throw;
+        if (scene) {
+            follow_throw_clips(fighter, scene->throw_follow, scene->throw_follow_start);
+            if (fighter->throw_path && scene->throw_turn_tick &&
+                (unsigned)fighter->action_frame == scene->throw_turn_tick)
+                fighter->facing = -fighter->throw_direction;
+        }
+        if (fighter->action_frame >= end) {
+            fighter->throw_path = NULL;
+            fighter->clip_start = 0;
             fighter->action = VF3_NATIVE_IDLE;
             fighter->action_frame = 0;
             fighter->active_preview_motion = NULL;

@@ -1335,9 +1335,105 @@ static void check_throw_range(void)
           "two catches on one tick did not cancel");
 }
 
+/* A catch with recorded choreography: both fighters stand where their paths
+ * say, change clips on the recorded ticks and are not pushed apart. */
+static void check_throw_path(void)
+{
+    static const vf3_native_throw_damage later[] = {{3, 7}};
+    const vf3_native_move_motion clips[4] = {{0}};
+    const vf3_native_strike strike = {.first = 0, .end = 2, .duration = 10};
+    static const float ahead[12][2] = {
+        {0.0f, 0.0f}, {0.1f, 0.0f}, {0.2f, 0.158f}, {0.3f, 0.158f},
+        {0.4f, 0.158f}, {0.5f, 0.158f}, {0.6f, 0.158f}, {0.7f, 0.158f},
+        {0.8f, 0.158f}, {0.9f, 0.158f}, {1.0f, 0.158f}, {1.1f, 0.158f}};
+    static const float held[12][2] = {
+        {1.4f, 0.0f}, {1.2f, 0.0f}, {0.8f, 0.158f}, {0.3f, 0.158f},
+        {0.4f, 0.158f}, {0.5f, 0.158f}, {0.6f, 0.158f}, {0.7f, 0.158f},
+        {0.8f, 0.158f}, {0.9f, 0.158f}, {1.0f, 0.158f}, {1.1f, 0.158f}};
+    const vf3_native_throw_path thrower = {ahead, 10, 0.0f}, victim = {held, 12, 1.4f};
+    const vf3_native_preview_command caught = {
+        .trigger = VF3_NATIVE_ACTION_THROW, .action = VF3_NATIVE_ACTION_THROW,
+        .strike = &strike, .motion = &clips[0],
+        .throw_reaction = &clips[1], .throw_reaction_ticks = 12,
+        .throw_damage = later, .throw_damage_count = 1,
+        .throw_path = &thrower, .throw_victim_path = &victim,
+        .thrower_follow = {&clips[2]}, .thrower_follow_start = {6},
+        .throw_follow = {&clips[3]}, .throw_follow_start = {4},
+        .throw_turn_tick = 8};
+    CHECK(vf3_native_preview_command_valid(&caught), "choreographed catch rejected");
+
+    /* The third run knocks the caught fighter out on the damage tick. */
+    for (unsigned run = 0; run < 3; ++run) {
+        const unsigned side = run & 1u;
+        vf3_native_fight fight;
+        vf3_native_fight_init(&fight);
+        fight.player.x = 0.45f;
+        fight.cpu.x = 0.45f + 1.2f / VF3_NATIVE_RING_SCENE_WIDTH;
+        fight.player.depth = fight.cpu.depth = 0.5f;
+        vf3_native_fighter *actor = side ? &fight.cpu : &fight.player;
+        vf3_native_fighter *other = side ? &fight.player : &fight.cpu;
+        const float direction = side ? -1.0f : 1.0f, origin = actor->x;
+        const float base = 1.2f - 1.4f;
+        actor->standing_catch = &caught;
+        actor->throw_range = VF3_NATIVE_THROW_IN_RANGE;
+        if (run == 2)
+            other->health = 5;
+        unsigned followed = 0;
+        float left_at = 0.0f;
+        for (unsigned tick = 0; tick < 24; ++tick) {
+            const uint32_t input = tick ? 0 : VF3_NATIVE_THROW;
+            int overlap = 0;
+            vf3_native_fight_step_pair(&fight, side ? 0 : input,
+                side ? input : 0, fixed_pose_contact, &overlap);
+            if (actor->throw_path && actor->action_frame > 0) {
+                const unsigned at = (unsigned)actor->action_frame;
+                const float slide = base * (1.0f - 1.0f / (float)(1u << at));
+                const float x = origin + direction * (ahead[at][0] + slide) /
+                                VF3_NATIVE_RING_SCENE_WIDTH;
+                const float depth = 0.5f + direction * ahead[at][1] /
+                                    VF3_NATIVE_RING_SCENE_DEPTH;
+                CHECK(fabsf(actor->x - x) < 1e-5f && fabsf(actor->depth - depth) < 1e-5f,
+                      "thrower left its path");
+                CHECK(actor->active_preview_motion == &clips[at < 6 ? 0 : 2] &&
+                      actor->clip_start == (at < 6 ? 0u : 6u), "thrower clip wrong");
+                ++followed;
+            }
+            /* The thrower finishes first and must not be pushed off the
+             * spot while the other fighter is still held. */
+            if (actor->throw_path)
+                left_at = actor->x;
+            else if (other->throw_path && left_at != 0.0f)
+                CHECK(actor->x == left_at, "thrower was pushed off a held fighter");
+            if (other->throw_path && other->action_frame > 0) {
+                const unsigned at = (unsigned)other->action_frame;
+                const float x = origin + direction * (held[at][0] + base) /
+                                VF3_NATIVE_RING_SCENE_WIDTH;
+                const float depth = 0.5f + direction * held[at][1] /
+                                    VF3_NATIVE_RING_SCENE_DEPTH;
+                CHECK(fabsf(other->x - x) < 1e-5f && fabsf(other->depth - depth) < 1e-5f,
+                      "caught fighter left its path");
+                CHECK(other->active_preview_motion == &clips[at < 4 ? 1 : 3] &&
+                      other->clip_start == (at < 4 ? 0u : 4u), "caught clip wrong");
+                CHECK(other->facing == (at < 8 ? (int)direction : -(int)direction),
+                      "caught fighter faced the wrong way");
+                ++followed;
+            }
+        }
+        if (run == 2) {
+            CHECK(!other->health && !other->throw_path && !other->clip_start,
+                  "knocked-out fighter stayed on the catch path");
+            continue;
+        }
+        CHECK(followed >= 18, "catch paths were not followed");
+        CHECK(!actor->throw_path && !other->throw_path && !actor->clip_start &&
+              !other->clip_start, "catch state outlived the catch");
+    }
+}
+
 int main(void)
 {
     check_throw_range();
+    check_throw_path();
     check_start_move_rematch();
     check_hit_guard_and_match();
     check_timeout();

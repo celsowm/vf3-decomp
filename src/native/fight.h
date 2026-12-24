@@ -10,6 +10,18 @@
 #define VF3_NATIVE_RING_FRONT 0.84f
 #define VF3_NATIVE_RING_SCENE_WIDTH 18.0f
 #define VF3_NATIVE_RING_SCENE_DEPTH 15.8f
+#define VF3_NATIVE_THROW_STAGES 2
+
+/* Where a fighter stands during a catch, one entry per action tick, in scene
+ * units from the thrower's position at the catch. [0] is along the thrower's
+ * facing, [1] is to the side (the thrower's local X). */
+typedef struct {
+    const float (*points)[2];
+    unsigned ticks;
+    /* How far ahead of its root the caught fighter's first clip starts. Set
+     * on the victim's path: the catch puts both roots that far behind it. */
+    float reach;
+} vf3_native_throw_path;
 #define VF3_NATIVE_PREVIEW_LAUNCH_CYCLE 99u
 #define VF3_NATIVE_COUNTER_STAGGER_CYCLE 31u
 #define VF3_NATIVE_COUNTER_FALL_CYCLE 90u
@@ -87,6 +99,14 @@ typedef struct {
     /* Optional reaction played by the target of a successful throw. */
     const struct vf3_native_move_motion *throw_reaction;
     unsigned throw_reaction_ticks;
+    /* Optional catch choreography: both paths, and the victim's later clips
+     * with the reaction tick each one starts on. */
+    const vf3_native_throw_path *throw_path, *throw_victim_path;
+    const struct vf3_native_move_motion *throw_follow[VF3_NATIVE_THROW_STAGES];
+    unsigned throw_follow_start[VF3_NATIVE_THROW_STAGES];
+    const struct vf3_native_move_motion *thrower_follow[VF3_NATIVE_THROW_STAGES];
+    unsigned thrower_follow_start[VF3_NATIVE_THROW_STAGES];
+    unsigned throw_turn_tick; /* the victim faces back from here; 0 never */
     const vf3_native_throw_damage *throw_damage;
     unsigned throw_damage_count;
 } vf3_native_preview_command;
@@ -177,6 +197,12 @@ typedef struct {
     /* Optional clip, reaction and damage of this fighter's standing catch. */
     const vf3_native_preview_command *standing_catch;
     int preview_throw_damage_taken;
+    /* Set while a catch moves this fighter along its path. */
+    const vf3_native_throw_path *throw_path;
+    float throw_origin_x, throw_origin_depth;
+    int throw_direction;
+    float throw_ease; /* the thrower's slide to its root, scene units */
+    unsigned clip_start; /* action tick on which the current custom clip began */
     bool reaction_queued;
     float reaction_x, reaction_depth;
     vf3_native_pose_state pose;

@@ -135,33 +135,126 @@ static uint16_t shown_clip(const vf3_native_motion_bank *bank, const vf3_native_
 
 /* The retail motion, frame and flag words behind each fighter.  The CPU AI
  * will read these; nothing does yet.  VF3_RETAIL_MOTION=1 prints changes. */
-/* Akira's standing catch as recorded in Training and Normal Mode: motion 9c1,
- * the opponent's 00a, damage on pair frames 40, 47 and 62
- * (docs/re/native_physics_audit.md).  Other characters are not recorded. */
+/* Standing catches as retail records them (docs/re/cpu_ai_recon.md). Each side
+ * plays its clips in turn and stands where they take it, carrying on from the
+ * end of the one before. Other characters are not recorded. */
+enum { CATCH_THROWER, CATCH_VICTIM, CATCH_SIDES, CATCH_CLIPS = 1 + VF3_NATIVE_THROW_STAGES,
+       CATCH_TICKS = 230 };
+
+typedef struct {
+    uint8_t kind;
+    struct {
+        uint16_t motion, start;
+        int8_t sign; /* -1: the clip is played facing back */
+    } clips[CATCH_SIDES][CATCH_CLIPS];
+    uint16_t ticks[CATCH_SIDES];
+    /* The thrower's measured steps back, not part of its clips. */
+    struct { uint16_t tick; float back; } steps[2];
+    vf3_native_throw_damage damage[3];
+    uint8_t damage_count;
+} catch_record;
+
+static const catch_record catch_records[] = {
+    {.kind = 0, /* Akira, Training */
+     .clips = {{{0x9c1, 0, 1}}, {{0x00a, 0, 1}, {0x06d, 73, 1}, {0x6a8, 143, 1}}},
+     .ticks = {125, 193}, .steps = {{73, 0.10f}, {89, 0.15f}},
+     .damage = {{39, 20}, {46, 10}, {61, 10}}, .damage_count = 3},
+    {.kind = 7, /* Wolf, Normal Mode */
+     .clips = {{{0x450, 0, 1}, {0x06d, 140, 1}, {0x6a8, 180, 1}},
+               {{0x451, 0, 1}, {0x06d, 140, 1}, {0x705, 161, -1}}},
+     .ticks = {230, 221}, .damage = {{115, 60}}, .damage_count = 1},
+};
+
 typedef struct {
     vf3_native_preview_command command;
     vf3_native_strike strike;
-    vf3_native_move_motion motion, victim;
-} akira_catch;
+    vf3_native_move_motion clips[CATCH_SIDES][CATCH_CLIPS];
+    vf3_native_throw_path paths[CATCH_SIDES];
+    float points[CATCH_SIDES][CATCH_TICKS][2];
+} recorded_catch;
 
-static void bind_akira_catch(akira_catch *slot, vf3_native_fighter *fighter,
-                             const MtFile *motions)
+/* Root of a clip on a tick, as {forward, side}; the clips face -Z. */
+static bool clip_root(const vf3_native_move_motion *clip, unsigned tick, float point[2])
 {
-    static const vf3_native_throw_damage damage[] = {{39, 20}, {46, 10}, {61, 10}};
+    float channels[VF3_NATIVE_MOTION_CHANNELS];
+    const unsigned frame = tick + 1u < clip->stream.cycle ? tick + 1u : clip->stream.cycle;
+    if (vf3_native_motion_eval(&clip->stream, (int32_t)(frame * 256u), channels) != 0)
+        return false;
+    point[0] = -channels[2];
+    point[1] = channels[0];
+    return true;
+}
+
+static bool build_catch_path(recorded_catch *slot, const catch_record *record, unsigned side)
+{
+    float carry[2] = {0.0f, 0.0f}, root[2];
+    unsigned clip = 0;
+    for (unsigned tick = 0; tick < record->ticks[side]; ++tick) {
+        if (clip + 1u < CATCH_CLIPS && record->clips[side][clip + 1u].motion &&
+            tick == record->clips[side][clip + 1u].start) {
+            if (!clip_root(&slot->clips[side][clip], tick - 1u - record->clips[side][clip].start, root))
+                return false;
+            for (unsigned axis = 0; axis < 2; ++axis)
+                carry[axis] += (float)record->clips[side][clip].sign * root[axis];
+            ++clip;
+        }
+        if (!clip_root(&slot->clips[side][clip], tick - record->clips[side][clip].start, root))
+            return false;
+        float *point = slot->points[side][tick];
+        for (unsigned axis = 0; axis < 2; ++axis)
+            point[axis] = carry[axis] + (float)record->clips[side][clip].sign * root[axis];
+        if (side == CATCH_THROWER)
+            for (unsigned i = SDL_arraysize(record->steps); i-- > 0;)
+                if (record->steps[i].tick && tick >= record->steps[i].tick) {
+                    point[0] -= record->steps[i].back;
+                    break;
+                }
+    }
+    slot->paths[side] = (vf3_native_throw_path){slot->points[side], record->ticks[side],
+        side == CATCH_VICTIM ? slot->points[side][0][0] : 0.0f};
+    return true;
+}
+
+static void bind_recorded_catch(recorded_catch *slot, vf3_native_fighter *fighter,
+                                const MtFile *motions)
+{
+    const catch_record *record = NULL;
+    for (unsigned i = 0; i < SDL_arraysize(catch_records); ++i)
+        if (catch_records[i].kind == fighter->fighter_kind)
+            record = &catch_records[i];
     fighter->standing_catch = NULL;
-    if (fighter->fighter_kind != 0 ||
-        vf3_native_move_motion_load(&slot->motion, motions, 0x9c1, 1) != 0 ||
-        vf3_native_move_motion_load(&slot->victim, motions, 0x00a, 1) != 0)
+    if (!record)
         return;
-    slot->motion.impact_frame = slot->victim.impact_frame = 0;
-    slot->strike = (vf3_native_strike){
-        .first = 0, .end = 2, .duration = slot->motion.stream.cycle};
+    for (unsigned side = 0; side < CATCH_SIDES; ++side) {
+        for (unsigned clip = 0; clip < CATCH_CLIPS && record->clips[side][clip].motion; ++clip) {
+            if (vf3_native_move_motion_load(&slot->clips[side][clip], motions,
+                                            record->clips[side][clip].motion, 1) != 0)
+                return;
+            slot->clips[side][clip].impact_frame = 0;
+        }
+        if (!build_catch_path(slot, record, side))
+            return;
+    }
+    slot->strike = (vf3_native_strike){.first = 0, .end = 2, .duration = record->ticks[CATCH_THROWER]};
     slot->command = (vf3_native_preview_command){
         .trigger = VF3_NATIVE_ACTION_THROW, .action = VF3_NATIVE_ACTION_THROW,
-        .strike = &slot->strike, .motion = &slot->motion,
-        .throw_reaction = &slot->victim,
-        .throw_reaction_ticks = slot->victim.stream.cycle,
-        .throw_damage = damage, .throw_damage_count = SDL_arraysize(damage)};
+        .strike = &slot->strike, .motion = &slot->clips[CATCH_THROWER][0],
+        .throw_reaction = &slot->clips[CATCH_VICTIM][0],
+        .throw_reaction_ticks = record->ticks[CATCH_VICTIM],
+        .throw_damage = record->damage, .throw_damage_count = record->damage_count,
+        .throw_path = &slot->paths[CATCH_THROWER], .throw_victim_path = &slot->paths[CATCH_VICTIM]};
+    for (unsigned i = 0; i < VF3_NATIVE_THROW_STAGES; ++i) {
+        if (record->clips[CATCH_THROWER][i + 1u].motion) {
+            slot->command.thrower_follow[i] = &slot->clips[CATCH_THROWER][i + 1u];
+            slot->command.thrower_follow_start[i] = record->clips[CATCH_THROWER][i + 1u].start;
+        }
+        if (record->clips[CATCH_VICTIM][i + 1u].motion) {
+            slot->command.throw_follow[i] = &slot->clips[CATCH_VICTIM][i + 1u];
+            slot->command.throw_follow_start[i] = record->clips[CATCH_VICTIM][i + 1u].start;
+            if (record->clips[CATCH_VICTIM][i + 1u].sign < 0)
+                slot->command.throw_turn_tick = record->clips[CATCH_VICTIM][i + 1u].start;
+        }
+    }
     if (vf3_native_preview_command_valid(&slot->command))
         fighter->standing_catch = &slot->command;
 }
@@ -690,7 +783,7 @@ int main(int argc, char **argv)
     /* 1ST_READ.BIN for the retail catch test; not in the asset pack. */
     void *throw_image = NULL;
     size_t throw_image_size = 0;
-    akira_catch catches[2];
+    recorded_catch catches[2];
     const uint8_t *catch_data = NULL;
     uint8_t catch_kinds[2] = {0};
     vf3_retail_cpu retail_cpu;
@@ -1163,7 +1256,7 @@ int main(int argc, char **argv)
                         catch_kinds[i] == fighters[i]->fighter_kind &&
                         fighters[i]->standing_catch)
                         continue;
-                    bind_akira_catch(&catches[i], fighters[i], &fight_motions);
+                    bind_recorded_catch(&catches[i], fighters[i], &fight_motions);
                     catch_kinds[i] = fighters[i]->fighter_kind;
                 }
                 catch_data = fight_motions.data;

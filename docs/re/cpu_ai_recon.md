@@ -372,3 +372,37 @@ Preview: other characters keep the attempt clip and 24 damage; two catches on
 one tick cancel; the pair is not aligned as retail aligns it and does not move
 apart, so the retail CPU (AI on, idle player) catches again and again until
 the player is knocked out (18 throws in one 3600 frame run).
+
+## Where both fighters end up after a catch
+
+Recorded in retail: Akira in Training (distance 1.35, two captures, identical)
+and Wolf in Normal Mode (1.18, three captures that all caught). Captures are in
+`extract/analysis/throw-after-v1` (`w40`, `w80`, `wolf2000-02200` and siblings);
+the Wolf pad is the early-kick route up to poll 1900 plus `404` at poll 2010 and
+again at 2200.
+
+| | Akira `9c1` | Wolf `450` |
+|---|---|---|
+| Victim clips (start frame) | `00a`, `06d` (73), `6a8` (143), 193 total | `451`, `06d` (140), `705` (161, turned), 221 total |
+| Thrower clips | `9c1`, 125 frames | `450`, `06d` (140), `6a8` (180), 230 total |
+| Life lost (frame) | 20/10/10 (39/46/61) | 60 (115) |
+
+- The position field is the anchor of a clip, not the drawn body: it moves in
+  steps when a clip commits its root. Body = anchor + clip root.
+- On the catch both roots go behind the thrower by the distance the victim's
+  first clip starts ahead of its root (`distance - 1.40` for `00a`,
+  `distance - 1.50` for `451`). The thrower closes half the gap each frame.
+- Akira also steps back 0.10 (frame 73) and 0.15 (frame 89), measured, not
+  explained by his clip.
+
+The port plays these paths (`catch_records` in `native_port_sdl3.c`, followed
+by `fight_combat.c`), with push-apart off while either fighter is on one.
+Headless against retail: Akira's final distance 1.51 (retail 1.53); Wolf's final
+anchors within 0.15.
+
+Not covered: the other ten characters, throws from behind, other distances than
+those recorded, and no check by eye in a window. The port maps clip side offsets
+to depth with the same sign as the AI bridge; that is unverified on screen.
+
+With this, an idle player is caught twice in 3600 frames instead of 18 times.
+The CPU still idles for long stretches and hits nothing else in that run.

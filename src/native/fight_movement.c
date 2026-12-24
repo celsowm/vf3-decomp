@@ -80,7 +80,8 @@ void vf3_fight_travel_attack(const vf3_native_fight *fight, vf3_native_fighter *
 void vf3_fight_separate_grounded_fighters(vf3_native_fight *fight)
 {
     vf3_native_fighter *player = &fight->player, *cpu = &fight->cpu;
-    if (player->action == VF3_NATIVE_LAUNCHED || cpu->action == VF3_NATIVE_LAUNCHED)
+    if (player->action == VF3_NATIVE_LAUNCHED || cpu->action == VF3_NATIVE_LAUNCHED ||
+        player->throw_path || cpu->throw_path)
         return;
     const float dx = (cpu->x - player->x) * VF3_NATIVE_RING_SCENE_WIDTH;
     const float dz = (cpu->depth - player->depth) * VF3_NATIVE_RING_SCENE_DEPTH;

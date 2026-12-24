@@ -719,7 +719,8 @@ static float clip_frame(const vf3_native_fighter *fighter,
                         const vf3_native_motion_stream *stream, unsigned strike_key)
 {
     return fighter->active_preview_motion && !strike_key
-        ? fminf((float)stream->cycle, 1.0f + (float)fighter->pose_frame)
+        ? fminf((float)stream->cycle, 1.0f + (float)(fighter->pose_frame > fighter->clip_start
+                                                     ? fighter->pose_frame - fighter->clip_start : 0u))
         : animation_frame(fighter, stream->cycle, strike_key);
 }
 
@@ -830,7 +831,8 @@ int vf3_native_motion_player_step(vf3_native_motion_player *player,
                             fighter->pose <= VF3_NATIVE_POSE_STEP_BACK;
     const bool strike = fighter->pose == VF3_NATIVE_POSE_PUNCH ||
                         fighter->pose == VF3_NATIVE_POSE_KICK;
-    const float travel = locomotion || strike ? 0.0f : fighter->pose == VF3_NATIVE_POSE_KNOCKOUT ? 0.30f : 0.07f;
+    /* A catch moves the fighter too (throw_path). */
+    const float travel = locomotion || strike || fighter->throw_path ? 0.0f : fighter->pose == VF3_NATIVE_POSE_KNOCKOUT ? 0.30f : 0.07f;
     const float shift_x = target[0] * (1.0f - travel);
     const float shift_z = target[2] * (1.0f - travel);
     for (unsigned anchor = 0; anchor < 21; anchor += 3) {
