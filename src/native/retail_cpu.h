@@ -25,6 +25,10 @@ void vf3_retail_cpu_new_round(vf3_retail_cpu *cpu);
  * opponent input mask of vf3_native_fight_step_pair. */
 uint32_t vf3_retail_cpu_step(vf3_retail_cpu *cpu, const vf3_native_fight *fight,
                              const vf3_retail_motion retail[2]);
+/* Set both fighters' throw_range from the retail pair update. */
+void vf3_retail_throw_range(const uint8_t *image, size_t size,
+                            vf3_native_fight *fight,
+                            const vf3_retail_motion retail[2]);
 /* The retail pad byte, unmirrored, as a port input mask. */
 uint32_t vf3_retail_cpu_input(uint8_t pad);
 

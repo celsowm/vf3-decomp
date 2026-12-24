@@ -29,6 +29,7 @@
 #define IMAGE_BASE 0x0C010000u
 #define DEPTH_SLACK 0.5f /* retail units */
 #define MIRRORED 0x40000000u
+#define CATCH_BIT 0x00800000u /* of +0x50 */
 
 enum {
     PAD_PUNCH = 0x01, PAD_KICK = 0x02, PAD_GUARD = 0x04, PAD_ESCAPE = 0x08,
@@ -70,26 +71,26 @@ static float edge_distance(float x, float z, float dx, float dz)
     return fmaxf(best, 0.0f);
 }
 
-static float image_float(const vf3_retail_cpu *cpu, uint32_t address)
+static float image_float(const uint8_t *image, size_t size, uint32_t address)
 {
     float value = 0.0f;
     const uint32_t at = address - IMAGE_BASE;
-    if (address >= IMAGE_BASE && at + 4u <= cpu->env.rom.size)
-        memcpy(&value, cpu->env.rom.data + at, 4);
+    if (address >= IMAGE_BASE && at + 4u <= size)
+        memcpy(&value, image + at, 4);
     return value;
 }
 
 /* One fighter as 0x8C0B08A4 sees it.  `yaw` is the retail angle of the
  * fighter: the direction from the other one to it. */
-static void place(const vf3_retail_cpu *cpu, vf3_pair_fighter *out,
+static void place(const uint8_t *image, size_t size, vf3_pair_fighter *out,
                   const vf3_native_fighter *fighter, const vf3_motion_state *m,
                   uint16_t yaw)
 {
     uint32_t record = 0;
     const uint32_t entry = RANGE_TABLE - IMAGE_BASE +
                            4u * (uint32_t)fighter->fighter_kind;
-    if (entry + 4u <= cpu->env.rom.size)
-        memcpy(&record, cpu->env.rom.data + entry, 4);
+    if (entry + 4u <= size)
+        memcpy(&record, image + entry, 4);
 
     memset(out, 0, sizeof *out);
     out->flags0 = m->flags0 & ~MIRRORED;
@@ -107,9 +108,9 @@ static void place(const vf3_retail_cpu *cpu, vf3_pair_fighter *out,
     out->byte96 = out->byte97 = fighter->fighter_kind;
     out->root_x = out->body[0] = fighter->x * VF3_NATIVE_RING_SCENE_WIDTH;
     out->root_z = out->body[2] = fighter->depth * VF3_NATIVE_RING_SCENE_DEPTH;
-    out->range_near = image_float(cpu, record + 12u);
-    out->range_mid = image_float(cpu, record + 16u);
-    out->range_far = image_float(cpu, record + 20u);
+    out->range_near = image_float(image, size, record + 12u);
+    out->range_mid = image_float(image, size, record + 16u);
+    out->range_far = image_float(image, size, record + 20u);
 }
 
 static void describe(vf3_cpu_fighter *out, const vf3_native_fighter *fighter,
@@ -162,11 +163,14 @@ uint32_t vf3_retail_cpu_input(uint8_t pad)
     return input;
 }
 
-uint32_t vf3_retail_cpu_step(vf3_retail_cpu *cpu, const vf3_native_fight *fight,
-                             const vf3_retail_motion retail[2])
+/* The pair update for both fighters.  The unit vector from the CPU to the
+ * player comes back in toward[], their distance in the result. */
+static float pair_update(const uint8_t *image, size_t size,
+                         const vf3_native_fight *fight,
+                         const vf3_retail_motion retail[2],
+                         vf3_pair_fighter *self, vf3_pair_fighter *foe,
+                         float toward[2])
 {
-    if (fight->phase != VF3_NATIVE_FIGHT) return 0;
-
     float dx = (fight->player.x - fight->cpu.x) * VF3_NATIVE_RING_SCENE_WIDTH;
     float dz = (fight->player.depth - fight->cpu.depth) *
                VF3_NATIVE_RING_SCENE_DEPTH;
@@ -181,16 +185,42 @@ uint32_t vf3_retail_cpu_step(vf3_retail_cpu *cpu, const vf3_native_fight *fight,
     const uint16_t yaw =
         (uint16_t)(int32_t)lrintf(atan2f(-dx, -dz) * (32768.0f / 3.14159265f));
 
-    vf3_pair_fighter self, foe;
-    place(cpu, &self, &fight->cpu, &retail[1].state, yaw);
-    place(cpu, &foe, &fight->player, &retail[0].state,
+    place(image, size, self, &fight->cpu, &retail[1].state, yaw);
+    place(image, size, foe, &fight->player, &retail[0].state,
           (uint16_t)(yaw + 0x8000u));
-    vf3_pair_env env = { GLOBAL_B864, STAGE_BYTE52, cpu->env.rom.data,
-                         (uint32_t)cpu->env.rom.size };
+    vf3_pair_env env = { GLOBAL_B864, STAGE_BYTE52, image, (uint32_t)size };
     /* The motion records the fighters do not keep between frames are zero,
      * so both calls can start from a fresh description. */
-    (void)vf3_pair_flags(&self, &foe, &env);
-    (void)vf3_pair_flags(&foe, &self, &env);
+    (void)vf3_pair_flags(self, foe, &env);
+    (void)vf3_pair_flags(foe, self, &env);
+    toward[0] = dx;
+    toward[1] = dz;
+    return length;
+}
+
+void vf3_retail_throw_range(const uint8_t *image, size_t size,
+                            vf3_native_fight *fight,
+                            const vf3_retail_motion retail[2])
+{
+    vf3_pair_fighter self, foe;
+    float toward[2];
+    (void)pair_update(image, size, fight, retail, &self, &foe, toward);
+    fight->player.throw_range = (foe.flags80 & CATCH_BIT)
+        ? VF3_NATIVE_THROW_IN_RANGE : VF3_NATIVE_THROW_OUT_OF_RANGE;
+    fight->cpu.throw_range = (self.flags80 & CATCH_BIT)
+        ? VF3_NATIVE_THROW_IN_RANGE : VF3_NATIVE_THROW_OUT_OF_RANGE;
+}
+
+uint32_t vf3_retail_cpu_step(vf3_retail_cpu *cpu, const vf3_native_fight *fight,
+                             const vf3_retail_motion retail[2])
+{
+    if (fight->phase != VF3_NATIVE_FIGHT) return 0;
+
+    vf3_pair_fighter self, foe;
+    float toward[2];
+    const float length = pair_update(cpu->env.rom.data, cpu->env.rom.size,
+                                     fight, retail, &self, &foe, toward);
+    const float dx = toward[0], dz = toward[1];
 
     describe(&cpu->self, &fight->cpu, &retail[1].state, &self, dx, dz);
     describe(&cpu->foe, &fight->player, &retail[0].state, &foe, -dx, -dz);

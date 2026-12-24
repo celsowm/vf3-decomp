@@ -851,11 +851,14 @@ def basic_throws_check(args):
                                matched=(sequence == [(0x93, 1), (throw_motion, 1)]
                                         and len(target_life) == 1)))
         for guarded in (True, False):
+            # Akira's recorded catch beats the guard the walk leaves in range.
+            catches = guarded and fighter == 'akira'
+            length = 105 if catches else ticks
             scenario = 'guarded' if guarded else 'out-of-range'
             case = args.out / f'{fighter}-{scenario}'
             script = case.with_suffix('.txt')
             inputs = []
-            for tick in range(1, ticks + 1):
+            for tick in range(1, length + 1):
                 if guarded and tick < start:
                     inputs.append('2,2')
                     continue
@@ -864,20 +867,24 @@ def basic_throws_check(args):
                 masks[side ^ 1] = '40' if guarded else '0'
                 inputs.append(','.join(masks))
             script.write_text('\n'.join(inputs) + '\n', encoding='ascii')
-            rows = run_sdl_replay(args, script, case.with_suffix('.csv'), ticks)
+            rows = run_sdl_replay(args, script, case.with_suffix('.csv'), length)
             observed = [(tick, actor, int(row['contact']), int(row['blocked']), int(row['damage']))
                         for (tick, actor), row in sorted(rows.items()) if int(row['contact'])]
             begin = rows[start, side]
-            lost = rows[0, side ^ 1]['health'] - rows[ticks, side ^ 1]['health']
+            lost = rows[0, side ^ 1]['health'] - rows[length, side ^ 1]['health']
             expected = [(contact, side, 3, 0, 24)] if guarded else []
+            if catches:
+                expected = [(start, side, 3, 0, 0)]
             problems = []
-            if (int(begin['action']), int(begin['motion']), int(begin['motion_frame'])) != (3, throw_motion, 1):
+            entry = 0x9c1 if catches else throw_motion
+            if (int(begin['action']), int(begin['motion']), int(begin['motion_frame'])) != (3, entry, 1):
                 problems.append('throw entry')
-            if int(rows[recovery - 1, side]['action']) != 3 or int(rows[recovery, side]['action']) != 0:
+            if not catches and (int(rows[recovery - 1, side]['action']) != 3 or
+                                int(rows[recovery, side]['action']) != 0):
                 problems.append('throw recovery')
-            if observed != expected or lost != (24 if guarded else 0):
+            if observed != expected or lost != (40 if catches else 24 if guarded else 0):
                 problems.append('contact or life loss')
-            if guarded and not int(rows[contact - 1, side ^ 1]['guarding']):
+            if guarded and not catches and not int(rows[contact - 1, side ^ 1]['guarding']):
                 problems.append('defender did not enter guard')
             cases.append(dict(fighter=fighter, scenario=scenario, observed_contacts=observed,
                               expected_contacts=expected, life_lost=lost, issues=problems))

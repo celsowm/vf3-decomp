@@ -80,6 +80,16 @@ int vf3_native_fight_action_timing(vf3_native_action action,
 
 void vf3_fight_start_attack(vf3_native_fighter *fighter, vf3_native_attack_request request)
 {
+    /* Retail picks catch or miss here, from bit 23 of +0x50, when the command
+     * is read (docs/re/cpu_ai_recon.md).  Named commands keep their own test. */
+    fighter->throw_catch = VF3_NATIVE_THROW_UNKNOWN;
+    if (request.action == VF3_NATIVE_ACTION_THROW && !request.command) {
+        const vf3_native_preview_command *caught = fighter->standing_catch;
+        fighter->throw_catch = fighter->throw_range;
+        if (fighter->throw_catch == VF3_NATIVE_THROW_IN_RANGE && caught)
+            request = (vf3_native_attack_request){caught->action, caught->strike,
+                                                  caught->motion, caught};
+    }
     fighter->action = request.action;
     fighter->active_preview_strike = request.strike;
     fighter->active_preview_motion = request.motion;
@@ -193,14 +203,20 @@ static preview_contact find_contact(const vf3_native_fighter *attacker,
     const int launched = defender->action == VF3_NATIVE_LAUNCHED;
     if (launched && attacker->action == VF3_NATIVE_ACTION_THROW)
         return (preview_contact){0};
+    const int decided = attacker->action == VF3_NATIVE_ACTION_THROW
+        ? attacker->throw_catch : VF3_NATIVE_THROW_UNKNOWN;
+    if (decided == VF3_NATIVE_THROW_OUT_OF_RANGE)
+        return (preview_contact){0};
+    const int caught = decided == VF3_NATIVE_THROW_IN_RANGE;
 
     const float dx = defender->x - attacker->x;
     const float distance = dx * (float)attacker->facing;
-    if (distance < 0.0f)
+    if (distance < 0.0f && !caught)
         return (preview_contact){0};
     const float lane = defender->depth - attacker->depth;
     vf3_native_contact_geometry geometry = {.defender_clearance = INFINITY};
-    const int overlap = contact ? contact(context, attacker, defender, &geometry) : -1;
+    const int overlap = caught ? 1
+        : contact ? contact(context, attacker, defender, &geometry) : -1;
     if (overlap < 0 && launched && (defender->action_frame < LAUNCH_FIRST_AIR_FRAME ||
                                    defender->action_frame > LAUNCH_LAST_AIR_FRAME))
         return (preview_contact){0};
@@ -246,8 +262,10 @@ static preview_contact find_contact(const vf3_native_fighter *attacker,
         .move_id = move_id,
         .window = window,
         .command = command,
-        .push_x = move->knockback * (length > 0.0f ? world_dx / length : (float)attacker->facing),
-        .push_depth = length > 0.0f ? move->knockback * VF3_NATIVE_RING_SCENE_WIDTH * lane / length : 0.0f,
+        .push_x = caught ? 0.0f
+            : move->knockback * (length > 0.0f ? world_dx / length : (float)attacker->facing),
+        .push_depth = caught || length <= 0.0f ? 0.0f
+            : move->knockback * VF3_NATIVE_RING_SCENE_WIDTH * lane / length,
         .anchor_x = 0.5f + geometry.defender_attachment_x / VF3_NATIVE_RING_SCENE_WIDTH,
         .anchor_depth = 0.5f - geometry.defender_attachment_z / VF3_NATIVE_RING_SCENE_DEPTH,
         .reanchor = overlap > 0 && reaction != VF3_NATIVE_POSE_IDLE && geometry.has_defender_attachment
@@ -410,18 +428,24 @@ vf3_fight_contact_result vf3_fight_resolve_contacts(vf3_native_fight *fight,
 {
     const preview_contact player_hit = find_contact(&fight->player, &fight->cpu,
         fight->preview_units_per_ring_unit, contact, context);
-    const preview_contact cpu_hit = find_contact(&fight->cpu, &fight->player,
+    preview_contact cpu_hit = find_contact(&fight->cpu, &fight->player,
         fight->preview_units_per_ring_unit, contact, context);
-    apply_contact(&fight->player_contact, &fight->player, &fight->cpu, player_hit);
+    preview_contact first_hit = player_hit;
+    /* Preview: two catches on the same tick cancel each other. */
+    if (first_hit.move && cpu_hit.move &&
+        fight->player.throw_catch == VF3_NATIVE_THROW_IN_RANGE &&
+        fight->cpu.throw_catch == VF3_NATIVE_THROW_IN_RANGE)
+        first_hit = cpu_hit = (preview_contact){0};
+    apply_contact(&fight->player_contact, &fight->player, &fight->cpu, first_hit);
     apply_contact(&fight->cpu_contact, &fight->cpu, &fight->player, cpu_hit);
     apply_throw_damage(&fight->player);
     apply_throw_damage(&fight->cpu);
 
-    const unsigned player_pause = contact_hitstop(fight, player_hit);
+    const unsigned player_pause = contact_hitstop(fight, first_hit);
     const unsigned cpu_pause = contact_hitstop(fight, cpu_hit);
     return (vf3_fight_contact_result){
         .player_interrupted = cpu_hit.move && !cpu_hit.escaped && (!cpu_hit.blocked || !fight->player.health),
-        .opponent_interrupted = player_hit.move && !player_hit.escaped && (!player_hit.blocked || !fight->cpu.health),
+        .opponent_interrupted = first_hit.move && !first_hit.escaped && (!first_hit.blocked || !fight->cpu.health),
         .hitstop = player_pause > cpu_pause ? player_pause : cpu_pause
     };
 }

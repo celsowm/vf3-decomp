@@ -355,3 +355,20 @@ Reproduce: `--reference-state-ta 1440 --reference-state-pc-series
 0x8c078906:1:0` for memory at the request, `--reference-state-ta 1443
 --reference-state-pc-series 0x8c07837c:1:0:1` for the opcode path (r2 is the
 table pointer), `--reference-frame 1446`.
+
+### The rule in the port (2026-12-24)
+
+`vf3_retail_throw_range` runs the pair update on both port fighters and sets
+`throw_range`; a plain P+G latches it when the throw starts.  In range it
+connects without the hand contact, out of range it cannot.  It needs
+1ST_READ.BIN (`extract/gamedata/1ST_READ.BIN`, or the `VF3_RETAIL_CPU` path);
+without it the hand contact preview stays.
+
+Akira also gets the recorded catch: 9c1, the opponent's 00a, 20/10/10 damage.
+Headless, walking in and then P+G: the port catches at 1.39 and misses at 1.41
+(retail 1.388 and 1.443).
+
+Preview: other characters keep the attempt clip and 24 damage; two catches on
+one tick cancel; the pair is not aligned as retail aligns it and does not move
+apart, so the retail CPU (AI on, idle player) catches again and again until
+the player is knocked out (18 throws in one 3600 frame run).

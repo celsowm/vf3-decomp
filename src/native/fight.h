@@ -91,6 +91,12 @@ typedef struct {
     unsigned throw_damage_count;
 } vf3_native_preview_command;
 
+enum {
+    VF3_NATIVE_THROW_UNKNOWN,
+    VF3_NATIVE_THROW_OUT_OF_RANGE,
+    VF3_NATIVE_THROW_IN_RANGE
+};
+
 typedef struct {
     vf3_native_action action;
     const vf3_native_strike *strike;
@@ -164,6 +170,12 @@ typedef struct {
     vf3_native_pose_state reaction_pose;
     unsigned preview_reaction_ticks;
     const vf3_native_preview_command *preview_throw;
+    /* The retail catch test for this tick, set by the host before the step:
+     * VF3_NATIVE_THROW_UNKNOWN leaves the hand contact preview in charge. */
+    uint8_t throw_range;
+    uint8_t throw_catch; /* throw_range as it was when the throw started */
+    /* Optional clip, reaction and damage of this fighter's standing catch. */
+    const vf3_native_preview_command *standing_catch;
     int preview_throw_damage_taken;
     bool reaction_queued;
     float reaction_x, reaction_depth;

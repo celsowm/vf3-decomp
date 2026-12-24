@@ -135,6 +135,37 @@ static uint16_t shown_clip(const vf3_native_motion_bank *bank, const vf3_native_
 
 /* The retail motion, frame and flag words behind each fighter.  The CPU AI
  * will read these; nothing does yet.  VF3_RETAIL_MOTION=1 prints changes. */
+/* Akira's standing catch as recorded in Training and Normal Mode: motion 9c1,
+ * the opponent's 00a, damage on pair frames 40, 47 and 62
+ * (docs/re/native_physics_audit.md).  Other characters are not recorded. */
+typedef struct {
+    vf3_native_preview_command command;
+    vf3_native_strike strike;
+    vf3_native_move_motion motion, victim;
+} akira_catch;
+
+static void bind_akira_catch(akira_catch *slot, vf3_native_fighter *fighter,
+                             const MtFile *motions)
+{
+    static const vf3_native_throw_damage damage[] = {{39, 20}, {46, 10}, {61, 10}};
+    fighter->standing_catch = NULL;
+    if (fighter->fighter_kind != 0 ||
+        vf3_native_move_motion_load(&slot->motion, motions, 0x9c1, 1) != 0 ||
+        vf3_native_move_motion_load(&slot->victim, motions, 0x00a, 1) != 0)
+        return;
+    slot->motion.impact_frame = slot->victim.impact_frame = 0;
+    slot->strike = (vf3_native_strike){
+        .first = 0, .end = 2, .duration = slot->motion.stream.cycle};
+    slot->command = (vf3_native_preview_command){
+        .trigger = VF3_NATIVE_ACTION_THROW, .action = VF3_NATIVE_ACTION_THROW,
+        .strike = &slot->strike, .motion = &slot->motion,
+        .throw_reaction = &slot->victim,
+        .throw_reaction_ticks = slot->victim.stream.cycle,
+        .throw_damage = damage, .throw_damage_count = SDL_arraysize(damage)};
+    if (vf3_native_preview_command_valid(&slot->command))
+        fighter->standing_catch = &slot->command;
+}
+
 static void follow_retail_motions(vf3_retail_motion retail[2], const vf3_native_fight *fight,
     const fight_actor_assets actors[2])
 {
@@ -656,6 +687,12 @@ int main(int argc, char **argv)
     FILE *trace = NULL, *physics_trace = NULL, *physics_input = NULL;
     int result = 1;
     void *retail_cpu_image = NULL; /* 1ST_READ.BIN, named by VF3_RETAIL_CPU */
+    /* 1ST_READ.BIN for the retail catch test; not in the asset pack. */
+    void *throw_image = NULL;
+    size_t throw_image_size = 0;
+    akira_catch catches[2];
+    const uint8_t *catch_data = NULL;
+    uint8_t catch_kinds[2] = {0};
     vf3_retail_cpu retail_cpu;
     uint32_t retail_cpu_input = 0;
 
@@ -980,6 +1017,12 @@ int main(int argc, char **argv)
         vf3_retail_cpu_init(&retail_cpu, retail_cpu_image, image_size);
         fprintf(stderr, "vf3port: the opponent uses the retail CPU AI (experimental)\n");
     }
+    const char *image_path = retail_cpu_path && *retail_cpu_path
+        ? retail_cpu_path : "extract/gamedata/1ST_READ.BIN";
+    if (mothead == 0)
+        throw_image = SDL_LoadFile(image_path, &throw_image_size);
+    if (!throw_image)
+        fprintf(stderr, "vf3port: no %s, throws use the hand contact preview\n", image_path);
     if (physics_input_path && !(physics_input = fopen(physics_input_path, "r"))) {
         fprintf(stderr, "vf3port: cannot open physics input %s\n", physics_input_path);
         goto done_sdl;
@@ -1113,6 +1156,19 @@ int main(int argc, char **argv)
             previous_player = fight.player;
             previous_cpu = fight.cpu;
             previous_camera = camera;
+            if (throw_image && fight.phase == VF3_NATIVE_FIGHT) {
+                vf3_native_fighter *fighters[2] = {&fight.player, &fight.cpu};
+                for (unsigned i = 0; i < 2; ++i) {
+                    if (catch_data == fight_motions.data &&
+                        catch_kinds[i] == fighters[i]->fighter_kind &&
+                        fighters[i]->standing_catch)
+                        continue;
+                    bind_akira_catch(&catches[i], fighters[i], &fight_motions);
+                    catch_kinds[i] = fighters[i]->fighter_kind;
+                }
+                catch_data = fight_motions.data;
+                vf3_retail_throw_range(throw_image, throw_image_size, &fight, retail_motions);
+            }
             const bool was_title = fight.phase == VF3_NATIVE_TITLE;
             if (title && fight.phase == VF3_NATIVE_MATCH_END && (pressed & VF3_NATIVE_KICK)) {
                 fight.phase = VF3_NATIVE_TITLE;
@@ -1690,6 +1746,7 @@ present_frame:
     result = 0;
 done_sdl:
     SDL_free(retail_cpu_image);
+    SDL_free(throw_image);
     if (physics_input)
         fclose(physics_input);
     if (physics_trace && fclose(physics_trace) == EOF) {

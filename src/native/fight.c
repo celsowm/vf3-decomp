@@ -42,6 +42,7 @@ static void reset_round_fighter(vf3_native_fighter *fighter, float x, int facing
     fighter->active_preview_command = NULL;
     fighter->preview_reaction_ticks = 0;
     fighter->preview_throw = NULL;
+    fighter->throw_range = fighter->throw_catch = VF3_NATIVE_THROW_UNKNOWN;
     fighter->escape_age = 0;
     fighter->reaction_pose = VF3_NATIVE_POSE_IDLE;
     fighter->reaction_queued = false;

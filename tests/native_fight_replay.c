@@ -1282,8 +1282,62 @@ static void check_guard_followup(void)
     }
 }
 
+/* The retail catch test replaces the hand contact for a plain throw. */
+static void check_throw_range(void)
+{
+    static const vf3_native_throw_damage later[] = {{3, 7}};
+    const vf3_native_move_motion victim = {0};
+    const vf3_native_strike strike = {.first = 0, .end = 2, .duration = 8};
+    const vf3_native_preview_command caught = {
+        .trigger = VF3_NATIVE_ACTION_THROW, .action = VF3_NATIVE_ACTION_THROW,
+        .strike = &strike, .throw_reaction = &victim, .throw_reaction_ticks = 6,
+        .throw_damage = later, .throw_damage_count = 1};
+    CHECK(vf3_native_preview_command_valid(&caught), "catch command rejected");
+
+    for (unsigned side = 0; side < 2; ++side) {
+        /* range, what the hand contact would answer, expected life lost */
+        const int cases[][3] = {
+            {VF3_NATIVE_THROW_IN_RANGE, 0, 7},
+            {VF3_NATIVE_THROW_OUT_OF_RANGE, 1, 0},
+            {VF3_NATIVE_THROW_UNKNOWN, 0, 0}};
+        for (unsigned n = 0; n < 3; ++n) {
+            vf3_native_fight fight;
+            vf3_native_fight_init(&fight);
+            vf3_native_fighter *actor = side ? &fight.cpu : &fight.player;
+            vf3_native_fighter *other = side ? &fight.player : &fight.cpu;
+            actor->standing_catch = &caught;
+            actor->throw_range = (uint8_t)cases[n][0];
+            int overlap = cases[n][1];
+            const int before = other->health;
+            for (unsigned tick = 0; tick < 12; ++tick) {
+                const uint32_t input = tick ? 0 : VF3_NATIVE_THROW;
+                vf3_native_fight_step_pair(&fight, side ? 0 : input,
+                    side ? input : 0, fixed_pose_contact, &overlap);
+                if (!tick)
+                    CHECK((actor->active_preview_command == &caught) ==
+                          (cases[n][0] == VF3_NATIVE_THROW_IN_RANGE),
+                          "catch command chosen at the wrong range");
+                /* The range moving afterwards must not undo the choice. */
+                actor->throw_range = VF3_NATIVE_THROW_OUT_OF_RANGE;
+            }
+            CHECK(before - other->health == cases[n][2], "wrong throw outcome");
+        }
+    }
+
+    vf3_native_fight fight;
+    vf3_native_fight_init(&fight);
+    fight.player.throw_range = fight.cpu.throw_range = VF3_NATIVE_THROW_IN_RANGE;
+    int overlap = 1;
+    for (unsigned tick = 0; tick < 12; ++tick)
+        vf3_native_fight_step_pair(&fight, tick ? 0 : VF3_NATIVE_THROW,
+            tick ? 0 : VF3_NATIVE_THROW, fixed_pose_contact, &overlap);
+    CHECK(fight.player.health == fight.cpu.health && fight.player.health == fight.health_limit,
+          "two catches on one tick did not cancel");
+}
+
 int main(void)
 {
+    check_throw_range();
     check_start_move_rematch();
     check_hit_guard_and_match();
     check_timeout();
