@@ -978,6 +978,29 @@ int vf3_native_fight_motion_pose(vf3_native_pose_workspace *workspace,
     return 0;
 }
 
+int vf3_native_fight_motion_body(vf3_native_pose_workspace *workspace,
+    const vf3_native_fighter *fighter, const vf3_native_motion_player *player,
+    const float origin[3], float points[28][3], float center[3])
+{
+    float joints[VF3_NATIVE_ATTACHMENT_COUNT][16], height;
+    if (!origin || !points || !center ||
+        vf3_native_fight_motion_pose(workspace, fighter, player, 1.0f, &height, joints, NULL) != 0)
+        return -1;
+    vf3_native_aim aim = { .ram = workspace->memory, .ram_base = POSE_RAM_BASE,
+                           .ram_bytes = POSE_RAM_BYTES };
+    const float *local = vf3_aim_p(&aim, POSE_ARGUMENT);
+    /* The other side is turned half way round, as retail turns it. */
+    for (unsigned i = 0; i < 28; ++i) {
+        points[i][0] = origin[0] + (float)fighter->facing * local[3 * i];
+        points[i][1] = origin[1] + local[3 * i + 1];
+        points[i][2] = origin[2] + (float)fighter->facing * local[3 * i + 2];
+    }
+    center[0] = origin[0] + (float)fighter->facing * joints[0][12];
+    center[1] = origin[1] + joints[0][13];
+    center[2] = origin[2] + (float)fighter->facing * joints[0][14];
+    return 0;
+}
+
 int vf3_native_fight_motion_capsules(vf3_native_pose_workspace *workspace,
     const vf3_native_fighter *fighter, const vf3_native_motion_bank *bank,
     const vf3_native_motion_player *player, const float origin[3], vf3_native_action strike,

@@ -191,6 +191,12 @@ int vf3_native_motion_player_step(vf3_native_motion_player *player,
     const vf3_native_motion_bank *bank, const vf3_native_fighter *fighter);
 
 /* Solve the transforms and optionally return the camera references. */
+/* The 28 body points the pose routine leaves for the body push-apart, and the
+ * hips, around a fighter standing at origin. */
+int vf3_native_fight_motion_body(vf3_native_pose_workspace *workspace,
+    const vf3_native_fighter *fighter, const vf3_native_motion_player *player,
+    const float origin[3], float points[28][3], float center[3]);
+
 int vf3_native_fight_motion_pose(vf3_native_pose_workspace *workspace,
     const vf3_native_fighter *fighter, const vf3_native_motion_player *player, float fraction,
     float *height, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16], vf3_camera_actor *camera_actor);

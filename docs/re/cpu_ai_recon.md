@@ -431,3 +431,39 @@ The port moves a dash along the line to the opponent (fight_movement.c). Against
 an idle player over 3600 frames the retail CPU now dashes 3 times, throws 4
 times (before: 2) and stands idle 47% of the frames (before: 60%).
 Captures: extract/analysis/dash-v1.
+
+## Body push-apart (ported)
+
+- The actor anchor is at +0x10. Each frame 0x8c0747d8 adds the push vector at
+  +0x13a8 (x) and +0x13b0 (z) to it.
+- 0x8c073aac compares 28 points per fighter (current place at +0x138C, previous
+  frame at +0x1390) and leaves a count and a distance; 0x8c07413e turns them
+  into the two push vectors, weighted by state (the Akira dasher was pushed
+  three times as far as the standing opponent).
+- The points are the output of the pose routine 0x8c09eaf2 (its argument
+  buffer), which vf3port already runs.
+- `src/native/body_push.c` holds both routines.  `vf3bodypush`: the push
+  against the generated translation over 200,000 random states, the scan over
+  20,000, and both against 30 captured dash frames (6 pushing) - no
+  difference.  `src/native/fight_push.c` applies it in vf3port in place of the
+  preview separation when 1ST_READ.BIN is found.
+- Headless, walking into the standing opponent holds the bodies near 0.97
+  (min 0.89); an idle player against the retail CPU stays at 1.18 or more
+  outside recorded catches.
+- The port's points against one retail standing frame (opponent, Akira): legs
+  and trunk within about 0.1, mean 0.17, worst 0.55 on the arms.  Not the same
+  animation frame, so this bounds the error rather than proving equality.
+- The port mirrors the second fighter in x only when drawing; retail turns it
+  half way round, so the push points also flip z.  The drawn model was not
+  checked.
+- Stand-ins: wall distances are passed as zero (used only when +0x2277 bit 64
+  is set, which the port never sets); +56 and +0x2277 read zero; the push is
+  skipped during recorded catches and launches; the 0x8c29bcc0 pause check and
+  the stored angle at +0x1942 are not ported.
+- Recapture: flycast_capture `--reference-state-pc-series 0x8c07413e:2:316`
+  and `0x8c073a2c:2:316` with the Akira dash pad, into in/ and out/ folders,
+  then `vf3bodypush --snapshots <folder>`.
+
+Idle share: in three captured retail fights the CPU held its standing motion
+(1480) 46%, 50% and 71% of the frames, so the port's 47% is in that range.
+Another character and another player script: a rough comparison only.

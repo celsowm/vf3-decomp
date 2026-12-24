@@ -276,6 +276,8 @@ typedef struct {
     const void *attack_travel_context;
     vf3_native_ground_height ground_height;
     const void *ground_height_context;
+    /* The host moves overlapping bodies apart (fight_push.h). */
+    uint8_t retail_push;
 } vf3_native_fight;
 
 enum {

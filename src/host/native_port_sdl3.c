@@ -16,6 +16,7 @@
 #include "fighter_view.h"
 #include "fight.h"
 #include "motion_pose.h"
+#include "fight_push.h"
 #include "retail_cpu.h"
 #include "retail_motion.h"
 #include "matrix.h"
@@ -830,6 +831,7 @@ int main(int argc, char **argv)
     const uint8_t *catch_data = NULL;
     uint8_t catch_kinds[2] = {0};
     vf3_retail_cpu retail_cpu;
+    vf3_fight_push body_push = {0};
     uint32_t retail_cpu_input = 0;
 
     const char *assets = NULL, *capture = NULL, *trace_path = NULL;
@@ -1305,6 +1307,7 @@ int main(int argc, char **argv)
                 }
                 catch_data = fight_motions.data;
                 vf3_retail_throw_range(throw_image, throw_image_size, &fight, retail_motions);
+                fight.retail_push = 1;
             }
             const bool was_title = fight.phase == VF3_NATIVE_TITLE;
             if (title && fight.phase == VF3_NATIVE_MATCH_END && (pressed & VF3_NATIVE_KICK)) {
@@ -1439,6 +1442,7 @@ int main(int argc, char **argv)
                 previous_player = fight.player;
                 previous_cpu = fight.cpu;
                 SDL_zeroa(motion_players);
+                body_push = (vf3_fight_push){0};
                 for (unsigned i = 0; i < 2; ++i)
                     vf3_retail_motion_init(&retail_motions[i], retail_motions[i].mothead,
                         retail_motions[i].mothead_size, &fight_motions, i);
@@ -1481,6 +1485,26 @@ int main(int argc, char **argv)
                                                  stage == 5 ? st05_anchors : NULL) != 0) {
                     fprintf(stderr, "vf3port: cannot advance fighter animation and camera anchors\n");
                     goto done_sdl;
+                }
+                if (fight.retail_push && fight.phase == VF3_NATIVE_FIGHT) {
+                    const vf3_native_fighter *both[2] = {&fight.player, &fight.cpu};
+                    const vf3_motion_state *states[2] = {&retail_motions[0].state,
+                                                         &retail_motions[1].state};
+                    float points[2][VF3_BODY_POINTS][3], center[2][3], origin[3];
+                    for (unsigned i = 0; i < 2; ++i) {
+                        vf3_stage_fighter_position(&terrain, both[i], origin);
+                        if (vf3_native_fight_motion_body(pose_workspace, both[i],
+                                &motion_players[i], origin, points[i], center[i]) != 0) {
+                            fprintf(stderr, "vf3port: cannot pose the fighter bodies\n");
+                            goto done_sdl;
+                        }
+                    }
+                    if (vf3_fight_push_step(&body_push, throw_image, throw_image_size, &fight,
+                                            (const float (*)[VF3_BODY_POINTS][3])points,
+                                            (const float (*)[3])center, states) != 0) {
+                        fprintf(stderr, "vf3port: the image has no body tables\n");
+                        goto done_sdl;
+                    }
                 }
             }
             if (stage == 5 && fight.phase != VF3_NATIVE_TITLE && !fight.hitstop_tick)
