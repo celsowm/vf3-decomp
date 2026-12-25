@@ -846,8 +846,8 @@ load boundary and the call may complete between two TA markers.
 | Lau, Sarah | `MTLAUSAR.BIN` | 1030 |
 | Aoi, Kage | `MTAIKKAG.BIN` | 1691 |
 | Jacky, Shun | `MTJACSUI.BIN` | 2402 |
-| Lion, Pai | `MTRIKPAI.BIN` | 3093 |
-| Taka-Arashi, Jeffry | `MTJEFTOU.BIN` | 3814 |
+| Taka-Arashi, Pai | `MTRIKPAI.BIN` | 3093 |
+| Lion, Jeffry | `MTJEFTOU.BIN` | 3814 |
 
 The `CP_M_*` preloads precede each pair and the retail build manifest places
 them in `SCROLL/CNVS/CPIC_MATCH_*`. Both runs agree on the first 3,198 title

@@ -45,11 +45,12 @@ samples at 44.1 kHz and sends stereo PCM to SDL.
 Press Enter or Start to open the main menu, then press Down once to reach
 Normal Mode. Confirm with Z, Enter, or the controller's South button to open
 character selection. Use the arrows or D-pad to browse the 12 portraits.
-Confirm any of the 12 fighters to start a playable fight preview. Jacky
-and Sarah face Lau. The other fighters face Pai. The preview uses shared
-combat rules with fighter-specific models, idle and punch clips. X or
-the controller's East button goes back one screen
-and returns to the menu from a completed match.
+Confirm any of the 12 fighters to start a match. With the local snapshots of
+the [original fight engine](#original-fight-engine-experimental) every one of
+them fights Pai with all the retail moves. Without them it is a fight preview:
+Jacky and Sarah face Lau, the other fighters face Pai, with shared combat rules
+and fighter-specific models, idle and punch clips. X or the controller's East
+button goes back one screen and returns to the menu from a completed match.
 
 Up and Down cycle through the six main menu entries. The five entries beside
 Normal Mode report that their mode is unavailable.
@@ -78,7 +79,7 @@ repository it was built in. Without it the preview behavior stays.
 - Akira and Wolf: dash (tap forward or back twice) and their recorded standing
   catch. The retail catch range applies to every fighter.
 - Body push-apart between the fighters.
-- Pai: punch, punch, punch, forward+kick, with the recorded hit reactions.
+- Pai: punch, punch, punch, back+kick, with the recorded hit reactions.
 
 ### Retail CPU opponent (experimental)
 
@@ -86,16 +87,17 @@ With `1ST_READ.BIN` present, the opponent is driven by the retail CPU AI,
 rewritten in readable C (`src/native/cpu_ai*.c`); without it, by a preview AI.
 Scripted `--frames` runs use it only when `VF3_RETAIL_CPU` is set.
 
-It is not yet faithful: the port has only a few of the moves it asks for and no
-jump or crouch. [CPU AI notes](docs/re/cpu_ai_recon.md) list what is verified
-and what is missing.
+In the preview fight it is not yet faithful: the port has only a few of the
+moves it asks for and no jump or crouch. [CPU AI notes](docs/re/cpu_ai_recon.md)
+list what is verified and what is missing.
 
 ### Original fight engine (experimental)
 
-In Normal Mode, the match of Akira (you) against Pai is run by the translated
-retail fight tick, which decides input, moves, hits and damage; the CPU in it is
-the readable C AI. It needs a local memory snapshot of that match, which cannot
-be distributed. See [the engine notes](docs/re/port_engine.md).
+In Normal Mode, the match of any of the 12 fighters (you) against Pai on ST09 is
+run by the translated retail fight tick, which decides input, hits, damage and
+reactions. The choice of moves and the CPU in it are readable C. It needs one
+local memory snapshot per fighter (`python tools/engine_snapshots.py`), which
+cannot be distributed. See [the engine notes](docs/re/port_engine.md).
 
 The minimum playable target is a full one-player-versus-CPU best-of-three
 match, with working movement, attacks, guard, hit reactions, extracted fighter

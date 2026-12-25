@@ -17,11 +17,12 @@ from `src/native/retail_cpu.c` (interactive play with `1ST_READ.BIN`, or
 | Frames left to recover, +0x1BCE (`recovery_frames.c`) | ported, not wired into the port's fight | `vf3recoveryframes`: 200,000 states equal to the translation |
 | Motion flag words, range bits | ported | tests against the translation and captures |
 | Dash, catch (Akira, Wolf), strike travel, body push | in `vf3port` | recorded retail fights, headless runs |
-| Pai's P,P,P,forward+K and its reactions | in `vf3port` | recorded retail fights, headless runs |
+| Pai's P,P,P,back+K and its reactions | in `vf3port` | recorded retail fights, headless runs |
 
-Akira against Pai in Normal Mode runs in the original engine, where the AI
-reads the game's own memory (`docs/re/port_engine.md`).  The port's own fight
-is not 1:1, because the combat around the AI is still preview:
+In Normal Mode every fighter against Pai runs in the original engine (with
+that fighter's local snapshot), where the AI reads the game's own memory and
+all moves exist (`docs/re/port_engine.md`).  The port's own fight, used without
+a snapshot, is not 1:1, because the combat around the AI is still preview:
 
 - CPU Pai moves `6a4`, `1b0`, `675`, `9fa`, `1ac` and others in the survey
   below; no other character's CPU moves were surveyed.
@@ -489,11 +490,14 @@ Starts over all captures: 676 27, 6a4 17, 1b0 11, 675 11, 9fa 11, 1ac 9,
 `968` or `969`, the punches that lead into `676`, so it is incomplete; why was
 not investigated.  No capture of a CPU Wolf, the port's default opponent, has been surveyed.
 
-## Pai's string P,P,P,forward+K (966, 968, 969, 676)
+## Pai's string P,P,P,back+K (966, 968, 969, 676)
 
 Retail pad in `cpu-moves-v1`: punch three times, every other tick, then
-forward+kick. Actor 1 starts the moves 0, 9, 17 and 34 game frames after the
-first; the early presses are kept until each move's own tick.
+`0x42`.  Actor 1 was mirrored (+0 bit 0x40000000), so right + kick on the pad
+is **back + kick**, as the command script says (`docs/re/moves.md`).  The port
+first bound forward+kick; corrected 2026-12-25.  Actor 1 starts the moves 0,
+9, 17 and 34 game frames after the first; the early presses are kept until
+each move's own tick.
 
 `vf3port` binds it for Pai, player or CPU, when no `--preview-moves` file is
 given (`bind_recorded_combo`). Clips and strike windows come from the disc.

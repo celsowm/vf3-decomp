@@ -7,9 +7,9 @@ Byte-matching is NOT the goal; readable C mirror of behavior is.
 - `vf3port` is the playable game. Use the `play` CMake preset and
   `build/play/vf3port.exe` for player-facing work.
 - Features go into `vf3port`; do not add another player-facing executable.
-  Akira against Pai in Normal Mode is run by the translated retail fight tick
-  inside `vf3port` (experimental, from a local memory snapshot):
-  `docs/re/port_engine.md`.
+  In Normal Mode every fighter against Pai is run by the translated retail
+  fight tick inside `vf3port` (experimental, one local memory snapshot per
+  fighter): `docs/re/port_engine.md`.
 - `vf3sdl` runs the guest boot for reverse engineering, and `vf3` runs
   the guest replay harness. Both support the playable port with evidence.
 - Report game presentation FPS from `vf3port`, including the renderer and
@@ -137,12 +137,15 @@ Byte-matching is NOT the goal; readable C mirror of behavior is.
 
 ## Current frontier
 - Playable port CPU/fight thread: `docs/re/cpu_ai_recon.md` starts with the
-  current state (verified, stand-ins, missing). The CPU AI is all readable C
-  (`src/native/cpu_ai*.c`) and replaces the translated CPU task inside the
-  engine (`vf3engineai` compares the two). The retail AI is the opponent in
-  interactive play when `1ST_READ.BIN` is there; scripted `--frames` runs need
-  `VF3_RETAIL_CPU`. Several features read `1ST_READ.BIN` at run time. In
-  `build/play` always build with `--target`; a full build fills tens of GB.
+  current state (verified, stand-ins, missing). The CPU AI
+  (`src/native/cpu_ai*.c`) and the choice of moves
+  (`src/native/move_script.c`, `move_task.c`, `docs/re/moves.md`) are readable C
+  and replace the translated code inside the engine (`vf3engineai` compares the
+  two). The retail AI is the opponent in interactive play when `1ST_READ.BIN` is
+  there; scripted `--frames` runs need `VF3_RETAIL_CPU`. Several features read
+  `1ST_READ.BIN` at run time. Fighter byte actor+97: 10 is Lion (`TOU`), 12
+  Taka-Arashi (`RIK`). In `build/play` always build with `--target`; a full
+  build fills tens of GB.
 - Coverage (re-measured 2026-11-25, `tools/decomp_stats.py`): every one of the
   2,398 baseline bodies carries a ledger row with a `ported*` status, so the
   union over baseline bodies is 434,656 B = 100.0%.  That is **translation

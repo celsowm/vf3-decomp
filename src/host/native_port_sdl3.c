@@ -43,10 +43,11 @@
 
 enum { RETAIL_ROUND_HEALTH = 201 };
 
-/* The original engine starts from a captured Normal Mode round on this stage
- * (docs/re/port_engine.md). */
+/* The original engine starts from a captured Normal Mode fight: one for each
+ * fighter, all against Pai on this stage (tools/engine_snapshots.py,
+ * docs/re/port_engine.md). */
 enum { ENGINE_STAGE = 0x09 };
-#define ENGINE_SNAPSHOT "extract/analysis/enginestart-v1/reference_state.bin.000785"
+#define ENGINE_SNAPSHOTS "extract/analysis/enginesnap" /* kindNN.bin */
 
 typedef struct {
     uint8_t kind;
@@ -66,9 +67,9 @@ static const fight_fighter_desc preview_fighters[] = {
     {4, 4, "LAU", {0}, "LAU", 0x956, 0x5d2},
     {5, 18, "JEF", {0}, "JEFFRY", 0x955, 0x615},
     {3, 16, "KAG", {0}, "KAGE-MARU", 0x953, 0x604},
-    {12, 12, "RIK", {0}, "LION", 0x70c, 0x337},
+    {12, 12, "RIK", {0}, "TAKA-ARASHI", 0x70c, 0x337},
     {11, 11, "AIK", {0}, "AOI", 0x2a9, 0x61a},
-    {10, 10, "TOU", {0}, "TAKA-ARASHI", 0x40c, 0x609},
+    {10, 10, "TOU", {0}, "LION", 0x40c, 0x609},
     {8, 21, "SUI", {0}, "SHUN DI", 0x177, 0x645},
     {1, 1, "JAC", {0}, "JACKY", 0x954, 0x5ef},
     {2, 15, "SAR", {0}, "SARAH", 0x3f5, 0x5f9}
@@ -180,7 +181,7 @@ typedef struct {
     float points[CATCH_SIDES][CATCH_TICKS][2];
 } recorded_catch;
 
-/* Pai's three punches into forward+kick. Each move starts on the tick of the
+/* Pai's three punches into back+kick. Each move starts on the tick of the
  * one before it that retail used (docs/re/cpu_ai_recon.md). */
 enum { PAI_COMBO_KIND = 6, PAI_COMBO_MOVES = 4 };
 
@@ -194,7 +195,8 @@ typedef struct {
 static void bind_recorded_combo(recorded_combo *slot, vf3_native_fighter *fighter,
                                 const MtFile *motions, const loaded_asset *events)
 {
-    static const uint32_t forward[] = {VF3_NATIVE_MOVE_RIGHT};
+    /* Inputs are relative to the facing: LEFT is back (docs/re/moves.md). */
+    static const uint32_t back[] = {VF3_NATIVE_MOVE_LEFT};
     /* Later moves first: the first matching row wins. */
     /* The reaction, its length and first slide step are what the retail
      * defender showed (docs/re/cpu_ai_recon.md). */
@@ -233,7 +235,7 @@ static void bind_recorded_combo(recorded_combo *slot, vf3_native_fighter *fighte
             .chain_end = rows[i].at, .chain_at = rows[i].at
         };
     }
-    slot->commands[0].directions = forward;
+    slot->commands[0].directions = back;
     slot->commands[0].direction_count = 1;
     slot->commands[0].window = 1;
     fighter->preview_commands = slot->commands;
@@ -1341,11 +1343,17 @@ int main(int argc, char **argv)
             fprintf(stderr, "vf3port: no %s, the opponent is the preview CPU\n", image_path);
         }
     }
-    const char *engine_snapshot = SDL_getenv("VF3_ENGINE_SNAPSHOT");
-    const bool engine_named = engine_snapshot && *engine_snapshot;
-    if (!engine_named)
-        engine_snapshot = repository_file(ENGINE_SNAPSHOT, snapshot_buffer, sizeof snapshot_buffer);
-    const bool engine_allowed = (interactive || engine_named) && !moves_path;
+    /* VF3_ENGINE_SNAPSHOT names one capture, or a folder of kindNN.bin. */
+    const char *engine_file = SDL_getenv("VF3_ENGINE_SNAPSHOT"), *engine_folder = NULL;
+    SDL_PathInfo engine_info;
+    if (engine_file && !*engine_file)
+        engine_file = NULL;
+    if (engine_file && SDL_GetPathInfo(engine_file, &engine_info) &&
+        engine_info.type == SDL_PATHTYPE_DIRECTORY) {
+        engine_folder = engine_file;
+        engine_file = NULL;
+    }
+    const bool engine_allowed = (interactive || engine_file || engine_folder) && !moves_path;
     if (mothead == 0)
         throw_image = SDL_LoadFile(image_path, &throw_image_size);
     if (!throw_image)
@@ -1564,7 +1572,22 @@ int main(int argc, char **argv)
                         unsigned slot = 0;
                         while (preview_fighters[slot].kind != kind)
                             ++slot;
-                        const unsigned opponent = moves_path ? slot ^ 1u : normal_opponent(slot);
+                        char snapshot_name[1024];
+                        const char *engine_snapshot = engine_file;
+                        if (!engine_file) {
+                            SDL_snprintf(snapshot_name, sizeof snapshot_name, "%s/kind%02u.bin",
+                                         engine_folder ? engine_folder : ENGINE_SNAPSHOTS,
+                                         (unsigned)kind);
+                            engine_snapshot = repository_file(snapshot_name, snapshot_buffer,
+                                                              sizeof snapshot_buffer);
+                        }
+                        /* With this fighter's capture the CPU is the capture's Pai. */
+                        const bool captured = engine_allowed && !engine_file &&
+                            stage == ENGINE_STAGE &&
+                            (loaded_kinds & (UINT32_C(1) << preview_fighters[PREVIEW_PAI].kind)) &&
+                            SDL_GetPathInfo(engine_snapshot, &engine_info);
+                        const unsigned opponent = moves_path ? slot ^ 1u
+                            : captured ? PREVIEW_PAI : normal_opponent(slot);
                         const vf3_native_motion_bank *player_bank, *cpu_bank;
                         if (!moves_path) {
                             const fight_fighter_desc *player_desc = &preview_fighters[slot];

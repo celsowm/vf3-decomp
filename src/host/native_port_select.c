@@ -8,7 +8,10 @@
 
 enum { COLUMNS = 6, SIDE = 512, PAGE_SIZE = SIDE * SIDE * 2 };
 
-/* Row-major order from the Normal Mode character grid. */
+/* Row-major order from the Normal Mode character grid: the top row is Akira,
+ * Pai, Lau, Wolf, Jeffry, Kage; the bottom one Sarah, Jacky, Shun, Lion, Aoi,
+ * Taka-Arashi.  The recorded capture routes walk the bottom row from right to
+ * left (tools/vf3_select_roster_polls.txt); do not copy their order here. */
 static const struct {
     uint8_t kind;
     uint16_t name_x, name_y, name_width;
@@ -19,12 +22,12 @@ static const struct {
     { 7, 320, 112,  72},
     { 5, 416, 136,  96},
     { 3,  80, 112,  64},
-    {12, 208, 136,  80},
-    {11,   0, 136,  80},
-    {10, 288, 136,  64},
-    { 8, 352, 136,  64},
-    { 1, 440, 112,  48},
-    { 2, 144, 112, 176}
+    { 2, 208, 136,  80},
+    { 1,   0, 136,  80},
+    { 8, 288, 136,  64},
+    {10, 352, 136,  64},
+    {11, 440, 112,  48},
+    {12, 144, 112, 176}
 };
 
 static SDL_Texture *texture_page(SDL_Renderer *renderer, const loaded_asset *asset, uint32_t offset)

@@ -9,6 +9,7 @@
 #include "fight/native_tick.h"
 #include "native/fight.h"
 #include "native_port_engine_ai.h"
+#include "native_port_engine_moves.h"
 
 #define ACTOR_POINTERS 0x0C29BB94u /* the two fighters' actor records */
 #define ACTOR_BYTES    0x23A8u
@@ -20,7 +21,7 @@ struct vf3_port_engine {
     uint32_t regs[37], xf[16];
     uint32_t actors[2];   /* offsets into ram */
     vf3_native_frame frame;
-    bool stopped, translated_ai;
+    bool stopped, translated;
     vf3_native_tick_result result;
 };
 
@@ -84,13 +85,23 @@ uint8_t vf3_port_engine_pad(uint32_t input)
     return pad;
 }
 
+/* The routines the engine runs as readable C instead of the translation. */
+static int readable_ports(uint32_t entry, vf3_matrix_state *s,
+                          const vf3_ram_map *ram, int *handled)
+{
+    const int ok = vf3_port_engine_moves_hook(entry, s, ram, handled);
+    if (*handled)
+        return ok;
+    return vf3_port_engine_ai_hook(entry, s, ram, handled);
+}
+
 bool vf3_port_engine_step(vf3_port_engine *engine, uint8_t pad)
 {
     if (engine->stopped)
         return false;
     vf3_native_frame_begin(&engine->frame, engine->ram);
     engine->ram[offset_of(PLAYER_PAD)] = pad;
-    vf3_native_tick_override = engine->translated_ai ? NULL : vf3_port_engine_ai_hook;
+    vf3_native_tick_override = engine->translated ? vf3_port_engine_moves_watch : readable_ports;
     vf3_native_tick_run(engine->ram, engine->regs, VF3_NATIVE_SCHED_ENTRY, FIGHT_GBR,
                         &engine->result);
     if (engine->result.ok && !engine->result.unowned_calls)
@@ -117,9 +128,9 @@ void vf3_port_engine_read(const vf3_port_engine *engine, unsigned actor,
     out->kind = a[0x61];
 }
 
-void vf3_port_engine_translated_ai(vf3_port_engine *engine, bool translated)
+void vf3_port_engine_translated(vf3_port_engine *engine, bool translated)
 {
-    engine->translated_ai = translated;
+    engine->translated = translated;
 }
 
 const uint8_t *vf3_port_engine_ram(const vf3_port_engine *engine)

@@ -18,8 +18,8 @@ interpreter on random state (`tools/move_opcodes.py`).
   condition goes back to the last alternative.
 - Root script of each fighter: pointer vector at 0x0C0F3A88, indexed by the
   identity byte (actor+97): 0 Akira, 1 Jacky, 2 Sarah, 3 Kage, 4 Lau,
-  5 Jeffry, 6 Pai, 7 Wolf, 8 Shun, 9 Dural (inferred), 10 Taka-Arashi,
-  11 Aoi, 12 Lion.
+  5 Jeffry, 6 Pai, 7 Wolf, 8 Shun, 9 Dural (inferred), 10 Lion,
+  11 Aoi, 12 Taka-Arashi.
 - A script asks for a motion (32-bit word: motion id in the low half, a
   request kind above it) and can install follow-up scripts for the next press
   of a string.
@@ -45,14 +45,39 @@ list of commands (sizes: table 0x0C10F658; handlers: 0x8C10F3A0).
 - Known commands come out right: Akira back, forward, forward + P+K (motion
   43, damage 80); Pai P, P, P, back + K (676).
 
+## Readable C
+
+`src/native/move_script.c` is the interpreter and its wrappers;
+`src/native/move_task.c` is 0x8C076BFA: which script runs, the 64-entry input
+history, and the walk, crouch or stand asked for when nothing matches.  Inside
+the original engine `vf3port` runs them for both fighters in place of the
+translation (`src/host/native_port_engine_moves.c`, hooked on the pair step
+0x8C076B92), so the twelve fighters have all their moves there
+(`docs/re/port_engine.md`).  The port's own fight does not use them yet.
+
+Checked on 2026-12-25, against the translation:
+
+- `vf3movescript`: 400,000 random cases, no difference; 11/11 mutations caught.
+- `vf3movetask`: 400,000 random cases, no difference; 29/29 mutations caught.
+- `vf3engineai`: RAM equal on every frame of a fight, 7,200 frames with Akira
+  and 2,400 with each of the other eleven.
+
 ## Not decoded
 
 The conditions shown as `*` (`--raw` prints opcode and operands), the request
 kind, the contexts "estado 5-7", throw damage, and move names.
 
-## Port bug still to fix
+## Pai's 676 in the port
 
-`bind_recorded_combo` in `src/host/native_port_sdl3.c` binds Pai's 676 to
-forward + K; the script says back + K.  Before changing it, confirm which pad
-bit the CPU presses there (`retail_cpu.c`: 0x40 forward, 0x80 back), or the
-CPU's string may stop working.
+`bind_recorded_combo` in `src/host/native_port_sdl3.c` bound it to forward + K
+until 2026-12-25; it is back + K now, as the script says.  The retail capture
+agrees: the CPU pressed right + kick while mirrored (facing left).  Headless,
+playing Pai: P, P, P, back+K starts 966, 968, 969, 676 on frames 0, 9, 17 and
+34, and P, P, P, forward+K does not start 676.
+
+The AI's button tables (0x0C0F829C) hold several P, P, P + kick sequences
+(moves 37 forward+K, 38 back+K, 39/40 back+up+K, 41/42 down+K); only move 38
+is Pai's 676.  As a Pai CPU against an idle player, over three matches and
+part of a fourth, the port drew back+K twice: 676 came out once, and the other
+time the third punch had already won the round.  The port has only the 676
+string, so after the other sequences nothing follows the third punch.

@@ -1,7 +1,9 @@
-/* engine_ai_replay.c - the original engine with the readable CPU AI against
- * the same engine with the translated one, both fed the same pad.  All of RAM
- * has to stay equal after every frame, except the guest stack below the
- * scheduler, where only the translated code leaves its scratch words.
+/* engine_ai_replay.c - the original engine with the readable CPU AI and the
+ * readable choice of moves against the same engine with the translated ones,
+ * both fed the same pad.  All of RAM has to stay equal after every frame,
+ * except the guest stack below the scheduler, where only the translated code
+ * leaves its scratch words, and one word of the move task's record that holds
+ * a pointer into that stack.
  *
  * The tick keeps device state in globals, so each engine gets its own process:
  * a run writes one hash of RAM per frame, and at the first differing hash both
@@ -11,6 +13,7 @@
  *        vf3engineai --control [frames] [snapshot]   both engines translated */
 #include "native_port_engine.h"
 #include "native_port_engine_ai.h"
+#include "native_port_engine_moves.h"
 
 #include "fight/native_tick.h"
 
@@ -22,6 +25,7 @@
 #define STACK_LOW (0x0C31E000u - 0x0C000000u)
 #define STACK_TOP (0x0C31FA44u - 0x0C000000u) /* the scheduler's stack pointer */
 #define ROUND 1200u /* frames before the engine starts again */
+#define NO_WORD 0xFFFFFF00u
 
 static uint32_t mix(uint32_t *state)
 {
@@ -38,11 +42,22 @@ static uint8_t next_pad(uint32_t *random)
     return pads[mix(random) % sizeof pads];
 }
 
-static uint64_t fold(uint64_t hash, const uint8_t *data, uint32_t length)
+/* Where in RAM the move task's dead stack pointer sits. */
+static uint32_t dead_word(void)
 {
-    for (uint32_t i = 0; i + 8u <= length; i += 8u) {
+    const uint32_t record = vf3_port_engine_move_context();
+    return record ? (record & 0x1FFFFFFFu) - 0x0C000000u + 20u : NO_WORD;
+}
+
+static uint64_t fold(uint64_t hash, const uint8_t *ram, uint32_t from, uint32_t to,
+                     uint32_t dead)
+{
+    for (uint32_t i = from; i + 8u <= to; i += 8u) {
         uint64_t word;
-        memcpy(&word, data + i, sizeof word);
+        memcpy(&word, ram + i, sizeof word);
+        if (i < dead + 4u && dead < i + 8u)
+            for (uint32_t b = 0; b < 8u; ++b)
+                if (i + b - dead < 4u) word &= ~(0xFFull << (8u * b));
         hash = (hash ^ word) * 0x100000001B3u;
     }
     return hash;
@@ -60,7 +75,7 @@ static int run(int readable, unsigned frames, long dump, const char *out,
     uint8_t pad = 0;
 
     if (!engine || !file) return 1;
-    vf3_port_engine_translated_ai(engine, !readable);
+    vf3_port_engine_translated(engine, !readable);
     for (unsigned n = 0; n < frames; ++n) {
         if (!held) {
             pad = next_pad(&random);
@@ -73,12 +88,21 @@ static int run(int readable, unsigned frames, long dump, const char *out,
         }
         const uint8_t *ram = vf3_port_engine_ram(engine);
         if (dump == (long)n) {
-            const int ok = fwrite(ram, 1, VF3_NATIVE_RAM_LEN, file) == VF3_NATIVE_RAM_LEN;
+            static const uint8_t blank[4];
+            const uint32_t dead = dead_word();
+            int ok;
+            if (dead < VF3_NATIVE_RAM_LEN - 4u)
+                ok = fwrite(ram, 1, dead, file) == dead && fwrite(blank, 1, 4u, file) == 4u &&
+                     fwrite(ram + dead + 4u, 1, VF3_NATIVE_RAM_LEN - dead - 4u, file) ==
+                         VF3_NATIVE_RAM_LEN - dead - 4u;
+            else
+                ok = fwrite(ram, 1, VF3_NATIVE_RAM_LEN, file) == VF3_NATIVE_RAM_LEN;
             return fclose(file) || !ok;
         }
         if (dump < 0) {
-            uint64_t hash = fold(0xCBF29CE484222325u, ram, STACK_LOW);
-            hash = fold(hash, ram + STACK_TOP, VF3_NATIVE_RAM_LEN - STACK_TOP);
+            const uint32_t dead = dead_word();
+            uint64_t hash = fold(0xCBF29CE484222325u, ram, 0, STACK_LOW, dead);
+            hash = fold(hash, ram, STACK_TOP, VF3_NATIVE_RAM_LEN, dead);
             if (fwrite(&hash, sizeof hash, 1, file) != 1) return 1;
         }
         vf3_port_engine_actor first, second;
@@ -94,9 +118,12 @@ static int run(int readable, unsigned frames, long dump, const char *out,
     if (readable) {
         printf("engine_ai: %u frames in %u rounds, %u readable steps, behaviours %04x\n",
                frames, rounds, vf3_port_engine_ai_steps(), vf3_port_engine_ai_behaviours());
-        /* the comparison is empty when the readable AI never ran */
-        if (vf3_port_engine_ai_steps() <= frames / 2u) {
-            fprintf(stderr, "engine_ai: the readable step did not run\n");
+        printf("engine_ai: %u readable move frames, %u requests changed\n",
+               vf3_port_engine_move_steps(), vf3_port_engine_move_requests());
+        /* the comparison is empty when the readable code never ran */
+        if (vf3_port_engine_ai_steps() <= frames / 2u ||
+            vf3_port_engine_move_steps() <= frames / 2u || !vf3_port_engine_move_requests()) {
+            fprintf(stderr, "engine_ai: the readable code did not run\n");
             return 1;
         }
     }

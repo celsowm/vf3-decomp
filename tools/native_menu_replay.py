@@ -149,7 +149,9 @@ def main():
                 "selection did not wrap to the last column")
         unavailable = []
         for slot, (fighter, kind) in enumerate(ROSTER):
-            row, column = divmod(slot, 6)
+            # ROSTER is in the retail capture route's order: along the top row,
+            # then back along the bottom one.
+            row, column = (0, slot) if slot < 6 else (1, 11 - slot)
             name = f"launch_{fighter}"
             inputs = through_normal + [DOWN, 0] * row + [RIGHT, 0] * column
             reference = live_match(args.roster_reference / fighter, kind) if args.roster_reference else None

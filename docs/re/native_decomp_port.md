@@ -14,10 +14,15 @@ adapters, a guest CPU, and emulator state cannot provide runtime behavior. The
 old `vf3sdl` boot/disc bundle is opt-in (`VF3_NATIVE_ASSETS=ON`) and is not
 built by the default port workflow.
 
-## Fight status (2026-12-24)
+## Fight status (2026-12-25)
+
+In Normal Mode every fighter against Pai runs in the translated retail tick when
+its local snapshot exists, with the choice of moves and the CPU AI in readable C
+([engine notes](port_engine.md)). The rest of this section is the port's own
+fight, used otherwise.
 
 The retail CPU decision code, Akira and Wolf dashes and catches, strike travel,
-body push-apart and Pai's P,P,P,forward+K with its reactions are in `vf3port`.
+body push-apart and Pai's P,P,P,back+K with its reactions are in `vf3port`.
 Guard follow-up, get-up, most reactions and moves, jump and crouch are not.
 Verified and missing parts: [CPU AI notes](cpu_ai_recon.md).
 

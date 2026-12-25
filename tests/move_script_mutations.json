@@ -1,0 +1,55 @@
+[
+  {
+    "name": "match_keeps_wanted_and_repeats",
+    "subs": [["    m->previous = m->held;\n    m->wanted = 0;\n    m->repeats = 0;\n",
+              "    m->previous = m->held;\n"]]
+  },
+  {
+    "name": "subtract_keeps_denormal",
+    "subs": [["    if (!(bits & 0x7F800000u)) bits &= 0x80000000u;\n    return as_float(bits);",
+              "    return as_float(bits);"]]
+  },
+  {
+    "name": "request_keeps_old_since",
+    "subs": [["    PUT8(VF3_MOVE_SINCE, SELF8(VF3_MOVE_LATEST));\n",
+              "    PUT8(VF3_MOVE_SINCE, SELF8(VF3_MOVE_MATCHED));\n"]]
+  },
+  {
+    "name": "new_press_ignores_held",
+    "subs": [["            REQUIRE(m.edge == wanted && m.held == wanted);",
+              "            REQUIRE(m.edge == wanted);"]]
+  },
+  {
+    "name": "allow_accepts_other_directions",
+    "subs": [["            if (m.previous != m.held) REQUIRE(!(~m.wanted & m.held));\n",
+              ""]]
+  },
+  {
+    "name": "repeat_count_one_too_many",
+    "subs": [["        if (m->repeats-- <= 0 || both != m->held) return 0;",
+              "        if (m->repeats-- < 0 || both != m->held) return 0;"]]
+  },
+  {
+    "name": "history_reach_halved",
+    "subs": [["    m.reach = (int32_t)((m.index - SELF8(0x1BB6u)) & 63u);",
+              "    m.reach = (int32_t)((m.index - SELF8(0x1BB6u)) & 31u);"]]
+  },
+  {
+    "name": "step_back_keeps_punch_on_locked_stage",
+    "subs": [["        edge &= 0x10u;\n", ""]]
+  },
+  {
+    "name": "restore_ignores_keep_state",
+    "subs": [["    if (!(frame[F_REACH] >> 16)) {", "    if (1) {"]]
+  },
+  {
+    "name": "resume_retries_without_program",
+    "subs": [["        if (asked || !program) return asked;",
+              "        if (asked) return asked;"]]
+  },
+  {
+    "name": "held_window_uses_since",
+    "subs": [["    env->history_end = (uint8_t)SELF8(VF3_MOVE_HELD_SINCE);",
+              "    env->history_end = (uint8_t)SELF8(VF3_MOVE_SINCE);"]]
+  }
+]

@@ -25,7 +25,7 @@ IMAGE = ROOT / "extract" / "exe" / "1ST_READ.unsc.bin"
 BASE = 0x0C010000
 TABLES = 0x0C0F3A88
 NAMES = ["Akira", "Jacky", "Sarah", "Kage", "Lau", "Jeffry", "Pai", "Wolf",
-         "Shun", "Dural?", "Taka-Arashi", "Aoi", "Lion"]
+         "Shun", "Dural?", "Lion", "Aoi", "Taka-Arashi"]
 # Shun Di's two other roots, picked by the caller while drunk.
 EXTRA_ROOTS = {8: (0x0C03340D, 0x0C0334A9)}
 

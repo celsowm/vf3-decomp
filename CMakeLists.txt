@@ -6882,6 +6882,8 @@ add_library(vf3nativeview STATIC
     src/native/motion_header.c
     src/native/motion_phase.c
     src/native/motion_script.c
+    src/native/move_script.c
+    src/native/move_task.c
     src/native/motion_install.c
     src/native/motion_advance.c
     src/native/retail_motion.c
@@ -7819,12 +7821,12 @@ if (VF3_NATIVE_PORT)
         src/host/native_port_hud.c src/host/native_port_sprites.c
         src/host/native_port_title_card.c src/host/native_port_menu.c src/host/native_port_select.c
         src/host/native_port_engine.c src/host/native_port_engine_play.c
-        src/host/native_port_engine_ai.c)
+        src/host/native_port_engine_ai.c src/host/native_port_engine_moves.c)
     # vf3core is the translated retail fight tick, which runs the fight whose
     # memory snapshot is at hand (docs/re/port_engine.md).
     target_link_libraries(vf3port PRIVATE vf3nativeview vf3assetpack vf3dtpkplayer vf3core)
     add_executable(vf3engineai tests/engine_ai_replay.c src/host/native_port_engine.c
-        src/host/native_port_engine_ai.c)
+        src/host/native_port_engine_ai.c src/host/native_port_engine_moves.c)
     target_include_directories(vf3engineai PRIVATE src src/host)
     target_link_libraries(vf3engineai PRIVATE vf3nativeview vf3core)
     add_executable(vf3motionpairaudit tools/native_motion_pair_audit.c src/host/native_port_assets.c)
@@ -8235,6 +8237,12 @@ add_port_test(vf3tableprobe tests/table_probe_replay.c)
 add_executable(vf3cpuai tests/cpu_ai_replay.c)
 target_link_libraries(vf3cpuai PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3cpuai PRIVATE src/fight src/native)
+add_executable(vf3movescript tests/move_script_replay.c)
+target_link_libraries(vf3movescript PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3movescript PRIVATE src/fight src/native)
+add_executable(vf3movetask tests/move_task_replay.c)
+target_link_libraries(vf3movetask PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3movetask PRIVATE src/fight src/native)
 add_executable(vf3recoveryframes tests/recovery_frames_replay.c)
 target_link_libraries(vf3recoveryframes PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3recoveryframes PRIVATE src/fight src/native)

@@ -1,5 +1,15 @@
 # VF3tb decomp - progress log
 
+## Every fighter's moves in vf3port (2026-12-25)
+
+The move task and the command interpreter are readable C and run inside the
+original engine, which `vf3port` now uses for all twelve fighters against Pai,
+one local memory snapshot each. RAM equals the translation over 7200 frames
+with Akira and 2400 with each other fighter. Fixed a selection bug: on the
+bottom row the port started a different fighter from the one shown; the labels
+of Lion and Taka-Arashi were also swapped. Details: [moves](re/moves.md),
+[port_engine](re/port_engine.md).
+
 ## The whole CPU AI in readable C (2026-12-25)
 
 Every part of the CPU AI is now readable C, and the original engine inside
@@ -19,7 +29,7 @@ The other matches are the port's own fight, now against the retail CPU AI when
 
 The retail CPU decision layer is readable C and can drive the opponent
 (`VF3_RETAIL_CPU`, experimental). `vf3port` also gained retail dashes, catches,
-strike travel, body push-apart and Pai's P,P,P,forward+K with reactions. Most
+strike travel, body push-apart and Pai's P,P,P,back+K with reactions. Most
 moves, reactions, guard follow-up, get-up, jump and crouch are still missing,
 and nothing was checked in a window. Details: [cpu_ai_recon](re/cpu_ai_recon.md).
 
