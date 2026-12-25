@@ -1055,6 +1055,70 @@ static void check_buffered_combo(void)
           "a press followed a move that was not its parent");
 }
 
+/* A recorded reaction: the defender plays the clip, moves with its root,
+ * slides off by two thirds less each tick and gets no instant knockback. */
+static void check_recorded_reaction(void)
+{
+    static const vf3_native_move_motion reaction = {0};
+    static const vf3_native_strike strike = {.first = 1, .end = 3, .duration = 8, .damage = 10};
+    const vf3_native_preview_command command = {
+        .trigger = VF3_NATIVE_ACTION_PUNCH, .action = VF3_NATIVE_ACTION_PUNCH, .strike = &strike,
+        .hit_reaction = &reaction, .hit_reaction_ticks = 5, .hit_push = 0.9f};
+    CHECK(vf3_native_preview_command_valid(&command), "reaction command rejected");
+    vf3_native_preview_command broken = command;
+    broken.hit_reaction_ticks = 0;
+    CHECK(!vf3_native_preview_command_valid(&broken), "reaction without a length accepted");
+
+    for (unsigned side = 0; side < 2; ++side) {
+        for (unsigned guard = 0; guard < 2; ++guard) {
+            vf3_native_fight fight;
+            float forward = -0.18f;
+            int overlap = 1;
+            vf3_native_fight_init(&fight);
+            vf3_native_fighter *actor = side ? &fight.cpu : &fight.player;
+            vf3_native_fighter *other = side ? &fight.player : &fight.cpu;
+            fight.player.x = 0.4f;
+            fight.cpu.x = 0.6f;
+            actor->preview_commands = &command;
+            actor->preview_command_count = 1;
+            const float away = side ? -1.0f : 1.0f;
+            float before = other->x;
+            unsigned hit = 0;
+            for (unsigned tick = 0; tick < 4 && !hit; ++tick) {
+                const uint32_t press = tick ? 0 : VF3_NATIVE_PUNCH;
+                const uint32_t block = guard ? VF3_NATIVE_GUARD : 0;
+                before = other->x;
+                vf3_native_fight_step_pair(&fight, side ? block : press, side ? press : block,
+                                           fixed_pose_contact, &overlap);
+                hit = (side ? fight.cpu_contact : fight.player_contact).attack != 0;
+            }
+            CHECK(hit, "the strike never landed");
+            if (guard) {
+                CHECK(!other->active_preview_motion && !other->reaction_travels,
+                      "a blocked strike played the reaction");
+                continue;
+            }
+            CHECK(other->active_preview_motion == &reaction && other->reaction_travels &&
+                  other->action == VF3_NATIVE_HIT, "the reaction did not start");
+            CHECK(other->x == before, "a recorded reaction was also knocked back");
+            fight.attack_travel = test_attack_travel;
+            fight.attack_travel_context = &forward;
+            /* 0.9 units of slide then 0.6, 0.4; the root adds 0.18 backwards. */
+            const float slide[] = {0.9f, 0.6f, 0.4f, 0.8f / 3.0f};
+            for (unsigned tick = 0; tick < 4; ++tick) {
+                before = other->x;
+                vf3_native_fight_step_pair(&fight, 0, 0, NULL, NULL);
+                CHECK(fabsf((other->x - before) * away -
+                            (slide[tick] + 0.18f) / VF3_NATIVE_RING_SCENE_WIDTH) < 1e-6f,
+                      "wrong reaction movement");
+            }
+            /* Five ticks counting the one that landed. */
+            CHECK(other->action == VF3_NATIVE_IDLE && !other->reaction_travels &&
+                  !other->active_preview_motion, "the reaction did not end");
+        }
+    }
+}
+
 static void check_preview_multiple_impacts(void)
 {
     const vf3_native_strike strike = {.first = 1, .end = 3, .duration = 9, .damage = 7};
@@ -1594,6 +1658,7 @@ int main(void)
     check_preview_throw_profile();
     check_preview_move_chain();
     check_buffered_combo();
+    check_recorded_reaction();
     check_preview_multiple_impacts();
     check_preview_throw_escape();
     check_preview_throw_damage();

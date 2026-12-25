@@ -166,6 +166,10 @@ typedef struct {
  * periodic fight timer. The clock arguments remain part of the caller API. */
 uint8_t vf3_native_fight_face_slot(const vf3_native_motion_player *player,
                                    unsigned round_tick, unsigned actor, bool active);
+/* Only the MOTHEAD face and hand events of one motion frame, for a caller
+ * whose poses come from elsewhere (vf3port_engine). */
+void vf3_native_motion_player_events(vf3_native_motion_player *player,
+    const vf3_native_motion_bank *bank, uint8_t kind, uint16_t motion, uint16_t frame);
 
 typedef struct {
     uint16_t id;

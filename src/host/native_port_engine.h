@@ -1,0 +1,41 @@
+/* native_port_engine.h - the translated retail fight engine as the game's
+ * logic (experimental, vf3port_engine).  The retail scheduler tick decides
+ * everything from the pad; the port only reads the fighters back and draws
+ * them.  It starts from a snapshot of game memory, which is a local capture
+ * and is never shipped (docs/re/native_decomp_port.md). */
+#ifndef VF3_NATIVE_PORT_ENGINE_H
+#define VF3_NATIVE_PORT_ENGINE_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define VF3_PORT_ENGINE_ATTACHMENTS 18
+
+/* What the port reads of one retail actor, in retail world space. */
+typedef struct {
+    float position[3];                                /* +0x10; y is the floor */
+    float matrices[VF3_PORT_ENGINE_ATTACHMENTS][16];  /* +0x180 */
+    uint32_t flags, state, traits;                    /* +0x48, +0x4c, +0x18c4 */
+    int16_t correction_angle;                         /* +0x1494 */
+    uint16_t motion, frame, health;                   /* +0x3c, +0x3e, +0x46 */
+    uint8_t kind;                                     /* +0x61 */
+} vf3_port_engine_actor;
+
+typedef struct vf3_port_engine vf3_port_engine;
+
+/* NULL, with a message on stderr, when the snapshot cannot be used. */
+vf3_port_engine *vf3_port_engine_load(const char *snapshot_path);
+void vf3_port_engine_free(vf3_port_engine *engine);
+/* Back to the snapshot's frame. */
+void vf3_port_engine_restart(vf3_port_engine *engine);
+
+/* The retail pad byte for the port's input bits (fight.h). */
+uint8_t vf3_port_engine_pad(uint32_t input);
+/* Run one field with player one holding `pad`.  False when the tick reached
+ * code that is not ported; the engine then stays stopped until a restart. */
+bool vf3_port_engine_step(vf3_port_engine *engine, uint8_t pad);
+/* Actor 0 is player one, actor 1 the CPU. */
+void vf3_port_engine_read(const vf3_port_engine *engine, unsigned actor,
+                          vf3_port_engine_actor *out);
+
+#endif

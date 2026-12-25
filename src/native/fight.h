@@ -112,6 +112,12 @@ typedef struct {
     /* Optional reaction played by the target of a successful throw. */
     const struct vf3_native_move_motion *throw_reaction;
     unsigned throw_reaction_ticks;
+    /* Recorded reaction to this strike: the defender plays the clip, moves
+     * with its root and slides away by hit_push on the first tick, two thirds
+     * of the previous slide on each later one. */
+    const struct vf3_native_move_motion *hit_reaction;
+    unsigned hit_reaction_ticks;
+    float hit_push; /* scene units */
     /* Optional catch choreography: both paths, and the victim's later clips
      * with the reaction tick each one starts on. */
     const vf3_native_throw_path *throw_path, *throw_victim_path;
@@ -218,6 +224,8 @@ typedef struct {
     /* Combo presses waiting for their tick, oldest first. */
     const vf3_native_preview_command *combo[VF3_NATIVE_COMBO_PENDING];
     unsigned combo_count;
+    bool reaction_travels;          /* playing a recorded reaction */
+    float slide_x, slide_depth;     /* its next slide step, ring units */
     /* The retail catch test for this tick, set by the host before the step:
      * VF3_NATIVE_THROW_UNKNOWN leaves the hand contact preview in charge. */
     uint8_t throw_range;

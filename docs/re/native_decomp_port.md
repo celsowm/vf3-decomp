@@ -14,6 +14,18 @@ adapters, a guest CPU, and emulator state cannot provide runtime behavior. The
 old `vf3sdl` boot/disc bundle is opt-in (`VF3_NATIVE_ASSETS=ON`) and is not
 built by the default port workflow.
 
+## Fight status (2026-12-24)
+
+The retail CPU decision code, Akira and Wolf dashes and catches, strike travel,
+body push-apart and Pai's P,P,P,forward+K with its reactions are in `vf3port`.
+Guard follow-up, get-up, most reactions and moves, jump and crouch are not.
+Verified and missing parts: [CPU AI notes](cpu_ai_recon.md).
+
+**Open conflict with the product boundary:** these features read tables from
+`1ST_READ.BIN` at run time, which the asset pack excludes. Without the file the
+preview behavior stays. Before release, either extract those tables into the
+pack or change the boundary above.
+
 ## Milestones
 
 1. **Asset pack (done):** pack the once-extracted game data into a portable,

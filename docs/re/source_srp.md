@@ -39,7 +39,8 @@ The native fight tick keeps round and match transitions in `fight.c`.
 `fight_input.c` reads and buffers commands, `fight_combat.c` resolves
 contacts and reactions, `fight_movement.c` handles ground movement and
 spacing, `fight_pose.c` advances pose state, and `fight_cpu.c` makes
-opponent decisions. The public `fight.h` API stays the same. Native fight
+opponent decisions (the default preview; `retail_cpu.c` bridges the recovered
+retail AI, see [CPU AI notes](cpu_ai_recon.md)). The public `fight.h` API stays the same. Native fight
 and posed-contact tests pass. The old and new SDL executables produced 24
 byte-identical traces covering 2,028 ticks, including a CPU rematch.
 

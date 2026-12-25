@@ -1,8 +1,36 @@
-# CPU fighter AI: reconnaissance (not recovered)
+# CPU fighter AI
 
-Status: the retail CPU code is **located** (2026-12-22) and already translated,
-but not connected to the playable port. `src/native/fight_cpu.c` is still a
-**preview**.
+## Current state (2026-12-24)
+
+The retail decision layer is ported to C and can drive the `vf3port` opponent.
+It is **opt-in** (`VF3_RETAIL_CPU`); without it `src/native/fight_cpu.c`, a
+preview, plays.  It is not 1:1: most of the combat the AI reads and drives is
+still preview.
+
+| Part | State | Evidence |
+|---|---|---|
+| Decision layer (`cpu_ai.c`, `cpu_ai_decide.c`) | ported | 342/342 frames of one fight equal the original (behaviours 0, 2, 3, 4, 12, 14); the rest against the translation only |
+| Motion flag words, range bits | ported | tests against the translation and captures |
+| Dash, catch (Akira, Wolf), strike travel, body push | in `vf3port` | recorded retail fights, headless runs |
+| Pai's P,P,P,forward+K and its reactions | in `vf3port` | recorded retail fights, headless runs |
+
+Missing:
+
+- CPU Pai moves `6a4`, `1b0`, `675`, `9fa`, `1ac` and others in the survey
+  below; no other character's CPU moves were surveyed.
+- Get-up after a knockdown, blocked pushback, reactions to other attacks.
+- Jump and crouch; the escape is a step in depth.
+- AI inputs that are stand-ins: +0x1BCE (main path only), ring-edge distances
+  (port ring), and +30, +0x6A, +0x1394, +0x3B, +100, +0x1A76, +0x1A78, +0x23A5
+  (zero).
+- Nothing was checked by eye in a window.
+
+Much of this list does not apply to the experimental `vf3port_engine`, where
+the translated retail tick runs the whole fight, AI included
+(`docs/re/port_engine.md`).
+
+The sections below are in the order the work was done.  Where an early section
+says something is not ported or not connected, this list wins.
 
 ## Located
 
@@ -37,23 +65,12 @@ Findings:
 - The ledger marks the handlers checked so far as ported (generated or
   adapter C, not readable).
 
-## Open
+## Original plan (done)
 
-- The rest of the AI state record and context struct.
-- The playable port keeps its own fighter structs; the AI's inputs have to be
-  mapped onto them.
-
-## Next steps
-
-Decided with the user (2026-12-22): rewrite as readable C first, on named
-structs, then connect it to the port (no bridge of translated code).
-
-1. Define the AI state and context structs from the handlers' field accesses.
-2. Port handlers and predicates one at a time, each with a differential test
-   against the retained translation and a mutation list.
-3. Port the root, then replay it against this capture's +0x1B80 sequence.
-4. Replace `fight_cpu.c`; the port must consume the pad byte the same way it
-   consumes player input.
+Decided with the user (2026-12-22): rewrite as readable C on named structs,
+test each part against the translation, then connect it to the port with no
+bridge of translated code.  Done; the preview `fight_cpu.c` is kept as the
+default until the port's combat is closer to retail.
 
 ## Readable port so far (`src/native/cpu_ai.c`)
 
@@ -106,14 +123,6 @@ difficulty setting 1, Akira, the first stage, behaviours 0, 2, 3, 4, 12 and 14.
 The fight ran with phase flags 0x01000000/0x00400000, where the rules are asked
 only when the countdown is zero.
 
-## Open: the playable port
-
-The AI reads retail fighter state that `vf3_native_fighter` does not keep:
-motion id (+0x3C) and frame (+62), the flag words (+0, +0x48..+0x50, +0x1A04),
-the reaction timers and the attack class.  It also answers with move numbers
-and pad bytes for the retail command system, of which the port has a small
-part.  `src/native/fight_cpu.c` therefore stays in use.
-
 Not in the list: the character set that `character_can` uses when self flags80
 bit 31 is set.  Every path to it runs the one-of-twelve rule first, which that
 same bit makes fire, so changing the set cannot change a result.
@@ -146,8 +155,8 @@ from the record, then port the script opcodes and per-frame code (0x0C0AD000..
   Capture: the same recipe as above with
   `--reference-state-pc-series 0x8c0ae18a:47:0` and `0x8c0af7d8:47:0`.
 
-Not done: the install commands (table 0x0C10F3A0), the frame advance, loop and
-next-motion choice in 0x8C0AE0EC, and the connection to `vf3port`.
+Since done: the install commands, the frame advance and the connection to
+`vf3port` (following sections).
 
 ## Installing a motion (2026-12-23)
 
@@ -186,7 +195,7 @@ connection to `vf3port`.
 `src/native/retail_motion.c` keeps, for each `vf3port` fighter, the retail
 motion id, frame and flag words of the clip the port is showing.  It restarts
 when the port changes or restarts the clip and advances with the port's frame.
-`vf3port` updates it every fight tick; nothing reads it yet.
+`vf3port` updates it every fight tick; the retail AI reads it.
 `VF3_RETAIL_MOTION=1` logs each change of motion.
 
 `vf3retailmotion [snapshot...]` checks the 24 Akira and Wolf clips (none hits a
@@ -215,17 +224,8 @@ Pad bits, measured by pressing one button at a time in Flycast and logging
 +0x1B80 (`extract/analysis/pad-bits-v1`): 0x01 punch, 0x02 kick, 0x04 guard,
 0x08 escape, 0x10 down, 0x20 up, 0x40 right, 0x80 left.
 
-Stand-ins (see the header of `retail_cpu.c`): +80 is a constant, +0x1BCE only
-the main path, the ring-edge distances use the port's ring, +0x3B, +100 and
-+0x1A7C are zero.
-
-Observed in headless runs: with an idle player at the start distance (2.0) the
-CPU presses something on 48 of 3600 frames and hardly moves; after the player
-walks in, both land hits.  In the captured retail fight the CPU pressed far
-more often (about one frame in seven).  The likely main cause is +80: the
-range bits the spacing rule tests are computed by retail code around
-0x0C0B0D00..0x0C0B0F10, which is not ported.  Not verified.  No automated test
-covers the bridge.
+The first version fed a constant for +80 and the CPU hardly moved.  The range
+bits, dashes and strike travel below replaced that.
 
 ## Range and facing bits, 0x8C0B08A4 (2026-12-23)
 
@@ -368,10 +368,9 @@ Akira also gets the recorded catch: 9c1, the opponent's 00a, 20/10/10 damage.
 Headless, walking in and then P+G: the port catches at 1.39 and misses at 1.41
 (retail 1.388 and 1.443).
 
-Preview: other characters keep the attempt clip and 24 damage; two catches on
-one tick cancel; the pair is not aligned as retail aligns it and does not move
-apart, so the retail CPU (AI on, idle player) catches again and again until
-the player is knocked out (18 throws in one 3600 frame run).
+Preview: characters other than Akira and Wolf keep the attempt clip and 24
+damage, and two catches on one tick cancel.  Where the pair ends up after a
+catch is covered below.
 
 ## Where both fighters end up after a catch
 
@@ -425,7 +424,7 @@ the CPU did not move. Measured in retail (Training, and Normal Mode for Wolf):
 - Actor x holds the anchor during the clip and the root is added when it ends.
   Akira's and Wolf's forward dashes were held back by body collision (anchor
   -0.26 and -0.52), leaving the two about 1.25 apart. The port's capsule
-  push-apart lets them reach 0.90: not ported.
+  push-apart let them reach 0.90; the retail push below replaced it.
 
 The port moves a dash along the line to the opponent (fight_movement.c). Against
 an idle player over 3600 frames the retail CPU now dashes 3 times, throws 4
@@ -468,7 +467,7 @@ Idle share: in three captured retail fights the CPU held its standing motion
 (1480) 46%, 50% and 71% of the frames, so the port's 47% is in that range.
 Another character and another player script: a rough comparison only.
 
-## Moves the retail CPU used (surveyed, not ported)
+## Moves the retail CPU used (survey)
 
 The CPU opponent in the arcade_polls.csv (identity 19, idle 952) is Pai, not
 Wolf: all 13 attack clips below and the idle clip are present together only in
@@ -477,7 +476,9 @@ motion sequences, mostly the same opening): 13 attack motions (attack class
 from the MOTHEAD script is nonzero), none of them among the port's clips.
 Starts over all captures: 676 27, 6a4 17, 1b0 11, 675 11, 9fa 11, 1ac 9,
 8b8 6, 5ce 4, 90d 4, b38 2, 0fe 1, 8ed 1, 8ee 1.  The first six are 86 of
-105.  No capture of a CPU Wolf, the port's default opponent, has been surveyed.
+105.  `676` has since been ported (below).  The list does not contain `966`,
+`968` or `969`, the punches that lead into `676`, so it is incomplete; why was
+not investigated.  No capture of a CPU Wolf, the port's default opponent, has been surveyed.
 
 ## Pai's string P,P,P,forward+K (966, 968, 969, 676)
 
@@ -492,10 +493,25 @@ port starts them at 1, 10, 18 and 35 and returns at 85 (retail 966..952: 85).
 
 - The three punches take 10, 10 and 12; 676 takes 20, the retail figure
   (health 179 to 159 in `normal-fight-akira-a`).
-- 676 hits with the player starting about 1.1 away and misses from the opening
-  2.04, because the port's hit reactions push the defender out. Retail hit it
-  in that capture. Reactions are still preview.
+- From the opening 2.0, pressing 2 ticks after the round starts, the port hits
+  on ticks 16, 27 and 45 (retail 15, 26, 44); 966 misses in both. Pressed on the
+  first tick only 968 landed, with the preview CPU walking in; not investigated.
 - The tick numbers are measured, not read from the retail command table.
 - `tests/native_fight_replay.c` covers the holding of presses; 8 of 8 planted
   faults in `tests/fight_combo_mutations.json` are caught.
 - Measure with `--title` and the menu inputs: the direct start opposes Wolf.
+
+## Reactions to Pai's string (vf3port)
+
+Defender motions in the CPU fight captures: 966 and 968 give `a0` (or `a2`),
+969 gives `a2`, 676 gives `60f`. The dominant one per move is bound.
+
+- Length: `a0`/`a2` 33 frames when nothing cuts them; `60f` 56, then `6d`
+  (get up) and `63e`, which the port does not play.
+- `a0`/`a2` roots barely move. The fighter's position slides by a first step of
+  0.150 (966), 0.123 (968) or 0.150 (969), then 2/3 of the previous step each
+  frame. `60f` moves by its clip root (1.99 over 90 frames) and gets no slide.
+- Position in the captures excludes a chain's clip root until the chain ends:
+  966->952 jumps 0.49 and 676->952 jumps 0.82, the clips' end roots. The port
+  applies root deltas each frame, which lands in the same place.
+- Not covered: blocked pushback, other attackers or moves, the get-up.

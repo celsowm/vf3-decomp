@@ -56,6 +56,8 @@ bool vf3_native_preview_command_valid(const vf3_native_preview_command *command)
         (command->escape_window && command->action != VF3_NATIVE_ACTION_THROW) ||
         (command->throw_reaction && command->action != VF3_NATIVE_ACTION_THROW) ||
         ((command->throw_reaction != NULL) != (command->throw_reaction_ticks != 0)) ||
+        ((command->hit_reaction != NULL) != (command->hit_reaction_ticks != 0)) ||
+        command->hit_reaction_ticks > INT_MAX ||
         command->throw_reaction_ticks > INT_MAX ||
         command->throw_damage_count > VF3_NATIVE_PREVIEW_EXTRA_HITS ||
         (command->throw_damage_count && (!command->throw_damage || !command->throw_reaction)) ||

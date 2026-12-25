@@ -728,7 +728,8 @@ float vf3_native_motion_attack_travel(const vf3_native_motion_bank *bank,
     const vf3_native_fighter *fighter)
 {
     if (!bank || !fighter || fighter->action_frame <= 0 ||
-        (fighter->action != VF3_NATIVE_ACTION_PUNCH && fighter->action != VF3_NATIVE_ACTION_KICK))
+        (!fighter->reaction_travels && fighter->action != VF3_NATIVE_ACTION_PUNCH &&
+         fighter->action != VF3_NATIVE_ACTION_KICK))
         return 0.0f;
     vf3_native_fighter sample = *fighter;
     sample.pose = fighter->action == VF3_NATIVE_ACTION_PUNCH
@@ -786,6 +787,14 @@ static void step_fight_motion_events(vf3_native_motion_player *player,
     }
 }
 
+void vf3_native_motion_player_events(vf3_native_motion_player *player,
+    const vf3_native_motion_bank *bank, uint8_t kind, uint16_t motion, uint16_t frame)
+{
+    step_fight_motion_events(player, bank, kind, motion, frame);
+    player->motion_id = motion;
+    player->initialized = 1;
+}
+
 uint8_t vf3_native_fight_face_slot(const vf3_native_motion_player *player,
                                    unsigned round_tick, unsigned actor, bool active)
 {
@@ -832,7 +841,7 @@ int vf3_native_motion_player_step(vf3_native_motion_player *player,
     const bool strike = fighter->pose == VF3_NATIVE_POSE_PUNCH ||
                         fighter->pose == VF3_NATIVE_POSE_KICK;
     /* A catch moves the fighter too (throw_path). */
-    const float travel = locomotion || strike || fighter->throw_path ? 0.0f : fighter->pose == VF3_NATIVE_POSE_KNOCKOUT ? 0.30f : 0.07f;
+    const float travel = locomotion || strike || fighter->throw_path || fighter->reaction_travels ? 0.0f : fighter->pose == VF3_NATIVE_POSE_KNOCKOUT ? 0.30f : 0.07f;
     const float shift_x = target[0] * (1.0f - travel);
     const float shift_z = target[2] * (1.0f - travel);
     for (unsigned anchor = 0; anchor < 21; anchor += 3) {

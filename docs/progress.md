@@ -1,5 +1,20 @@
 # VF3tb decomp - progress log
 
+## Experimental vf3port_engine: the retail fight tick in the port (2026-12-25)
+
+The translated retail tick runs the fight (AI, moves, damage, reactions) on its
+own thread and the port draws it, at 60 fps in a window. It needs a local
+memory snapshot, so it is not the product; rounds and the K.O. pause are
+previews. Details: [port_engine](re/port_engine.md).
+
+## Retail CPU AI and fight behavior in vf3port (2026-12-24)
+
+The retail CPU decision layer is readable C and can drive the opponent
+(`VF3_RETAIL_CPU`, experimental). `vf3port` also gained retail dashes, catches,
+strike travel, body push-apart and Pai's P,P,P,forward+K with reactions. Most
+moves, reactions, guard follow-up, get-up, jump and crouch are still missing,
+and nothing was checked in a window. Details: [cpu_ai_recon](re/cpu_ai_recon.md).
+
 ## Fight scheduler loop recovered (2026-10-14)
 
 PC-predecessor analysis on `trace_fight1.bin` resolved WHY entry-PC screens

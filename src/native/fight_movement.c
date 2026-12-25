@@ -128,8 +128,18 @@ bool vf3_fight_step_dash(const vf3_native_fight *fight, vf3_native_fighter *figh
  * axis, and held inside the ring as walking is. */
 void vf3_fight_travel_attack(const vf3_native_fight *fight, vf3_native_fighter *fighter)
 {
-    if (!fight->attack_travel ||
-        (fighter->action != VF3_NATIVE_ACTION_PUNCH && fighter->action != VF3_NATIVE_ACTION_KICK))
+    const bool reacting = fighter->reaction_travels &&
+        (fighter->action == VF3_NATIVE_HIT || fighter->action == VF3_NATIVE_LAUNCHED);
+    if (reacting) {
+        fighter->x = clampf(fighter->x + fighter->slide_x,
+                            VF3_NATIVE_RING_LEFT, VF3_NATIVE_RING_RIGHT);
+        fighter->depth = clampf(fighter->depth + fighter->slide_depth,
+                                VF3_NATIVE_RING_REAR, VF3_NATIVE_RING_FRONT);
+        fighter->slide_x *= 2.0f / 3.0f;
+        fighter->slide_depth *= 2.0f / 3.0f;
+    }
+    if (!fight->attack_travel || (!reacting && fighter->action != VF3_NATIVE_ACTION_PUNCH &&
+                                  fighter->action != VF3_NATIVE_ACTION_KICK))
         return;
     const float forward = fight->attack_travel(fight->attack_travel_context, fighter);
     fighter->x = clampf(fighter->x + (float)fighter->facing * forward / VF3_NATIVE_RING_SCENE_WIDTH,

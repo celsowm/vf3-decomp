@@ -1,0 +1,83 @@
+# vf3port_engine: the retail fight tick inside the port (experimental)
+
+`vf3port_engine` is the `vf3port` shell with the game taken out: the fight is
+decided by the translated retail tick (vf3core, entry `0x8C09616A`), and the
+port draws the two fighters it reads back.  It exists to play and to compare
+against while the readable port catches up.  It is **not the product**: it runs
+the translation over an image of the game's memory, and that image cannot be
+distributed.
+
+## Run
+
+```
+cmake --build build/play --target vf3port_engine      # MSYS2 ucrt64 on PATH
+build/play/vf3port_engine.exe                         # from the repository root
+```
+
+Keys: arrows/WASD move, Z punch, X kick, C guard, V throw, R restart, Enter
+skips the K.O. pause.
+
+## The snapshot
+
+The program starts from one frame of a real game: the scheduler entry at the
+start of a Normal Mode round (Akira against Pai, ST09, both at 201).
+`VF3_ENGINE_SNAPSHOT` names another file; the default is
+`extract/analysis/enginestart-v1/reference_state.bin.000785`.  Recreate it
+with the oracle (`tools/emu` is local):
+
+```
+python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe \
+  --hle-bios --arcade-trace --arcade-pad tools/vf3_engine_start.pad \
+  --reference-frame 2600 --reference-state-pc-series 0x8c09616a:1:785 \
+  --reference-state-limit 1 --out extract/analysis/enginestart-v1 --timeout 108
+```
+
+## What is retail and what is not
+
+Retail (the translated tick): input handling, moves, hits, damage, reactions,
+the CPU opponent, positions and the 18 attachment matrices of each fighter.
+
+Port or preview:
+
+- Rounds: the K.O. pause, the score, the timer and the restart (the restart
+  copies the snapshot back).  The tick has no round logic.
+- Drawing: the preview costumes, hands, faces and camera, fed with the retail
+  matrices.  The stage animation is the port's.
+- Sound: a hit sound whenever a fighter loses health; no voices from the tick.
+- The snapshot fixes the two characters and the stage.
+
+## Speed and threading
+
+The tick costs about 14.5 ms on the development machine, so it runs on its own
+thread (`src/host/native_port_engine_play.c`), one field ahead: each field
+waits for the previous one and starts the next with the current input.  That
+keeps 60 fps in a window, and adds one field (17 ms) of input delay.  A faster
+tick would let it go back to the drawing thread.
+
+## Checks
+
+- `vf3enginesoak <snapshot> <ticks>` chains ticks without a window and reports
+  the first one that fails and the speed
+  (`cmake --build build/play --target vf3enginesoak`).
+- 200 chained ticks against 200 emulator frames from one snapshot: health,
+  motions and the CPU's buttons identical; positions differ by up to 0.08
+  (unexplained).
+- With no input, field 30 of round two draws the same fighters and camera as
+  field 30 of round one.
+- Ticks that reached untranslated code were fixed by
+  `src/fight/vf3_gap_b08_adapter.c`.  Regenerate it with
+
+```
+python tools/oracle/translate_adapters.py extract/analysis/_empty_caps \
+  --watch tools/gap_b08_roots.txt --out src/fight/vf3_gap_b08_adapter.c \
+  --function vf3_gap_b08_adapter --reuse-adapter "src/fight/*.c" \
+  --reuse-exclude src/fight/vf3_gap_b08_adapter.c
+```
+
+  (`extract/analysis/_empty_caps` is an empty directory.  The roots are the
+  entries the ticks reached plus the untranslated code pointers that
+  `tools/gap_roots.py` finds in the image's tables.  One `TRAPA` at
+  `0x0C039D90` fails closed.)  These entries have no per-entry oracle replay.
+
+A tick that does fail restarts the round in the window and ends a `--frames`
+run with an error, naming the address.

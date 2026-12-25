@@ -6,6 +6,9 @@ Byte-matching is NOT the goal; readable C mirror of behavior is.
 ## Playable product and research hosts
 - `vf3port` is the playable game. Use the `play` CMake preset and
   `build/play/vf3port.exe` for player-facing work.
+- `vf3port_engine` (experimental, built by name) is the same shell with the
+  translated retail fight tick deciding the fight, from a local memory
+  snapshot: `docs/re/port_engine.md`.
 - `vf3sdl` runs the guest boot for reverse engineering, and `vf3` runs
   the guest replay harness. Both support the playable port with evidence.
 - Report game presentation FPS from `vf3port`, including the renderer and
@@ -132,6 +135,10 @@ Byte-matching is NOT the goal; readable C mirror of behavior is.
 - POL: header + section table + float-vertex blocks (tools/pol_scan.py)
 
 ## Current frontier
+- Playable port CPU/fight thread: `docs/re/cpu_ai_recon.md` starts with the
+  current state (verified, stand-ins, missing). The retail AI is opt-in via
+  `VF3_RETAIL_CPU`. Several features read `1ST_READ.BIN` at run time. In
+  `build/play` always build with `--target`; a full build fills tens of GB.
 - Coverage (re-measured 2026-11-25, `tools/decomp_stats.py`): every one of the
   2,398 baseline bodies carries a ledger row with a `ported*` status, so the
   union over baseline bodies is 434,656 B = 100.0%.  That is **translation

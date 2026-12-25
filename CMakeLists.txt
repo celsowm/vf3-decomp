@@ -211,6 +211,7 @@ add_library(vf3core STATIC
     src/fight/strip_light.c
     src/fight/quad_strip.c
     src/fight/native_tick.c
+    src/fight/native_frame.c
     src/fight/native_aica.c
     src/fight/native_tick_trace.c
     src/sys/asic_irq.c
@@ -458,6 +459,7 @@ add_library(vf3core STATIC
     src/fight/vf3_gap_b05_adapter.c
     src/fight/vf3_gap_b06_adapter.c
     src/fight/vf3_gap_b07_adapter.c
+    src/fight/vf3_gap_b08_adapter.c
     src/fight/vf3_offinv_adapter.c
     src/fight/vf3_offinv_b02_adapter.c
     src/fight/vf3_offinv_b03_adapter.c
@@ -6592,6 +6594,26 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
       src/fight/fifth_leaf_adapters_0.c
       src/fight/fifth_leaf_adapters_1.c PROPERTIES
       COMPILE_OPTIONS "-O0;-frounding-math;-ffp-contract=off")
+  # The native fight tick has to run 60 times a second, and these are the
+  # generated files of the list above that a profiled Normal Mode fight spends
+  # time in: -O0 gives 54 ticks/s, -O2 85, with identical RAM.  This overrides
+  # the setting above in optimised builds only.
+  if(CMAKE_BUILD_TYPE MATCHES "Rel")
+    set_source_files_properties(
+        src/fight/advance_worker_adapters.c src/fight/device_adapters.c
+        src/fight/device_adapters_0.c src/fight/device_adapters_1.c
+        src/fight/eighth_adapters.c src/fight/fifth_leaf_adapters_0.c
+        src/fight/fight_adapters.c src/fight/fight_adapters_0.c
+        src/fight/fight_adapters_1.c src/fight/fight_adapters_2.c
+        src/fight/fight_adapters_3.c src/fight/matrix_adapters.c
+        src/fight/motion_adapters_0.c src/fight/motion_adapters_1.c
+        src/fight/motion_adapters_2.c src/fight/next_adapters_0.c
+        src/fight/next_adapters_1.c src/fight/tenpp_expanded_adapters.c
+        src/fight/tickgap_adapters.c src/fight/vf3_c90f_adapter.c
+        src/fight/vf3_fifth_leaf_unowned_adapter.c
+        src/fight/vf3_ultimate_adapter.c PROPERTIES
+        COMPILE_OPTIONS "-O2;-frounding-math;-ffp-contract=off")
+  endif()
 endif()
 
 add_executable(vf3 src/main.c)
@@ -7976,6 +7998,23 @@ if (VF3_NATIVE_PORT)
             target_compile_definitions(vf3port PRIVATE VF3_EMBED_TITLE_SPRITES)
         endif()
     endif()
+
+    # Experimental: the same shell, with the translated retail fight tick
+    # (vf3core) as the game.  It needs a captured RAM snapshot, so it is not
+    # the product.  Build it by name: cmake --build <dir> --target vf3port_engine
+    add_executable(vf3port_engine EXCLUDE_FROM_ALL src/host/native_port_engine.c
+        src/host/native_port_engine_play.c
+        src/host/native_port_sdl3.c src/host/native_port_audio.c
+        src/host/native_port_assets.c src/host/native_port_title_assets.c src/host/native_port_title_scene.c
+        src/host/native_port_input.c src/host/native_port_moves.c src/host/native_port_options.c
+        src/host/native_port_presentation.c
+        src/host/native_port_hud.c src/host/native_port_sprites.c
+        src/host/native_port_title_card.c src/host/native_port_menu.c src/host/native_port_select.c)
+    target_compile_definitions(vf3port_engine PRIVATE VF3_PORT_ENGINE)
+    target_link_libraries(vf3port_engine PRIVATE vf3nativeview vf3assetpack vf3dtpkplayer vf3core)
+    if (TARGET vf3_asset_bundle)
+        add_dependencies(vf3port_engine vf3_asset_bundle)
+    endif()
 endif()
 
 add_executable(vf3ta tests/ta_decode.c src/render/ta.c)
@@ -8135,6 +8174,16 @@ add_port_test(vf3f096258 tests/f096258_replay.c)
 add_port_test(vf3fd9ec tests/d9ec_replay.c)
 add_port_test(vf3matrix tests/matrix_kernel_replay.c)
 add_port_test(vf3fpu tests/sh4_fpu_replay.c)
+# the MXCSR path of sh4_fpu.c against its <fenv.h> path, on random operands
+add_port_test(vf3fpumxcsr tests/sh4_fpu_mxcsr_replay.c)
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  set_source_files_properties(tests/sh4_fpu_mxcsr_replay.c PROPERTIES
+      COMPILE_OPTIONS "-frounding-math;-ffp-contract=off")
+endif()
+# chained ticks of the translated engine from a local snapshot (built on demand:
+# cmake --build <dir> --target vf3enginesoak)
+add_port_test(vf3enginesoak tests/engine_soak.c)
+set_target_properties(vf3enginesoak PROPERTIES EXCLUDE_FROM_ALL TRUE)
 add_port_test(vf3matrixfamily tests/matrix_family_replay.c)
 add_executable(vf3tick tests/tick_replay.c)
 target_link_libraries(vf3tick PRIVATE vf3core)

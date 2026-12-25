@@ -1,0 +1,116 @@
+/* native_port_engine.c - see native_port_engine.h. */
+#include "native_port_engine.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "fight/native_frame.h"
+#include "fight/native_tick.h"
+#include "native/fight.h"
+
+#define ACTOR_POINTERS 0x0C29BB94u /* the two fighters' actor records */
+#define ACTOR_BYTES    0x23A8u
+#define PLAYER_PAD     0x0C29B99Du /* player one's buttons for the tick */
+#define FIGHT_GBR      0x0C16B880u
+
+struct vf3_port_engine {
+    uint8_t *ram, *start; /* the running image and the snapshot's */
+    uint32_t regs[37], xf[16];
+    uint32_t actors[2];   /* offsets into ram */
+    vf3_native_frame frame;
+    bool stopped;
+    vf3_native_tick_result result;
+};
+
+static uint32_t offset_of(uint32_t address) { return (address & 0x1FFFFFFFu) - VF3_NATIVE_RAM_BASE; }
+
+void vf3_port_engine_restart(vf3_port_engine *engine)
+{
+    memcpy(engine->ram, engine->start, VF3_NATIVE_RAM_LEN);
+    vf3_native_set_xf(engine->xf);
+    vf3_native_frame_init(&engine->frame, engine->ram);
+    engine->stopped = false;
+}
+
+vf3_port_engine *vf3_port_engine_load(const char *snapshot_path)
+{
+    vf3_port_engine *engine = calloc(1, sizeof *engine);
+    if (!engine)
+        return NULL;
+    if (!vf3_native_load_snapshot(snapshot_path, 0, engine->regs, &engine->start) ||
+        !(engine->ram = malloc(VF3_NATIVE_RAM_LEN))) {
+        fprintf(stderr, "vf3port: cannot read the engine snapshot %s\n", snapshot_path);
+        vf3_port_engine_free(engine);
+        return NULL;
+    }
+    vf3_native_get_xf(engine->xf);
+    for (unsigned i = 0; i < 2; ++i) {
+        uint32_t address;
+        memcpy(&address, engine->start + offset_of(ACTOR_POINTERS + 4u * i), sizeof address);
+        engine->actors[i] = offset_of(address);
+        if (engine->actors[i] > VF3_NATIVE_RAM_LEN - ACTOR_BYTES) {
+            fprintf(stderr, "vf3port: %s is not a fight snapshot\n", snapshot_path);
+            vf3_port_engine_free(engine);
+            return NULL;
+        }
+    }
+    vf3_port_engine_restart(engine);
+    return engine;
+}
+
+void vf3_port_engine_free(vf3_port_engine *engine)
+{
+    if (!engine)
+        return;
+    free(engine->ram);
+    free(engine->start);
+    free(engine);
+}
+
+uint8_t vf3_port_engine_pad(uint32_t input)
+{
+    static const struct { uint32_t port; uint8_t retail; } buttons[] = {
+        {VF3_NATIVE_PUNCH, 0x01}, {VF3_NATIVE_KICK, 0x02}, {VF3_NATIVE_GUARD, 0x04},
+        {VF3_NATIVE_ESCAPE, 0x08}, {VF3_NATIVE_MOVE_FWD, 0x10}, {VF3_NATIVE_MOVE_BACK, 0x20},
+        {VF3_NATIVE_MOVE_RIGHT, 0x40}, {VF3_NATIVE_MOVE_LEFT, 0x80},
+        {VF3_NATIVE_THROW, 0x05}, /* punch and guard together */
+    };
+    uint8_t pad = 0;
+    for (size_t i = 0; i < sizeof buttons / sizeof buttons[0]; ++i)
+        if (input & buttons[i].port)
+            pad |= buttons[i].retail;
+    return pad;
+}
+
+bool vf3_port_engine_step(vf3_port_engine *engine, uint8_t pad)
+{
+    if (engine->stopped)
+        return false;
+    vf3_native_frame_begin(&engine->frame, engine->ram);
+    engine->ram[offset_of(PLAYER_PAD)] = pad;
+    vf3_native_tick_run(engine->ram, engine->regs, VF3_NATIVE_SCHED_ENTRY, FIGHT_GBR,
+                        &engine->result);
+    if (engine->result.ok && !engine->result.unowned_calls)
+        return true;
+    fprintf(stderr, "vf3port: the engine stopped at %08x (unowned %u, first %08x)\n",
+            engine->result.failed_pc, engine->result.unowned_calls, engine->result.first_unowned);
+    engine->stopped = true;
+    return false;
+}
+
+void vf3_port_engine_read(const vf3_port_engine *engine, unsigned actor,
+                          vf3_port_engine_actor *out)
+{
+    const uint8_t *a = engine->ram + engine->actors[actor & 1u];
+    memcpy(out->position, a + 0x10, sizeof out->position);
+    memcpy(out->matrices, a + 0x180, sizeof out->matrices);
+    memcpy(&out->flags, a + 0x48, sizeof out->flags);
+    memcpy(&out->state, a + 0x4C, sizeof out->state);
+    memcpy(&out->traits, a + 0x18C4, sizeof out->traits);
+    memcpy(&out->correction_angle, a + 0x1494, sizeof out->correction_angle);
+    memcpy(&out->motion, a + 0x3C, sizeof out->motion);
+    memcpy(&out->frame, a + 0x3E, sizeof out->frame);
+    memcpy(&out->health, a + 0x46, sizeof out->health);
+    out->kind = a[0x61];
+}

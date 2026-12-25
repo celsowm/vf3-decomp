@@ -1,0 +1,175 @@
+/* vf3port_engine (experimental): the translated retail fight tick decides
+ * everything from the pad.  It runs on its own thread, so a slow tick and a
+ * drawn frame do not add up.  The tick has no round logic: the KO pause, the
+ * score, the timer and the restart here are previews. */
+#include "native_port_engine_play.h"
+
+#include <SDL3/SDL.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { ENGINE_ROUND_PAUSE = 180, ENGINE_MATCH_PAUSE = 300 };
+
+struct vf3_engine_play {
+    vf3_port_engine *game;
+    vf3_port_engine_actor actors[2]; /* the caller's copy */
+    unsigned round_frames;           /* the port's round timer at the start */
+    bool stop_on_failure;
+
+    SDL_Thread *thread;
+    SDL_Semaphore *go, *done;
+    /* The thread's from go to done. */
+    vf3_port_engine_actor next_actors[2];
+    vf3_native_fight next_fight;
+    uint32_t input, pressed;
+    bool quit, ok, restarted;
+};
+
+static void engine_new_round(vf3_engine_play *play)
+{
+    vf3_native_fight *fight = &play->next_fight;
+    vf3_port_engine_restart(play->game);
+    for (unsigned i = 0; i < 2; ++i)
+        vf3_port_engine_read(play->game, i, &play->next_actors[i]);
+    fight->player.health = play->next_actors[0].health;
+    fight->cpu.health = play->next_actors[1].health;
+    fight->phase = VF3_NATIVE_FIGHT;
+    fight->phase_frames = 0;
+    fight->round_result = VF3_NATIVE_RESULT_NONE;
+    fight->timer_frames = play->round_frames;
+    fight->round_started = 1;
+}
+
+/* One field.  Fails only when stop_on_failure and the tick reached unported
+ * code. */
+static bool engine_field(vf3_engine_play *play)
+{
+    vf3_native_fight *fight = &play->next_fight;
+    const uint32_t pressed = play->pressed;
+    play->restarted = false;
+    fight->round_started = 0;
+    fight->player_contact = fight->cpu_contact = (vf3_native_contact_event){0};
+    if (fight->phase == VF3_NATIVE_ROUND_END)
+        ++fight->phase_frames;
+    const bool match_over = fight->player.rounds >= 2 || fight->cpu.rounds >= 2;
+    if ((pressed & VF3_NATIVE_REMATCH) || (fight->phase == VF3_NATIVE_ROUND_END &&
+            ((pressed & VF3_NATIVE_START) ||
+             fight->phase_frames >= (match_over ? ENGINE_MATCH_PAUSE : ENGINE_ROUND_PAUSE)))) {
+        if ((pressed & VF3_NATIVE_REMATCH) || match_over)
+            fight->player.rounds = fight->cpu.rounds = 0;
+        engine_new_round(play);
+        play->restarted = true;
+        return true;
+    }
+    if (!vf3_port_engine_step(play->game, vf3_port_engine_pad(play->input))) {
+        if (play->stop_on_failure)
+            return false;
+        engine_new_round(play);
+        play->restarted = true;
+        return true;
+    }
+    vf3_native_fighter *fighters[2] = {&fight->player, &fight->cpu};
+    for (unsigned i = 0; i < 2; ++i) {
+        vf3_port_engine_read(play->game, i, &play->next_actors[i]);
+        /* A hit sound whenever a fighter loses health (preview). */
+        if (play->next_actors[i].health < fighters[i]->health)
+            (i ? &fight->player_contact : &fight->cpu_contact)->attack = VF3_NATIVE_ACTION_PUNCH;
+        fighters[i]->health = play->next_actors[i].health;
+    }
+    if (fight->phase != VF3_NATIVE_FIGHT)
+        return true;
+    if (fight->timer_frames)
+        --fight->timer_frames;
+    if (!fight->player.health || !fight->cpu.health || !fight->timer_frames) {
+        const int lead = fight->player.health - fight->cpu.health;
+        fight->phase = VF3_NATIVE_ROUND_END;
+        fight->phase_frames = 0;
+        fight->round_result = !lead ? VF3_NATIVE_RESULT_DRAW
+            : fight->timer_frames ? VF3_NATIVE_RESULT_KNOCKOUT : VF3_NATIVE_RESULT_TIMEOUT;
+        if (lead > 0)
+            ++fight->player.rounds;
+        else if (lead < 0)
+            ++fight->cpu.rounds;
+    }
+    return true;
+}
+
+static int SDLCALL engine_thread(void *data)
+{
+    vf3_engine_play *play = data;
+    for (;;) {
+        SDL_WaitSemaphore(play->go);
+        if (play->quit)
+            return 0;
+        play->ok = engine_field(play);
+        SDL_SignalSemaphore(play->done);
+    }
+}
+
+vf3_engine_play *vf3_engine_play_open(const char *snapshot, vf3_native_fight *fight,
+                                      bool stop_on_failure)
+{
+    vf3_engine_play *play = calloc(1, sizeof *play);
+    if (!play)
+        return NULL;
+    play->game = vf3_port_engine_load(snapshot);
+    if (!play->game) {
+        vf3_engine_play_close(play);
+        return NULL;
+    }
+    play->round_frames = fight->timer_frames;
+    play->stop_on_failure = stop_on_failure;
+    play->next_fight = *fight;
+    engine_new_round(play);
+    *fight = play->next_fight;
+    memcpy(play->actors, play->next_actors, sizeof play->actors);
+    play->go = SDL_CreateSemaphore(0);
+    play->done = SDL_CreateSemaphore(0);
+    if (play->go && play->done)
+        play->thread = SDL_CreateThread(engine_thread, "vf3 engine", play);
+    if (!play->thread) {
+        fprintf(stderr, "vf3port_engine: cannot start the engine thread: %s\n", SDL_GetError());
+        vf3_engine_play_close(play);
+        return NULL;
+    }
+    SDL_SignalSemaphore(play->go); /* the first field, with no input */
+    return play;
+}
+
+void vf3_engine_play_close(vf3_engine_play *play)
+{
+    if (!play)
+        return;
+    if (play->thread) {
+        play->quit = true;
+        SDL_SignalSemaphore(play->go);
+        SDL_WaitThread(play->thread, NULL);
+    }
+    if (play->go)
+        SDL_DestroySemaphore(play->go);
+    if (play->done)
+        SDL_DestroySemaphore(play->done);
+    vf3_port_engine_free(play->game);
+    free(play);
+}
+
+bool vf3_engine_play_step(vf3_engine_play *play, vf3_native_fight *fight,
+                          uint32_t input, uint32_t pressed, bool *restarted)
+{
+    SDL_WaitSemaphore(play->done);
+    if (!play->ok)
+        return false;
+    *fight = play->next_fight;
+    memcpy(play->actors, play->next_actors, sizeof play->actors);
+    *restarted = play->restarted;
+    play->input = input;
+    play->pressed = pressed;
+    SDL_SignalSemaphore(play->go);
+    return true;
+}
+
+const vf3_port_engine_actor *vf3_engine_play_actors(const vf3_engine_play *play)
+{
+    return play->actors;
+}

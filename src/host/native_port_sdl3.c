@@ -34,6 +34,9 @@
 #include "native_port_hud.h"
 #include "native_port_sprites.h"
 #include "title_records.h"
+#ifdef VF3_PORT_ENGINE
+#include "native_port_engine_play.h"
+#endif
 
 #define WIDTH 960
 #define HEIGHT 540
@@ -182,6 +185,7 @@ typedef struct {
     vf3_native_preview_command commands[PAI_COMBO_MOVES];
     vf3_native_strike strikes[PAI_COMBO_MOVES];
     vf3_native_move_motion motions[PAI_COMBO_MOVES];
+    vf3_native_move_motion reactions[PAI_COMBO_MOVES];
 } recorded_combo;
 
 static void bind_recorded_combo(recorded_combo *slot, vf3_native_fighter *fighter,
@@ -189,15 +193,20 @@ static void bind_recorded_combo(recorded_combo *slot, vf3_native_fighter *fighte
 {
     static const uint32_t forward[] = {VF3_NATIVE_MOVE_RIGHT};
     /* Later moves first: the first matching row wins. */
+    /* The reaction, its length and first slide step are what the retail
+     * defender showed (docs/re/cpu_ai_recon.md). */
     static const struct {
         uint16_t clip;
         unsigned id, from, at;
         vf3_native_action action;
+        uint16_t reaction;
+        unsigned reaction_ticks;
+        float push;
     } rows[PAI_COMBO_MOVES] = {
-        {0x676, 4, 3, 17, VF3_NATIVE_ACTION_KICK},
-        {0x969, 3, 2, 8, VF3_NATIVE_ACTION_PUNCH},
-        {0x968, 2, 1, 9, VF3_NATIVE_ACTION_PUNCH},
-        {0x966, 1, 0, 0, VF3_NATIVE_ACTION_PUNCH},
+        {0x676, 4, 3, 17, VF3_NATIVE_ACTION_KICK, 0x60f, 56, 0.0f},
+        {0x969, 3, 2, 8, VF3_NATIVE_ACTION_PUNCH, 0xa2, 33, 0.150f},
+        {0x968, 2, 1, 9, VF3_NATIVE_ACTION_PUNCH, 0xa0, 33, 0.123f},
+        {0x966, 1, 0, 0, VF3_NATIVE_ACTION_PUNCH, 0xa0, 33, 0.150f},
     };
     fighter->preview_commands = NULL;
     fighter->preview_command_count = 0;
@@ -206,11 +215,15 @@ static void bind_recorded_combo(recorded_combo *slot, vf3_native_fighter *fighte
         return;
     for (unsigned i = 0; i < PAI_COMBO_MOVES; ++i) {
         if (vf3_native_move_motion_load_authored(&slot->motions[i], &slot->strikes[i], motions,
-                rows[i].clip, events->data, events->size) != 0) {
+                rows[i].clip, events->data, events->size) != 0 ||
+            vf3_native_move_motion_load(&slot->reactions[i], motions, rows[i].reaction, 1) != 0) {
             fprintf(stderr, "vf3port: Pai's combo needs clip %x; not bound\n", rows[i].clip);
             return;
         }
+        slot->reactions[i].impact_frame = 0;
         slot->commands[i] = (vf3_native_preview_command){
+            .hit_reaction = &slot->reactions[i], .hit_reaction_ticks = rows[i].reaction_ticks,
+            .hit_push = rows[i].push,
             .trigger = rows[i].action, .action = rows[i].action,
             .strike = &slot->strikes[i], .motion = &slot->motions[i],
             .id = rows[i].id, .chain_from = rows[i].from,
@@ -745,6 +758,74 @@ static int update_fight_camera_and_gaze(vf3_stage_camera *camera,
     return 0;
 }
 
+#ifdef VF3_PORT_ENGINE
+/* The camera, the eye gaze and the face and hand events of one field, fed
+ * from the retail actors.  Their matrices are already in world space. */
+static void engine_present(const vf3_port_engine_actor actors[2], const vf3_stage_heightmap *terrain,
+    const fight_actor_assets assets[2], vf3_native_motion_player players[2],
+    uint16_t gaze[2][2][2], vf3_stage_camera *camera, bool reset)
+{
+    vf3_camera_actor cameras[2];
+    uint8_t kinds[2];
+    if (reset) {
+        memset(gaze, 0, sizeof(uint16_t[2][2][2]));
+        memset(players, 0, 2 * sizeof players[0]);
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        const vf3_port_engine_actor *a = &actors[i];
+        vf3_native_motion_player_events(&players[i], assets[i].bank, a->kind,
+                                        (uint16_t)(a->motion & 0x1FFFu), a->frame);
+        vf3_native_eye_gaze_step(a->matrices[1], &actors[i ^ 1u].matrices[1][12],
+                                 assets[i].desc->costume, !a->health, gaze[i]);
+        cameras[i] = (vf3_camera_actor){.flags = a->flags, .traits = a->traits,
+            .state = a->state, .correction_angle = a->correction_angle};
+        memcpy(cameras[i].position, a->position, sizeof cameras[i].position);
+        memcpy(cameras[i].attachment_1, &a->matrices[1][12], sizeof cameras[i].attachment_1);
+        memcpy(cameras[i].attachment_10, &a->matrices[10][12], sizeof cameras[i].attachment_10);
+        kinds[i] = a->kind;
+    }
+    float anchors[2][3];
+    vf3_native_camera_anchors(cameras, 0, anchors);
+    *camera = vf3_stage_camera_track(*camera, terrain, anchors, kinds, reset);
+}
+
+static bool engine_draw(SDL_Renderer *renderer, vf3_fighter_raster *raster,
+    const vf3_stage_camera *camera, const vf3_port_engine_actor actors[2],
+    const fight_actor_assets assets[2], const vf3_native_motion_player players[2],
+    uint16_t gaze[2][2][2], unsigned round_tick)
+{
+    _Static_assert(VF3_PORT_ENGINE_ATTACHMENTS == VF3_NATIVE_ATTACHMENT_COUNT,
+                   "attachment count");
+    raster->camera = camera;
+    raster->actor_scale = 1.0f;
+    for (unsigned actor = 0; actor < 2; ++actor) {
+        const vf3_port_engine_actor *a = &actors[actor];
+        float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16];
+        memcpy(matrices, a->matrices, sizeof matrices);
+        /* World-space matrices: no mirroring and no port idle bob. */
+        const vf3_native_fighter fighter = {.fighter_kind = a->kind, .facing = 1,
+                                            .action = VF3_NATIVE_IDLE};
+        const vf3_stage_projection root = vf3_stage_project(camera, matrices[0][12],
+                                                            matrices[0][13], matrices[0][14]);
+        title_costume_view *view = assets[actor].view;
+        const unsigned costume = assets[actor].desc->costume;
+        raster->actor_depth = root.depth;
+        const uint8_t face_slot = vf3_native_fight_face_slot(&players[actor], round_tick,
+                                                             actor, true);
+        if (!vf3_port_costume_draw(renderer, view, costume, &fighter, matrices, root,
+                                   face_slot, gaze[actor], true) ||
+            !vf3_port_draw_fight_headwear(renderer, &view->head, costume, &fighter,
+                                          matrices, root) ||
+            !vf3_port_costume_draw_hands(renderer, &view->body, &fighter, matrices, root,
+                                         players[actor].hands)) {
+            fprintf(stderr, "vf3port: cannot assemble fighter kind %u\n", (unsigned)a->kind);
+            return false;
+        }
+    }
+    return true;
+}
+#endif
+
 static bool write_physics_tick(FILE *trace, uint64_t tick, uint8_t stage, uint32_t input,
     const uint32_t *opponent_input,
     const vf3_native_fight *fight, const vf3_stage_heightmap *terrain,
@@ -884,6 +965,9 @@ int main(int argc, char **argv)
     vf3_retail_cpu retail_cpu;
     vf3_fight_push body_push = {0};
     uint32_t retail_cpu_input = 0;
+#ifdef VF3_PORT_ENGINE
+    vf3_engine_play *engine = NULL;
+#endif
 
     const char *assets = NULL, *capture = NULL, *trace_path = NULL;
     const char *physics_path = NULL, *physics_input_path = NULL, *moves_path = NULL;
@@ -909,6 +993,15 @@ int main(int argc, char **argv)
     if (title_capture)
         frame_limit = title_field;
     title = title || !frame_limit || title_capture;
+#ifdef VF3_PORT_ENGINE
+    /* The engine starts inside a Normal Mode round on ST09. */
+    if (title_capture || moves_path) {
+        fprintf(stderr, "vf3port_engine: no title or move preview here\n");
+        return 1;
+    }
+    title = false;
+    stage = 0x09;
+#endif
     if (!stage)
         stage = title && !title_capture && !moves_path ? 0x09 : 0x01;
     if (!assets) assets = vf3_port_default_asset_path();
@@ -944,7 +1037,12 @@ int main(int argc, char **argv)
         fprintf(stderr, "vf3port: renderer creation failed: %s\n", SDL_GetError());
         goto done_sdl;
     }
-    if (!frame_limit && !title_capture) {
+#ifdef VF3_PORT_ENGINE
+    const bool play_logo = false;
+#else
+    const bool play_logo = !frame_limit && !title_capture;
+#endif
+    if (play_logo) {
         const int opening = vf3_port_play_opening_logo(renderer, &pack);
         if (opening) {
             if (opening < 0)
@@ -1175,7 +1273,39 @@ int main(int argc, char **argv)
     fight.preview_units_per_ring_unit = 3.6f;
     vf3_stage_camera camera = {0};
     float st05_anchors[2][3][3] = {{{0}}};
+#ifdef VF3_PORT_ENGINE
+    {
+        const char *snapshot = SDL_getenv("VF3_ENGINE_SNAPSHOT");
+        if (!snapshot || !*snapshot)
+            snapshot = "extract/analysis/enginestart-v1/reference_state.bin.000785";
+        engine = vf3_engine_play_open(snapshot, &fight, frame_limit != 0);
+        if (!engine)
+            goto done_sdl;
+        const vf3_port_engine_actor *actors = vf3_engine_play_actors(engine);
+        /* Draw each retail fighter with the preview costume of its kind. */
+        vf3_native_fighter *fighters[2] = {&fight.player, &fight.cpu};
+        const vf3_native_motion_bank *banks[2] = {&motion_banks[0], &motion_banks[1]};
+        for (unsigned i = 0; i < 2; ++i) {
+            unsigned slot = 0;
+            while (slot < SDL_arraysize(preview_fighters) &&
+                   preview_fighters[slot].kind != actors[i].kind)
+                ++slot;
+            if (slot == SDL_arraysize(preview_fighters) ||
+                !(available_kinds & (UINT32_C(1) << actors[i].kind))) {
+                fprintf(stderr, "vf3port_engine: no costume for fighter kind %u\n",
+                        (unsigned)actors[i].kind);
+                goto done_sdl;
+            }
+            bind_fight_actor(&fight_actors[i], fighters[i], slot, banks[i], fight_costumes);
+        }
+        engine_present(actors, &terrain, fight_actors, motion_players, gaze, &camera, true);
+        fprintf(stderr, "vf3port_engine: retail fight engine from %s (experimental)\n",
+                snapshot);
+    }
+    if (0) {
+#else
     if (!opening.pair_count) {
+#endif
         if (vf3_native_motion_player_step(&motion_players[0], fight_actors[0].bank, &fight.player) != 0 ||
             vf3_native_motion_player_step(&motion_players[1], fight_actors[1].bank, &fight.cpu) != 0 ||
             update_fight_camera_and_gaze(&camera, &terrain, pose_workspace,
@@ -1340,6 +1470,30 @@ int main(int argc, char **argv)
             pending_edges = 0;
             const uint32_t pressed = tick_input & ~previous_input;
             previous_input = tick_input;
+#ifdef VF3_PORT_ENGINE
+            {
+                bool restarted;
+                if (!vf3_engine_play_step(engine, &fight, tick_input, pressed, &restarted))
+                    goto done_sdl;
+                const vf3_port_engine_actor *actors = vf3_engine_play_actors(engine);
+                engine_present(actors, &terrain, fight_actors, motion_players, gaze,
+                               &camera, restarted);
+                previous_camera = camera;
+                ++animated_stage_fields;
+                vf3_stage_wall_alpha_step(fight_wall_alpha, stage, camera.filter.eye[0],
+                                          camera.filter.eye[2]);
+                if (animated_stage_fields % 3u == 0) {
+                    float roots[2][3];
+                    for (unsigned i = 0; i < 2; ++i)
+                        memcpy(roots[i], actors[i].position, sizeof roots[i]);
+                    vf3_stage_st09_flock_step(&roof_birds, roots, camera.filter.eye);
+                }
+                ++fight_ticks;
+                vf3_port_audio_tick(&audio, &fight);
+                tick_accumulator -= clock_frequency;
+                continue;
+            }
+#endif
             launch_buttons &= tick_input;
             tick_input &= ~launch_buttons;
             previous_player = fight.player;
@@ -1829,6 +1983,12 @@ int main(int argc, char **argv)
             }
         }
         if (draw_fighters) {
+#ifdef VF3_PORT_ENGINE
+            if (!engine_draw(renderer, &fighter_raster, &render_camera,
+                             vf3_engine_play_actors(engine), fight_actors, motion_players,
+                             gaze, round_tick))
+                goto done_sdl;
+#else
             const float fall = fight.phase == VF3_NATIVE_FIGHT ? 0.0f :
                 (fight.phase == VF3_NATIVE_MATCH_END ? 30.0f : fight.phase_frames + render_alpha);
             float player_matrices[VF3_NATIVE_ATTACHMENT_COUNT]
@@ -1874,6 +2034,7 @@ int main(int argc, char **argv)
                     goto done_sdl;
                 }
             }
+#endif
         }
         dump_raster(&fighter_raster);
         if (draw_raster && !vf3_fighter_raster_present(renderer, &fighter_raster)) {
@@ -1962,6 +2123,9 @@ present_frame:
     }
     result = 0;
 done_sdl:
+#ifdef VF3_PORT_ENGINE
+    vf3_engine_play_close(engine);
+#endif
     SDL_free(retail_cpu_image);
     SDL_free(throw_image);
     if (physics_input)

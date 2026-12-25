@@ -1,0 +1,34 @@
+[
+ {
+  "name": "toward_zero_becomes_round_up",
+  "subs": [["((fpscr&1u)?0x6000u:0u)", "((fpscr&1u)?0x4000u:0u)"]]
+ },
+ {
+  "name": "host_denormals_are_zero_is_kept",
+  "subs": [["(e->host&~0xE040u)", "(e->host&~0xE000u)"]]
+ },
+ {
+  "name": "guest_mode_is_never_set",
+  "subs": [["    if(e->guest!=e->host) _mm_setcsr(e->guest);", "    if(0) _mm_setcsr(e->guest);"]]
+ },
+ {
+  "name": "host_mode_is_not_restored",
+  "subs": [["if(e->guest!=e->host) _mm_setcsr(e->host); }", "if(e->guest!=e->host) _mm_setcsr(e->guest); }"]]
+ },
+ {
+  "name": "square_root_becomes_reciprocal_estimate",
+  "subs": [["return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(x)));", "return _mm_cvtss_f32(_mm_rcp_ss(_mm_set_ss(x)));"]]
+ },
+ {
+  "name": "multiply_add_rounds_twice",
+  "subs": [["return __builtin_fmaf(a,b,c);", "return a*b+c;"]]
+ },
+ {
+  "name": "multiply_add_nan_takes_b_first",
+  "subs": [["return (is_nan_bits(a)?a:is_nan_bits(b)?b:c)|0x00400000u;", "return (is_nan_bits(b)?b:is_nan_bits(a)?a:c)|0x00400000u;"]]
+ },
+ {
+  "name": "fipr_element_one_keeps_the_first_nan",
+  "subs": [["dot(a,b,0x2u)", "dot(a,b,0x0u)"]]
+ }
+]

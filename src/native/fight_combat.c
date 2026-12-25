@@ -145,6 +145,7 @@ typedef struct {
     unsigned move_id, window;
     const vf3_native_preview_command *command;
     float push_x;
+    float slide_x, slide_depth;
     float push_depth;
     float anchor_x, anchor_depth;
     bool reanchor;
@@ -252,6 +253,7 @@ static preview_contact find_contact(const vf3_native_fighter *attacker,
             reaction = standing_counter_reaction(strike->hit_flags, damage, defender->health,
                                                  geometry.defender_clearance);
     }
+    const bool recorded = command && command->hit_reaction;
     return (preview_contact){
         .move = move,
         .attack = attacker->action,
@@ -262,10 +264,14 @@ static preview_contact find_contact(const vf3_native_fighter *attacker,
         .move_id = move_id,
         .window = window,
         .command = command,
-        .push_x = caught ? 0.0f
+        .push_x = caught || recorded ? 0.0f
             : move->knockback * (length > 0.0f ? world_dx / length : (float)attacker->facing),
-        .push_depth = caught || length <= 0.0f ? 0.0f
+        .push_depth = caught || recorded || length <= 0.0f ? 0.0f
             : move->knockback * VF3_NATIVE_RING_SCENE_WIDTH * lane / length,
+        .slide_x = !recorded || length <= 0.0f ? 0.0f
+            : command->hit_push * world_dx / length / VF3_NATIVE_RING_SCENE_WIDTH,
+        .slide_depth = !recorded || length <= 0.0f ? 0.0f
+            : command->hit_push * world_dz / length / VF3_NATIVE_RING_SCENE_DEPTH,
         .anchor_x = 0.5f + geometry.defender_attachment_x / VF3_NATIVE_RING_SCENE_WIDTH,
         .anchor_depth = 0.5f - geometry.defender_attachment_z / VF3_NATIVE_RING_SCENE_DEPTH,
         .reanchor = overlap > 0 && reaction != VF3_NATIVE_POSE_IDLE && geometry.has_defender_attachment
@@ -344,6 +350,7 @@ static void apply_contact(vf3_native_contact_event *event, vf3_native_fighter *a
                 defender->active_preview_motion = NULL;
                 defender->active_preview_command = NULL;
                 defender->preview_reaction_ticks = 0;
+                defender->reaction_travels = false;
                 defender->action = !defender->health ? VF3_NATIVE_KNOCKOUT :
                     hit.attack == VF3_NATIVE_ACTION_KICK ? VF3_NATIVE_LAUNCHED : VF3_NATIVE_HIT;
                 if (defender->health && hit.command && hit.command->throw_reaction) {
@@ -361,6 +368,13 @@ static void apply_contact(vf3_native_contact_event *event, vf3_native_fighter *a
                                                     VF3_NATIVE_RING_SCENE_WIDTH;
                         defender->facing = attacker->facing;
                     }
+                }
+                if (defender->health && hit.command && hit.command->hit_reaction) {
+                    defender->active_preview_motion = hit.command->hit_reaction;
+                    defender->preview_reaction_ticks = hit.command->hit_reaction_ticks;
+                    defender->reaction_travels = true;
+                    defender->slide_x = hit.slide_x;
+                    defender->slide_depth = hit.slide_depth;
                 }
                 defender->action_frame = 0;
             }
@@ -416,6 +430,7 @@ void vf3_fight_install_queued_reaction(vf3_native_fighter *fighter)
     fighter->active_preview_command = NULL;
     fighter->preview_reaction_ticks = 0;
     fighter->preview_throw = NULL;
+    fighter->reaction_travels = false;
     /* The retail installer copies the previous attachment 10 X/Z to the root. */
     fighter->x = fighter->reaction_x;
     fighter->depth = fighter->reaction_depth;
@@ -474,6 +489,7 @@ void vf3_fight_advance_action(vf3_native_fighter *fighter)
             fighter->active_preview_motion = NULL;
             fighter->preview_reaction_ticks = 0;
             fighter->preview_throw = NULL;
+            fighter->reaction_travels = false;
             fighter->reaction_pose = VF3_NATIVE_POSE_IDLE;
         }
     }
