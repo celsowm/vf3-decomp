@@ -1,29 +1,40 @@
-# vf3port_engine: the retail fight tick inside the port (experimental)
+# The original fight engine in vf3port (experimental)
 
-`vf3port_engine` is the `vf3port` shell with the game taken out: the fight is
-decided by the translated retail tick (vf3core, entry `0x8C09616A`), and the
-port draws the two fighters it reads back.  It exists to play and to compare
-against while the readable port catches up.  It is **not the product**: it runs
-the translation over an image of the game's memory, and that image cannot be
-distributed.
+`vf3port` can hand a whole fight to the translated retail tick (vf3core, entry
+`0x8C09616A`): the tick decides input handling, moves, hits, damage, reactions
+and the CPU, and the port draws the two fighters it reads back.  It exists to
+play and to compare against while the readable port catches up.  It is **not the
+product**: it runs the translation over an image of the game's memory, and that
+image cannot be distributed.  It was a separate program, `vf3port_engine`,
+until 2026-12-25; the user wants one executable.
 
-## Run
+## When it runs
+
+In Normal Mode, when the match picked is the one the snapshot holds (Akira, you,
+against Pai on ST09) and the snapshot file is there.  Every other match is the
+port's own fight.  The window title says `Fight (original engine)` or `Fight
+Preview`, and the terminal names the snapshot.  Scripted runs (`--frames`) use
+the engine only when `VF3_ENGINE_SNAPSHOT` is set.
 
 ```
-cmake --build build/play --target vf3port_engine      # MSYS2 ucrt64 on PATH
-build/play/vf3port_engine.exe                         # from the repository root
+cmake --build build/play --target vf3port      # MSYS2 ucrt64 on PATH
+build/play/vf3port.exe
 ```
 
 Keys: arrows/WASD move, Z punch, X kick, C guard, V throw, R restart, Enter
-skips the K.O. pause.
+skips the K.O. pause; after a match, Enter plays it again and X returns to the
+menu.
+
+`vf3core` is linked in, so `vf3port.exe` is about 128 MB (it was 8 MB).
 
 ## The snapshot
 
-The program starts from one frame of a real game: the scheduler entry at the
+The engine starts from one frame of a real game: the scheduler entry at the
 start of a Normal Mode round (Akira against Pai, ST09, both at 201).
 `VF3_ENGINE_SNAPSHOT` names another file; the default is
-`extract/analysis/enginestart-v1/reference_state.bin.000785`.  Recreate it
-with the oracle (`tools/emu` is local):
+`extract/analysis/enginestart-v1/reference_state.bin.000785`, looked up from the
+current directory and then from the repository the program was built in
+(`build/<preset>/`).  Recreate it with the oracle (`tools/emu` is local):
 
 ```
 python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.exe \
@@ -35,12 +46,20 @@ python tools/flycast_capture.py --emulator tools/emu/flycast-ref-build/flycast.e
 ## What is retail and what is not
 
 Retail (the translated tick): input handling, moves, hits, damage, reactions,
-the CPU opponent, positions and the 18 attachment matrices of each fighter.
+positions and the 18 attachment matrices of each fighter.
+
+The CPU opponent is the retail AI rewritten in readable C
+(`src/native/cpu_ai*.c`): `src/host/native_port_engine_ai.c` takes the CPU
+task's setup and step calls from the tick (`vf3_native_tick_override`), copies
+the game's memory into the C structs, runs them and copies the results back.
+`vf3engineai 7200` runs the same inputs with the C AI and with the translated
+one, each in its own process (the tick keeps device state in globals), and
+compares RAM on every frame: equal over 7 rounds (2026-12-25).
 
 Port or preview:
 
-- Rounds: the K.O. pause, the score, the timer and the restart (the restart
-  copies the snapshot back).  The tick has no round logic.
+- Rounds: the K.O. pause, the score, the timer, the match result and the
+  restart (the restart copies the snapshot back).  The tick has no round logic.
 - Drawing: the preview costumes, hands, faces and camera, fed with the retail
   matrices.  The stage animation is the port's.
 - Sound: a hit sound whenever a fighter loses health; no voices from the tick.
@@ -54,8 +73,17 @@ waits for the previous one and starts the next with the current input.  That
 keeps 60 fps in a window, and adds one field (17 ms) of input delay.  A faster
 tick would let it go back to the drawing thread.
 
+While the engine runs, a late frame delays the fight instead of being caught
+up: several 14.5 ms ticks per picture stuttered for about half a second after
+the engine loaded.  Measured in a window (2026-12-25): one pause of about
+0.14 s when the fight loads, then 60.0 fps with no frame over 25 ms for the
+remaining 10 s.
+
 ## Checks
 
+- A scripted run drives the menu into the engine fight:
+  `VF3_ENGINE_SNAPSHOT=... vf3port --title --frames N --physics-input script
+  --capture out.png`.  The physics trace does not cover engine fields.
 - `vf3enginesoak <snapshot> <ticks>` chains ticks without a window and reports
   the first one that fails and the speed
   (`cmake --build build/play --target vf3enginesoak`).

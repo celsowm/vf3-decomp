@@ -615,8 +615,44 @@
   "name": "pause",
   "subs": [
    [
-    "env->pause_flags & 2u",
-    "env->pause_flags & 4u"
+    "(env->control[env->side & 1u] & 2u)",
+    "(env->control[env->side & 1u] & 4u)"
+   ]
+  ]
+ },
+ {
+  "name": "mode_paths_bit",
+  "subs": [
+   [
+    "(env->system_flags & 0x00020000u) != 0",
+    "(env->system_flags & 0x00010000u) != 0"
+   ]
+  ]
+ },
+ {
+  "name": "mode_paths_track",
+  "subs": [
+   [
+    "if (mode_paths) vf3_cpu_track(brain, context, env);",
+    "if (0) vf3_cpu_track(brain, context, env);"
+   ]
+  ]
+ },
+ {
+  "name": "mode2_rate",
+  "subs": [
+   [
+    "if (mode_paths && env->mode == 2) vf3_cpu_rate",
+    "if (mode_paths && env->mode == 3) vf3_cpu_rate"
+   ]
+  ]
+ },
+ {
+  "name": "stepped_side",
+  "subs": [
+   [
+    "env->control[env->side & 1u] & 2u",
+    "env->control[0] & 2u"
    ]
   ]
  }

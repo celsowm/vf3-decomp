@@ -1,6 +1,6 @@
 /* Retail CPU opponent AI: what to do next.  docs/re/cpu_ai_recon.md.
  *
- * One frame for one fighter (0x8C08B7EE) folds both fighters' flags into a
+ * One frame for one fighter (0x8C08B7EA) folds both fighters' flags into a
  * context, steps a few timers, and lets a chain of rules replace the current
  * behaviour.  The first rule that fires wins.  The behaviour (cpu_ai.c) then
  * turns into a pad byte. */
@@ -9,7 +9,6 @@
 #include <string.h>
 
 #define IMAGE_BASE 0x0C010000u
-#define ODDS_TABLES 0x0C0F78E4u     /* per setting: 16 bytes per rank */
 #define CHARACTER_MASKS 0x0C0F7960u /* per character: u32 */
 
 /* Behaviour numbers, as indices into the two tables below. */
@@ -408,11 +407,13 @@ void vf3_cpu_decide(vf3_cpu_brain *brain, vf3_cpu_context *context, vf3_cpu_env 
     int ask = 1;
     uint32_t buttons;
 
-    /* The guest also tracks two statistics here; the AI never reads them.
-     * Its mode 2 calls 0x8C08D60A, which is not ported. */
-    if ((env->system_flags & 0x00020000u) && env->mode == 1) {
+    const int mode_paths = (env->system_flags & 0x00020000u) != 0;
+
+    if (mode_paths) vf3_cpu_track(brain, context, env);
+    if (mode_paths && env->mode == 1) {
         if (mode1_rules(brain, context, env)) commit(brain, context);
     } else {
+        if (mode_paths && env->mode == 2) vf3_cpu_rate(brain, context, env);
         if (!(env->phase_flags & 0x30000000u)) {
             if (!(env->phase_flags & 0x03000000u)) return;
             if (!(env->phase_flags4 & 0x00C00000u)) return;
@@ -543,32 +544,12 @@ void vf3_cpu_step(vf3_cpu_brain *brain, vf3_cpu_fighter *self,
 {
     vf3_cpu_context context;
 
-    if ((env->pause_flags & 2u) || (env->stop_flags & 0x00080001u)) return;
+    env->sound = 0;
+    if ((env->control[env->side & 1u] & 2u) || (env->stop_flags & 0x00080001u)) return;
     memset(&context, 0, sizeof context);
     context.self = self;
     context.opponent = opponent;
     vf3_cpu_observe(brain, &context);
     vf3_cpu_decide(brain, &context, env);
     brain->flags16 = context.flags;
-}
-
-void vf3_cpu_init(vf3_cpu_brain *brain, vf3_cpu_ai_rom *rom, int setting, int rank)
-{
-    const uint32_t slot = ODDS_TABLES + (uint32_t)setting * 4u - IMAGE_BASE;
-    uint32_t row = 0;
-
-    memset(brain, 0, sizeof *brain);
-    brain->queued_move = 0x00E9u;
-    brain->level = (int8_t)setting;
-    if ((size_t)slot + 4u > rom->size) {
-        ++rom->errors;
-        return;
-    }
-    for (unsigned i = 0; i < 4; ++i) row |= (uint32_t)rom->data[slot + i] << (8u * i);
-    row += (uint32_t)rank * 16u - IMAGE_BASE;
-    if ((size_t)row + 16u > rom->size) {
-        ++rom->errors;
-        return;
-    }
-    memcpy(brain->odds, rom->data + row, 16);
 }

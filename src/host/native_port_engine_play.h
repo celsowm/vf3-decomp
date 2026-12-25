@@ -7,8 +7,8 @@
 #include "fight.h"
 #include "native_port_engine.h"
 
-/* vf3port_engine's game: the retail fight tick on its own thread, one field
- * ahead of the drawing. */
+/* The original fight engine as the game: the retail fight tick on its own
+ * thread, one field ahead of the drawing. */
 typedef struct vf3_engine_play vf3_engine_play;
 
 /* Loads the snapshot, puts *fight at the start of its round and starts the

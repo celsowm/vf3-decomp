@@ -21,6 +21,8 @@
 #define PHASE_FLAGS 0x01000000u
 #define PHASE_FLAGS4 0x00400000u
 #define SYSTEM_FLAGS 0x00040008u
+/* the human side's control word; the CPU's own is 0 */
+#define CONTROL_HUMAN 0x0000000Au
 /* 0x0C29B864 and byte 52 behind 0x0C29BBA0, as captured in the same fight */
 #define GLOBAL_B864 0x01000000u
 #define STAGE_BYTE52 0u
@@ -38,7 +40,8 @@ enum {
 
 void vf3_retail_cpu_new_round(vf3_retail_cpu *cpu)
 {
-    vf3_cpu_init(&cpu->brain, &cpu->env.rom, SETTING, RANK);
+    memset(&cpu->brain, 0, sizeof cpu->brain); /* a fresh task */
+    vf3_cpu_init(&cpu->brain, &cpu->env);
     memset(&cpu->self, 0, sizeof cpu->self);
     memset(&cpu->foe, 0, sizeof cpu->foe);
 }
@@ -48,7 +51,10 @@ void vf3_retail_cpu_init(vf3_retail_cpu *cpu, const uint8_t *image, size_t size)
     memset(cpu, 0, sizeof *cpu);
     cpu->env.rom.data = image;
     cpu->env.rom.size = size;
+    cpu->env.setting = SETTING;
     cpu->env.rank = RANK;
+    cpu->env.control[0] = CONTROL_HUMAN;
+    cpu->env.side = 1; /* the CPU is the second fighter */
     cpu->env.phase_flags = PHASE_FLAGS;
     cpu->env.phase_flags4 = PHASE_FLAGS4;
     cpu->env.system_flags = SYSTEM_FLAGS;

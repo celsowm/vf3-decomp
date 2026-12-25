@@ -42,6 +42,9 @@ typedef struct {
     uint16_t length1a0c;   /* +0x1A0C */
     uint32_t word1b98;     /* +0x1B98 */
     uint8_t pad;           /* +0x1B80: the button byte; the AI's output */
+    /* read by the statistics of the adaptive level only */
+    uint16_t value224a;    /* +0x224A */
+    int8_t flag2277;       /* +0x2277 */
 } vf3_cpu_fighter;
 
 /* brain->odds[] is the guest's +46..+61, copied from the difficulty table.
@@ -87,6 +90,17 @@ typedef struct {
     int8_t level;         /* +79: difficulty setting */
     uint8_t burst;        /* +0x85 */
     uint8_t long_burst;   /* +0x86 */
+    /* the statistics behind the adaptive level (cpu_ai_level.c) */
+    uint8_t side;         /* +0x84: the fighter counted as "foe" below */
+    float combo_score;    /* +80 */
+    uint32_t last_value;  /* +84: the foe's last +0x224A */
+    uint32_t foe_frames[3]; /* +88: frames with +72 bit 0x4000, 0x1000, 0x20000 */
+    uint32_t foe_run;     /* +100: frames of its current +0x2277 run */
+    uint32_t foe_runs;    /* +104: finished runs */
+    uint32_t own_frames[3]; /* +108: the same three for the other fighter */
+    uint32_t own_run;     /* +120 */
+    uint32_t own_runs;    /* +124 */
+    float raise_bonus;    /* +128: grows with each level rise */
 } vf3_cpu_brain;
 
 /* Scratch block a behaviour and the sequence reader share. */
@@ -123,7 +137,17 @@ typedef struct {
     uint8_t mode;          /* 0x0C29BB75: picks the behaviour table */
     uint32_t system_flags; /* 0x0C29BCCC: 0x20000 enables the mode paths */
     uint32_t stop_flags;   /* 0x0C29BCC0 */
-    uint32_t pause_flags;  /* the word [0x0C29BBAC] points at */
+    uint32_t control[2];   /* the words [0x0C29BBAC] and [0x0C29BBB0] point at */
+    uint8_t side;          /* which fighter `self` is: 0 or 1 */
+    /* difficulty selection and the adaptive level (cpu_ai_level.c) */
+    uint8_t setting;       /* 0x0C11E506: the difficulty option */
+    int8_t ladder_rank;    /* 0x0C29BB78 */
+    int8_t adaptive_level; /* 0x0C29BB80: 0..8, used in mode 2 */
+    uint8_t new_session;   /* 0x0C29BB74: 1 = clear the statistics */
+    uint8_t level_raised;  /* 0x0C29BB76 */
+    uint16_t value_now[2]; /* 0x0C29BB68: each side's +0x224A this frame */
+    uint16_t value_best[2]; /* 0x0C29BB70: the highest so far */
+    uint16_t sound;        /* out: sound the AI asks for, 0 if none */
 } vf3_cpu_env;
 
 /* The retail generator (0x8C0C9CE6). */
@@ -158,9 +182,19 @@ vf3_cpu_behaviour vf3_cpu_pressure;      /* 0x8C08D512 */
 
 /* The decision layer (cpu_ai_decide.c). */
 
-/* 0x8C08B6A0 and 0x8C08B730: clear the state and load the difficulty row.
- * `setting` is the difficulty option (0..4), `rank` the table's row. */
-void vf3_cpu_init(vf3_cpu_brain *brain, vf3_cpu_ai_rom *rom, int setting, int rank);
+/* 0x8C08B644 and 0x8C08B664: a new CPU task.  Clears it (0x8C08B684) and
+ * loads its difficulty row (0x8C08B730) from env->setting and env->rank.
+ * A few fields are left as they were, so zero the brain first for a fresh
+ * task. */
+void vf3_cpu_init(vf3_cpu_brain *brain, vf3_cpu_env *env);
+
+/* The first part of 0x8C08BB14: remember both sides' +0x224A. */
+void vf3_cpu_track(const vf3_cpu_brain *brain, const vf3_cpu_context *context,
+                   vf3_cpu_env *env);
+
+/* 0x8C08D60A: the mode 2 statistics that raise the level. */
+void vf3_cpu_rate(vf3_cpu_brain *brain, const vf3_cpu_context *context,
+                  vf3_cpu_env *env);
 
 /* 0x8C08B89C: fold the fighters' flags into the context and step the timers. */
 void vf3_cpu_observe(vf3_cpu_brain *brain, vf3_cpu_context *context);
@@ -168,7 +202,8 @@ void vf3_cpu_observe(vf3_cpu_brain *brain, vf3_cpu_context *context);
 /* 0x8C08BB14: pick a behaviour, run it and write self->pad. */
 void vf3_cpu_decide(vf3_cpu_brain *brain, vf3_cpu_context *context, vf3_cpu_env *env);
 
-/* 0x8C08B7EE: one frame of the AI for one fighter. */
+/* 0x8C08B7EA and 0x8C08B832: one frame of the AI for the fighter on
+ * env->side (the two differ only in which fighter is `self`). */
 void vf3_cpu_step(vf3_cpu_brain *brain, vf3_cpu_fighter *self,
                   const vf3_cpu_fighter *opponent, vf3_cpu_env *env);
 

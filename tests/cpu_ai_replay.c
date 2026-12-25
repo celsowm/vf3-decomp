@@ -1,5 +1,5 @@
-/* cpu_ai_replay.c - src/native/cpu_ai.c against the retained translation of the
- * retail routines, on the real game image.
+/* cpu_ai_replay.c - the readable CPU AI (src/native/cpu_ai*.c) against the
+ * retained translation of the retail routines, on the real game image.
  *
  * Each case builds one guest RAM state, runs the translation on it, and runs
  * the native code on structs read from a second copy.  The structs are written
@@ -8,7 +8,9 @@
  * Usage: vf3cpuai [1ST_READ.unsc.bin]   (exit 77 = image not available) */
 #include "motion_header.h"
 #include "cpu_ai.h"
+#include "cpu_ai_guest.h"
 
+#include "fight/family_hooks.h"
 #include "fight/matrix_family.h"
 
 #include <stdio.h>
@@ -26,9 +28,9 @@
 #define RETURN_PC 0x0C0409DEu
 
 /* Fixed in the randomised frames, read from the RAM of a real snapshot. */
-static struct { uint32_t brain, context, self, opponent, pause; } bases = {
+static struct { uint32_t brain, context, self, opponent, control0, control1; } bases = {
     OBJ_BASE + 0x100u, OBJ_BASE + 0x200u, OBJ_BASE + 0x1000u, OBJ_BASE + 0x4000u,
-    OBJ_BASE + 0x80u
+    OBJ_BASE + 0x80u, OBJ_BASE + 0x84u
 };
 #define BRAIN bases.brain
 #define CTX bases.context
@@ -38,8 +40,11 @@ static struct { uint32_t brain, context, self, opponent, pause; } bases = {
 #define COURSE 0x0C29BB7Cu
 #define RANK 0x0C29BCEFu
 #define PHASE 0x0C29B864u
-#define PAUSE bases.pause
-#define STEP_ENTRY 0x0C08B7EAu
+#define SETTING 0x0C11E506u    /* in the image */
+#define GLOBALS 0x0C29BB84u    /* +16/+20 fighters, +40/+44 control words */
+#define STEP_ENTRY 0x0C08B7EAu /* first fighter; 0x0C08B832 the second */
+#define STEP_ENTRY_1 0x0C08B832u
+#define SOUND_ENTRY 0x0C0C5D86u
 #define STEP_CASES 60000u
 #define RAM_BASE 0x0C000000u
 #define RAM_LEN 0x01000000u
@@ -72,7 +77,10 @@ static const routine_info routines[] = {
     { "advance", 0x0C08D0EEu, vf3_cpu_advance },
     { "variant", 0x0C08D240u, vf3_cpu_variant },
     { "course", 0x0C08D460u, vf3_cpu_course },
-    { "pressure", 0x0C08D512u, vf3_cpu_pressure }
+    { "pressure", 0x0C08D512u, vf3_cpu_pressure },
+    { "rate", 0x0C08D60Au, 0 },
+    { "init_first", 0x0C08B644u, 0 },
+    { "init_second", 0x0C08B664u, 0 }
 };
 #define ROUTINES (sizeof routines / sizeof routines[0])
 #define CASES 1000u
@@ -86,13 +94,29 @@ typedef struct {
     uint8_t obj[OBJ_LEN], seed[SEED_LEN], stack[STACK_LEN];
     vf3_ram_win wins[4];
     vf3_ram_map map;
+    unsigned side; /* which fighter `self` is */
 } guest;
 
 static uint8_t *at(guest *g, uint32_t address)
 {
     if (g->ram) return g->ram + (address - RAM_BASE);
     if (address - OBJ_BASE < OBJ_LEN) return g->obj + (address - OBJ_BASE);
+    if (address - IMAGE_BASE < image_size) return g->code + (address - IMAGE_BASE);
     return g->seed + (address - SEED_BASE);
+}
+
+/* The sound the translation asks for, in place of the sound code. */
+static uint16_t heard;
+
+static int sound_hook(uint32_t entry, vf3_matrix_state *s, const vf3_ram_map *ram,
+                      int *handled)
+{
+    (void)ram;
+    if (entry != SOUND_ENTRY) return 0;
+    heard = (uint16_t)s->v[4];
+    s->pc = s->v[16];
+    *handled = 1;
+    return 1;
 }
 
 static void put(guest *g, uint32_t address, uint32_t value, unsigned bytes)
@@ -100,45 +124,27 @@ static void put(guest *g, uint32_t address, uint32_t value, unsigned bytes)
     memcpy(at(g, address), &value, bytes);
 }
 
-/* Guest offset of every field the handlers see.  Read or write them all. */
+static uint8_t *guest_byte(void *context, uint32_t address)
+{
+    return at(context, address);
+}
+
+/* Read or write every field the handlers see: the brain, the fighters and the
+ * globals through the table the engine also uses (cpu_ai_guest.c), then the
+ * task's stack context. */
 static void transfer(guest *g, int write, vf3_cpu_brain *b, vf3_cpu_context *c,
                      vf3_cpu_fighter *self, vf3_cpu_fighter *opponent, vf3_cpu_env *env)
 {
+    const vf3_cpu_guest_bases where = {
+        BRAIN, SELF, OPPONENT, bases.control0, bases.control1
+    };
+
+    vf3_cpu_guest_transfer(guest_byte, g, write, &where, b, self, opponent, env);
 #define FIELD(field, address) \
     do { \
         if (write) memcpy(at(g, address), &(field), sizeof(field)); \
         else memcpy(&(field), at(g, address), sizeof(field)); /* little-endian host */ \
     } while (0)
-    FIELD(b->hold, BRAIN + 20u);
-    FIELD(b->wait, BRAIN + 24u);
-    FIELD(b->timer30, BRAIN + 30u);
-    FIELD(b->counter, BRAIN + 38u);
-    FIELD(b->move, BRAIN + 40u);
-    FIELD(b->index, BRAIN + 44u);
-    FIELD(b->buttons, BRAIN + 45u);
-    FIELD(b->odds, BRAIN + 46u);
-    FIELD(b->flags16, BRAIN + 16u);
-    FIELD(b->countdown, BRAIN + 22u);
-    FIELD(b->still, BRAIN + 28u);
-    FIELD(b->idle, BRAIN + 32u);
-    FIELD(b->roll, BRAIN + 34u);
-    FIELD(b->ready, BRAIN + 36u);
-    FIELD(b->dispatched, BRAIN + 65u);
-    FIELD(b->behaviour_bit, BRAIN + 68u);
-    FIELD(b->burst, BRAIN + 0x85u);
-    FIELD(b->long_burst, BRAIN + 0x86u);
-    FIELD(env->phase_flags, PHASE);
-    FIELD(env->phase_flags4, PHASE + 4u);
-    FIELD(env->mode, PHASE + 0x311u);
-    FIELD(env->system_flags, 0x0C29BCCCu);
-    FIELD(env->stop_flags, 0x0C29BCC0u);
-    FIELD(env->pause_flags, PAUSE);
-    FIELD(b->behaviour, BRAIN + 64u);
-    FIELD(b->phase, BRAIN + 72u);
-    FIELD(b->queued_move, BRAIN + 74u);
-    FIELD(b->pick, BRAIN + 76u);
-    FIELD(b->variant, BRAIN + 78u);
-    FIELD(b->level, BRAIN + 79u);
     FIELD(c->flags, CTX + 0u);
     FIELD(c->character, CTX + 8u);
     FIELD(c->flags16, CTX + 16u);
@@ -150,48 +156,6 @@ static void transfer(guest *g, int write, vf3_cpu_brain *b, vf3_cpu_context *c,
     FIELD(c->buttons, CTX + 56u);
     FIELD(c->duration, CTX + 60u);
     FIELD(c->step, CTX + 64u);
-    FIELD(self->character, SELF + 97u);
-    FIELD(self->motion, SELF + 60u);
-    FIELD(self->flags72, SELF + 72u);
-    FIELD(self->flags80, SELF + 80u);
-    FIELD(self->timer100, SELF + 100u);
-    FIELD(self->timer102, SELF + 102u);
-    FIELD(self->value140c, SELF + 5132u);
-    FIELD(self->value1410, SELF + 5136u);
-    FIELD(self->attack_class, SELF + 6689u);
-    FIELD(self->flags1a7c, SELF + 6780u);
-    FIELD(self->value1bce, SELF + 7118u);
-#define FIGHTER(f, base) \
-    FIELD(f->flags0, base + 0u); \
-    FIELD(f->state3b, base + 0x3Bu); \
-    FIELD(f->frame62, base + 62u); \
-    FIELD(f->flags4c, base + 0x4Cu); \
-    FIELD(f->value5c, base + 0x5Cu); \
-    FIELD(f->angle30, base + 30u); \
-    FIELD(f->angle106, base + 106u); \
-    FIELD(f->angle1394, base + 0x1394u); \
-    FIELD(f->flags1a04, base + 0x1A04u); \
-    FIELD(f->length1a0c, base + 0x1A0Cu); \
-    FIELD(f->word1b98, base + 0x1B98u); \
-    FIELD(f->pad, base + 0x1B80u)
-    FIGHTER(self, SELF);
-    FIGHTER(opponent, OPPONENT);
-#undef FIGHTER
-    FIELD(opponent->character, OPPONENT + 97u);
-    FIELD(opponent->motion, OPPONENT + 60u);
-    FIELD(opponent->flags72, OPPONENT + 72u);
-    FIELD(opponent->flags80, OPPONENT + 80u);
-    FIELD(opponent->timer100, OPPONENT + 100u);
-    FIELD(opponent->timer102, OPPONENT + 102u);
-    FIELD(opponent->value140c, OPPONENT + 5132u);
-    FIELD(opponent->value1410, OPPONENT + 5136u);
-    FIELD(opponent->attack_class, OPPONENT + 6689u);
-    FIELD(opponent->flags1a7c, OPPONENT + 6780u);
-    FIELD(opponent->value1bce, OPPONENT + 7118u);
-    FIELD(env->seed, SEED);
-    FIELD(env->rank, RANK);
-    FIELD(env->stage, STAGE);
-    FIELD(env->course, COURSE);
 #undef FIELD
 }
 
@@ -274,10 +238,12 @@ static int run_snapshots(const char *directory)
         bases.brain = brain_at & 0x1FFFFFFFu;
         bases.self = word_at(entry.ram, 0x0C29BB98u) & 0x1FFFFFFFu;
         bases.opponent = word_at(entry.ram, 0x0C29BB94u) & 0x1FFFFFFFu;
-        bases.pause = word_at(entry.ram, 0x0C29BBB0u) & 0x1FFFFFFFu;
+        bases.control0 = word_at(entry.ram, 0x0C29BBACu) & 0x1FFFFFFFu;
+        bases.control1 = word_at(entry.ram, 0x0C29BBB0u) & 0x1FFFFFFFu;
         bases.context = RAM_BASE; /* the guest keeps it on its stack */
 
         memset(&context, 0, sizeof context);
+        env.side = 1;
         transfer(&entry, 0, &brain, &context, &self, &opponent, &env);
         vf3_cpu_step(&brain, &self, &opponent, &env);
         transfer(&entry, 1, &brain, &context, &self, &opponent, &env);
@@ -381,6 +347,7 @@ static void build(guest *g, unsigned routine, unsigned n)
     memset(&g->map, 0, sizeof g->map);
     g->map.wins = g->wins;
     g->map.n = 4;
+    g->side = 0;
 }
 
 /* Sparse random bits: the rules test single flags, most of them "not set". */
@@ -390,6 +357,61 @@ static uint32_t sparse(uint32_t *random)
     const uint32_t thin = mix(random) % 4u;
     for (uint32_t i = 0; i < thin; ++i) value &= (mix(random) << 16) ^ mix(random);
     return value;
+}
+
+/* The state behind the adaptive level and the difficulty row, on top of
+ * build(). */
+static void build_level(guest *g, unsigned n)
+{
+    static const uint16_t values[] = { 0, 1, 84, 85, 100, 101, 119, 120, 121,
+                                       200, 0x7FFF, 0x8000, 0xFFFF };
+    static const uint8_t runs[] = { 0, 0, 0, 1, 0x80, 0xFF };
+    static const uint8_t sessions[] = { 0, 0, 1, 1, 2, 0xFF };
+    uint32_t random = n * 3266489917u + 5u;
+#define ONE_OF(list) (list[mix(&random) % (sizeof list / sizeof list[0])])
+#define BELOW(limit) (mix(&random) % (limit))
+
+    g->side = BELOW(2u);
+    put(g, GLOBALS + 16u, g->side ? OPPONENT : SELF, 4);
+    put(g, GLOBALS + 20u, g->side ? SELF : OPPONENT, 4);
+    put(g, GLOBALS + 40u, bases.control0, 4);
+    put(g, GLOBALS + 44u, bases.control1, 4);
+    put(g, bases.control0, BELOW(2u) ? 0x0Au : 0u, 4);
+    put(g, bases.control1, BELOW(2u) ? 0x0Au : 0u, 4);
+
+    /* mostly small counts, so the level takes every value; a few huge ones
+     * make the differences wrap */
+    for (unsigned i = 88u; i <= 124u; i += 4u) {
+        const uint32_t limit = i == 100u || i == 120u ? 3u
+                             : i == 104u || i == 124u ? 60u : 700u;
+        put(g, BRAIN + i, BELOW(20u) == 0u ? 0xFFFFFFFFu - BELOW(3u) : BELOW(limit), 4);
+    }
+    put_float(g, BRAIN + 80u, (float)BELOW(4096u) / 1024.0f);
+    put_float(g, BRAIN + 128u, BELOW(8u) == 0u ? -(float)BELOW(64u) / 8.0f
+                                                 : (float)BELOW(4096u) / 1024.0f);
+    put(g, BRAIN + 0x84u, BELOW(2u), 1);
+
+    for (unsigned f = 0; f < 2; ++f) {
+        const uint32_t base = f ? OPPONENT : SELF;
+        const uint16_t value = BELOW(4u) ? ONE_OF(values) : (uint16_t)BELOW(200u);
+        put(g, base + 0x224Au, value, 2);
+        put(g, base + 0x2277u, ONE_OF(runs), 1);
+        put(g, base + 97u, BELOW(3u) ? BELOW(13u) : 7u, 1);
+        if (BELOW(2u)) *at(g, base + 0x48u + 1u) |= 0x80u; /* +72 bit 0x8000 */
+        if (f == 0 && BELOW(3u) == 0u) put(g, BRAIN + 84u, value, 4); /* unchanged */
+    }
+
+    for (unsigned i = 0; i < 4; ++i) put(g, PHASE + 0x304u + 2u * i, mix(&random), 2);
+    put(g, PHASE + 0x310u, ONE_OF(sessions), 1);
+    put(g, PHASE + 0x311u, BELOW(4u), 1);
+    put(g, PHASE + 0x312u, mix(&random), 1);
+    put(g, PHASE + 0x314u, BELOW(3u) == 0u ? 0u : BELOW(12u) - 1u, 1);
+    put(g, PHASE + 0x31Cu, BELOW(11u) - 1u, 1);
+    put(g, RANK, BELOW(8u) == 0u ? 0xFFu : BELOW(7u), 1);
+    put(g, SETTING, BELOW(5u), 1);
+    put(g, 0x0C29BCCCu, BELOW(2u) ? 0x20000u : 0u, 4);
+#undef ONE_OF
+#undef BELOW
 }
 
 /* A whole frame: build() plus every gate, flag and counter of the decision
@@ -405,13 +427,13 @@ static void build_step(guest *g, unsigned n)
 #define BELOW(limit) (mix(&random) % (limit))
 
     build(g, 0, n);
-    const uint32_t mode = BELOW(6u) == 0u ? 1u : BELOW(8u) == 0u ? 3u : 0u;
-    put(g, 0x0C29BB84u + 16u, SELF, 4);
-    put(g, 0x0C29BB84u + 20u, OPPONENT, 4);
-    put(g, 0x0C29BB84u + 40u, PAUSE, 4);
-    put(g, PAUSE, BELOW(40u) == 0u ? 2u : 0u, 4);
+    build_level(g, n);
+    const uint32_t mode = BELOW(6u) == 0u ? 1u : BELOW(5u) == 0u ? 2u
+                        : BELOW(8u) == 0u ? 3u : 0u;
+    /* the stepped side's control word can stop the step */
+    put(g, g->side ? bases.control1 : bases.control0, BELOW(40u) == 0u ? 2u : 0u, 4);
     put(g, 0x0C29BCC0u, BELOW(40u) == 0u ? (BELOW(2u) ? 1u : 0x80000u) : 0u, 4);
-    put(g, 0x0C29BCCCu, BELOW(4u) == 0u ? 0x20000u : 0u, 4);
+    put(g, 0x0C29BCCCu, BELOW(mode == 2u ? 2u : 4u) == 0u ? 0x20000u : 0u, 4);
     put(g, PHASE, ONE_OF(phases), 4);
     put(g, PHASE + 4u, BELOW(3u) << 22, 4);
     put(g, PHASE + 0x311u, mode, 1);
@@ -460,12 +482,24 @@ static void build_step(guest *g, unsigned n)
         put(g, OPPONENT + 0x1394u, 0x1000u + 0x7FFu + BELOW(3u), 2);
         put(g, OPPONENT + 106u, 0x1000u, 2);
         break;
-    case 1: /* the two thresholds of the burst answer */
-        *at(g, OPPONENT + 0x1A04u + 2u) |= 0x80u;
-        put(g, BRAIN + 0x86u, 37u + BELOW(3u), 1);
+    case 1: /* the two thresholds of the burst answer: a fighter already
+             * reacting, a long burst, and every earlier rule refusing */
+        put(g, BRAIN + 64u, 2u, 1);
+        put(g, BRAIN + 34u, 0x5Fu + BELOW(8u), 2);
         put(g, BRAIN + 0x85u, 3u + BELOW(3u), 1);
-        put(g, BRAIN + 16u, 0x20000000u | BELOW(0x40u), 4);
+        put(g, BRAIN + 0x86u, 37u + BELOW(3u), 1);
+        put(g, OPPONENT + 0x1B98u, 1u, 4);
         put(g, SELF + 102u, 4u + BELOW(4u), 2);
+        *at(g, OPPONENT + 0x1A04u + 2u) |= 0x80u;
+        *at(g, OPPONENT + 0x48u + 2u) &= (uint8_t)~0x80u; /* +72 bit 23 */
+        *at(g, OPPONENT + 0x48u + 3u) |= 0x20u;           /* +72 bit 29 */
+        *at(g, SELF + 0x48u + 1u) &= (uint8_t)~0x90u;     /* +72 bits 12, 15 */
+        *at(g, SELF + 0x48u + 2u) |= 0x02u;               /* +72 bit 17 */
+        *at(g, SELF + 0x4Cu + 2u) &= (uint8_t)~0x30u;     /* +76 bits 20, 21 */
+        *at(g, SELF + 0x50u + 1u) &= (uint8_t)~0x18u;     /* +80 bits 11, 12 */
+        *at(g, SELF + 0x50u + 2u) &= (uint8_t)~0xA0u;     /* +80 bits 21, 23 */
+        put(g, PHASE, 0x10000000u, 4);
+        put(g, PHASE + 0x311u, 0u, 1);
         break;
     case 2: /* who may answer a low profile */
         *at(g, OPPONENT + 0x48u + 3u) |= 0x10u;
@@ -491,6 +525,7 @@ static void build_step(guest *g, unsigned n)
 }
 
 static unsigned committed[2][16];
+static unsigned raised; /* cases whose level went up */
 
 static int run_step(guest *ref, guest *port, unsigned n)
 {
@@ -509,25 +544,28 @@ static int run_step(guest *ref, guest *port, unsigned n)
     s.v[16] = RETURN_PC;
     s.v[18] = 0x00040001u;
     s.budget = 4000000u;
-    if (!vf3_matrix_family(STEP_ENTRY, &s, &ref->map) || ref->map.oob) {
+    heard = 0;
+    if (!vf3_matrix_family(ref->side ? STEP_ENTRY_1 : STEP_ENTRY, &s, &ref->map) ||
+        ref->map.oob) {
         fprintf(stderr, "cpu_ai: step %u: reference failed (pc %08x failed %08x oob %u)\n",
                 n, s.pc, s.failed_pc, ref->map.oob);
         return 0;
     }
 
     memset(&context, 0, sizeof context);
+    env.side = (uint8_t)port->side;
     transfer(port, 0, &brain, &context, &self, &opponent, &env);
     vf3_cpu_step(&brain, &self, &opponent, &env);
     transfer(port, 1, &brain, &context, &self, &opponent, &env);
-    if (env.rom.errors) {
-        fprintf(stderr, "cpu_ai: step %u: rom errors %u\n", n, env.rom.errors);
+    if (env.rom.errors || env.sound != heard) {
+        fprintf(stderr, "cpu_ai: step %u: rom errors %u, sound %04x want %04x\n", n,
+                env.rom.errors, env.sound, heard);
         return 0;
     }
+    raised += heard != 0;
     for (unsigned w = 1; w < 3; ++w) {
         for (unsigned i = 0; i < ref->wins[w].len; ++i) {
             const uint32_t address = ref->wins[w].base + i;
-            /* two statistics of the guest's mode paths, not ported */
-            if (address - (PHASE + 0x304u) < 12u) continue;
             if (ref->wins[w].data[i] != port->wins[w].data[i]) {
                 fprintf(stderr, "cpu_ai: step %u: %08x is %02x, want %02x\n", n, address,
                         port->wins[w].data[i], ref->wins[w].data[i]);
@@ -554,6 +592,8 @@ static int run_case(guest *ref, guest *port, unsigned routine, unsigned n)
     const routine_info *info = &routines[routine];
     const int is_random = !strcmp(info->name, "random");
     const int is_reader = !strcmp(info->name, "read_step");
+    const int is_rate = !strcmp(info->name, "rate");
+    const int is_init = !strncmp(info->name, "init_", 5);
     vf3_matrix_state s;
     vf3_cpu_brain brain;
     vf3_cpu_context context;
@@ -563,20 +603,26 @@ static int run_case(guest *ref, guest *port, unsigned routine, unsigned n)
 
     build(ref, routine, n);
     build(port, routine, n);
+    if (is_rate || is_init) {
+        build_level(ref, n);
+        build_level(port, n);
+    }
 
     memset(&s, 0, sizeof s);
-    s.v[4] = is_reader ? CTX : BRAIN;
-    s.v[5] = CTX;
+    s.v[4] = is_reader ? CTX : is_rate ? PHASE : BRAIN;
+    s.v[5] = is_rate ? BRAIN : CTX;
     s.v[15] = STACK_BASE + 0x800u;
     s.v[16] = RETURN_PC;
     s.v[18] = 0x00040001u;
     s.budget = 4000000u;
+    heard = 0;
     if (!vf3_matrix_family(info->entry, &s, &ref->map) || ref->map.oob) {
         fprintf(stderr, "cpu_ai: %s %u: reference failed (pc %08x failed %08x oob %u)\n",
                 info->name, n, s.pc, s.failed_pc, ref->map.oob);
         return 0;
     }
 
+    env.side = (uint8_t)port->side;
     transfer(port, 0, &brain, &context, &self, &opponent, &env);
     context.self = &self;
     context.opponent = &opponent;
@@ -584,17 +630,24 @@ static int run_case(guest *ref, guest *port, unsigned routine, unsigned n)
         info->run(&brain, &context, &env);
     else if (is_reader)
         vf3_cpu_read_step(&context, &env.rom);
+    else if (is_rate)
+        vf3_cpu_rate(&brain, &context, &env);
+    else if (is_init)
+        vf3_cpu_init(&brain, &env);
     else
         drawn = vf3_cpu_random(&env.seed);
     transfer(port, 1, &brain, &context, &self, &opponent, &env);
 
-    if (env.rom.errors || (is_random && drawn != s.v[0])) {
-        fprintf(stderr, "cpu_ai: %s %u: rom errors %u, drawn %04x want %04x\n",
-                info->name, n, env.rom.errors, drawn, s.v[0]);
+    if (env.rom.errors || (is_random && drawn != s.v[0]) || env.sound != heard) {
+        fprintf(stderr, "cpu_ai: %s %u: rom errors %u, drawn %04x want %04x, sound %04x want %04x\n",
+                info->name, n, env.rom.errors, drawn, s.v[0], env.sound, heard);
         return 0;
     }
+    raised += heard != 0;
     for (unsigned w = 1; w < 3; ++w) {
         for (unsigned i = 0; i < ref->wins[w].len; ++i) {
+            /* the task's own entry point, which the caller of init stores */
+            if (is_init && ref->wins[w].base + i - (BRAIN + 12u) < 4u) continue;
             if (ref->wins[w].data[i] != port->wins[w].data[i]) {
                 fprintf(stderr, "cpu_ai: %s %u: %08x is %02x, want %02x\n", info->name,
                         n, ref->wins[w].base + i, port->wins[w].data[i], ref->wins[w].data[i]);
@@ -629,6 +682,7 @@ int main(int argc, char **argv)
 
     unsigned failed = 0;
 
+    vf3_family_override = sound_hook;
     for (unsigned routine = 0; routine < ROUTINES; ++routine)
         for (unsigned n = 0; n < CASES; ++n, ++cases)
             if (!run_case(&ref, &port, routine, n)) {
@@ -646,8 +700,12 @@ int main(int argc, char **argv)
             fprintf(stderr, "cpu_ai: behaviour %u never dispatched\n", id);
             ++failed;
         }
+    if (!failed && !raised) {
+        fprintf(stderr, "cpu_ai: the level never went up\n");
+        ++failed;
+    }
 
-    printf("cpu_ai: %u differential cases, %u routines - %s\n", cases,
-           (unsigned)ROUTINES + 1u, failed ? "FAIL" : "PASS");
+    printf("cpu_ai: %u differential cases, %u routines, %u level rises - %s\n", cases,
+           (unsigned)ROUTINES + 1u, raised, failed ? "FAIL" : "PASS");
     return failed != 0;
 }

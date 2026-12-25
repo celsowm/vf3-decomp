@@ -1,11 +1,19 @@
 # VF3tb decomp - progress log
 
-## Experimental vf3port_engine: the retail fight tick in the port (2026-12-25)
+## The whole CPU AI in readable C (2026-12-25)
 
-The translated retail tick runs the fight (AI, moves, damage, reactions) on its
-own thread and the port draws it, at 60 fps in a window. It needs a local
-memory snapshot, so it is not the product; rounds and the K.O. pause are
-previews. Details: [port_engine](re/port_engine.md).
+Every part of the CPU AI is now readable C, and the original engine inside
+`vf3port` calls it in place of the translated CPU task: equal RAM on every one
+of 7200 compared frames. Details: [cpu_ai_recon](re/cpu_ai_recon.md).
+
+## One executable: the retail fight tick and CPU AI inside vf3port (2026-12-25)
+
+`vf3port` hands Akira against Pai in Normal Mode to the translated retail tick
+(moves, damage, reactions, AI) on its own thread; it needs a local memory
+snapshot, so it is not the product, and rounds and the K.O. pause are previews.
+The other matches are the port's own fight, now against the retail CPU AI when
+`1ST_READ.BIN` is there. The separate `vf3port_engine` program is gone. Details:
+[port_engine](re/port_engine.md).
 
 ## Retail CPU AI and fight behavior in vf3port (2026-12-24)
 

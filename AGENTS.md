@@ -6,9 +6,10 @@ Byte-matching is NOT the goal; readable C mirror of behavior is.
 ## Playable product and research hosts
 - `vf3port` is the playable game. Use the `play` CMake preset and
   `build/play/vf3port.exe` for player-facing work.
-- `vf3port_engine` (experimental, built by name) is the same shell with the
-  translated retail fight tick deciding the fight, from a local memory
-  snapshot: `docs/re/port_engine.md`.
+- Features go into `vf3port`; do not add another player-facing executable.
+  Akira against Pai in Normal Mode is run by the translated retail fight tick
+  inside `vf3port` (experimental, from a local memory snapshot):
+  `docs/re/port_engine.md`.
 - `vf3sdl` runs the guest boot for reverse engineering, and `vf3` runs
   the guest replay harness. Both support the playable port with evidence.
 - Report game presentation FPS from `vf3port`, including the renderer and
@@ -136,7 +137,10 @@ Byte-matching is NOT the goal; readable C mirror of behavior is.
 
 ## Current frontier
 - Playable port CPU/fight thread: `docs/re/cpu_ai_recon.md` starts with the
-  current state (verified, stand-ins, missing). The retail AI is opt-in via
+  current state (verified, stand-ins, missing). The CPU AI is all readable C
+  (`src/native/cpu_ai*.c`) and replaces the translated CPU task inside the
+  engine (`vf3engineai` compares the two). The retail AI is the opponent in
+  interactive play when `1ST_READ.BIN` is there; scripted `--frames` runs need
   `VF3_RETAIL_CPU`. Several features read `1ST_READ.BIN` at run time. In
   `build/play` always build with `--target`; a full build fills tens of GB.
 - Coverage (re-measured 2026-11-25, `tools/decomp_stats.py`): every one of the

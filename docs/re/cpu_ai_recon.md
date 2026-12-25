@@ -1,20 +1,27 @@
 # CPU fighter AI
 
-## Current state (2026-12-24)
+## Current state (2026-12-25)
 
-The retail decision layer is ported to C and can drive the `vf3port` opponent.
-It is **opt-in** (`VF3_RETAIL_CPU`); without it `src/native/fight_cpu.c`, a
-preview, plays.  It is not 1:1: most of the combat the AI reads and drives is
-still preview.
+**The whole CPU AI is readable C** (`src/native/cpu_ai*.c`): task setup, odds,
+the frame step with its rules and counters, every behaviour handler of both
+tables and the difficulty that rises during a fight.  `vf3port` uses that C in
+both kinds of match: inside the original engine it replaces the translated CPU
+task (`src/host/native_port_engine_ai.c`), and in the port's own fight it runs
+from `src/native/retail_cpu.c` (interactive play with `1ST_READ.BIN`, or
+`VF3_RETAIL_CPU`; otherwise `src/native/fight_cpu.c`, a preview, plays).
 
 | Part | State | Evidence |
 |---|---|---|
-| Decision layer (`cpu_ai.c`, `cpu_ai_decide.c`) | ported | 342/342 frames of one fight equal the original (behaviours 0, 2, 3, 4, 12, 14); the rest against the translation only |
+| CPU AI (`cpu_ai.c`, `cpu_ai_decide.c`, `cpu_ai_level.c`) | ported | `vf3cpuai`: 85,000 random cases over 26 routines equal to the translation; 342/342 frames of one fight equal the original (behaviours 0, 2, 3, 4, 12, 14) |
+| The same C inside the engine | wired | `vf3engineai 7200`: RAM equal to the translated AI on every frame over 7 rounds (behaviours 0, 2, 3, 4, 5, 6, 8, 10, 12, 14) |
+| Frames left to recover, +0x1BCE (`recovery_frames.c`) | ported, not wired into the port's fight | `vf3recoveryframes`: 200,000 states equal to the translation |
 | Motion flag words, range bits | ported | tests against the translation and captures |
 | Dash, catch (Akira, Wolf), strike travel, body push | in `vf3port` | recorded retail fights, headless runs |
 | Pai's P,P,P,forward+K and its reactions | in `vf3port` | recorded retail fights, headless runs |
 
-Missing:
+Akira against Pai in Normal Mode runs in the original engine, where the AI
+reads the game's own memory (`docs/re/port_engine.md`).  The port's own fight
+is not 1:1, because the combat around the AI is still preview:
 
 - CPU Pai moves `6a4`, `1b0`, `675`, `9fa`, `1ac` and others in the survey
   below; no other character's CPU moves were surveyed.
@@ -24,10 +31,6 @@ Missing:
   (port ring), and +30, +0x6A, +0x1394, +0x3B, +100, +0x1A76, +0x1A78, +0x23A5
   (zero).
 - Nothing was checked by eye in a window.
-
-Much of this list does not apply to the experimental `vf3port_engine`, where
-the translated retail tick runs the whole fight, AI included
-(`docs/re/port_engine.md`).
 
 The sections below are in the order the work was done.  Where an early section
 says something is not ported or not connected, this list wins.
@@ -81,10 +84,10 @@ sequence advance (0x8C08D0EE) and every handler of the two behaviour tables
 +72 the behaviour's phase. Besides the two fighters the handlers read
 0x0C29BCEF, 0x0C29BB7A and 0x0C29BB7C (named rank/stage/course by guess).
 
-`vf3cpuai` compares each with the retained translation on the real image
-(22,000 cases, 22 routines); faults planted by `tests/cpu_ai_mutations.json`
-are caught. This does not re-prove the translation against the original.
-Nothing in the playable port calls this code yet.
+`vf3cpuai` compares each with the retained translation on the real image (the
+current count is under *Current state*); faults planted by
+`tests/cpu_ai_mutations.json` are caught. This does not re-prove the
+translation against the original.
 
 ## The frame step and the decision layer (`src/native/cpu_ai_decide.c`)
 
@@ -122,6 +125,11 @@ fighter records and RNG seed byte for byte (342/342).  Coverage limits: rank 1,
 difficulty setting 1, Akira, the first stage, behaviours 0, 2, 3, 4, 12 and 14.
 The fight ran with phase flags 0x01000000/0x00400000, where the rules are asked
 only when the countdown is zero.
+
+Checked again on 2026-12-25, after the rest of the AI went in: a sparser capture
+of the same fight (`:46:0` in both series) gave 90 pairs, all equal, but they
+only reach behaviours 0 and 14.  Both captures were deleted to free the disk;
+the command above recreates them.
 
 Not in the list: the character set that `character_can` uses when self flags80
 bit 31 is set.  Every path to it runs the one-of-twelve rule first, which that
@@ -214,7 +222,8 @@ observed in retail, locomotion is preview.
 ## The retail AI in vf3port, experimental (2026-12-23)
 
 `src/native/retail_cpu.c` fills the AI's inputs from the port's fighters and
-turns the pad byte into the opponent's input.  Off by default:
+turns the pad byte into the opponent's input.  On by default in interactive
+play; `VF3_RETAIL_CPU` names another image and turns it on in scripted runs:
 
     $env:VF3_RETAIL_CPU = "extract\gamedata\1ST_READ.BIN"
     $env:VF3_RETAIL_CPU_LOG = "1"   # optional, one line a second

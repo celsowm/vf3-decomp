@@ -1,6 +1,6 @@
 /* native_port_engine.h - the translated retail fight engine as the game's
- * logic (experimental, vf3port_engine).  The retail scheduler tick decides
- * everything from the pad; the port only reads the fighters back and draws
+ * logic (experimental).  The retail scheduler tick decides everything from the
+ * pad; the port only reads the fighters back and draws
  * them.  It starts from a snapshot of game memory, which is a local capture
  * and is never shipped (docs/re/native_decomp_port.md). */
 #ifndef VF3_NATIVE_PORT_ENGINE_H
@@ -37,5 +37,10 @@ bool vf3_port_engine_step(vf3_port_engine *engine, uint8_t pad);
 /* Actor 0 is player one, actor 1 the CPU. */
 void vf3_port_engine_read(const vf3_port_engine *engine, unsigned actor,
                           vf3_port_engine_actor *out);
+/* The CPU opponent is the readable C (native_port_engine_ai.h) unless a
+ * comparison asks for the translated routines. */
+void vf3_port_engine_translated_ai(vf3_port_engine *engine, bool translated);
+/* The engine's main RAM, VF3_NATIVE_RAM_LEN bytes. */
+const uint8_t *vf3_port_engine_ram(const vf3_port_engine *engine);
 
 #endif

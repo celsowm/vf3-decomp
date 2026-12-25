@@ -1,7 +1,7 @@
-/* vf3port_engine (experimental): the translated retail fight tick decides
- * everything from the pad.  It runs on its own thread, so a slow tick and a
- * drawn frame do not add up.  The tick has no round logic: the KO pause, the
- * score, the timer and the restart here are previews. */
+/* The original fight engine as the game (experimental): the translated retail
+ * fight tick decides everything from the pad.  It runs on its own thread, so a
+ * slow tick and a drawn frame do not add up.  The tick has no round logic: the
+ * KO pause, the score, the timer and the restart here are previews. */
 #include "native_port_engine_play.h"
 
 #include <SDL3/SDL.h>
@@ -50,19 +50,32 @@ static bool engine_field(vf3_engine_play *play)
     play->restarted = false;
     fight->round_started = 0;
     fight->player_contact = fight->cpu_contact = (vf3_native_contact_event){0};
-    if (fight->phase == VF3_NATIVE_ROUND_END)
+    if (fight->phase != VF3_NATIVE_FIGHT)
         ++fight->phase_frames;
-    const bool match_over = fight->player.rounds >= 2 || fight->cpu.rounds >= 2;
-    if ((pressed & VF3_NATIVE_REMATCH) || (fight->phase == VF3_NATIVE_ROUND_END &&
-            ((pressed & VF3_NATIVE_START) ||
-             fight->phase_frames >= (match_over ? ENGINE_MATCH_PAUSE : ENGINE_ROUND_PAUSE)))) {
-        if ((pressed & VF3_NATIVE_REMATCH) || match_over)
+    /* As the port's own fight: the KO pause leads to the next round or, with
+     * the match decided, to the match result, where START starts again. */
+    if (fight->phase == VF3_NATIVE_ROUND_END &&
+        (fight->player.rounds >= 2 || fight->cpu.rounds >= 2)) {
+        fight->phase = VF3_NATIVE_MATCH_END;
+        fight->phase_frames = 0;
+    }
+    const bool new_match = (pressed & VF3_NATIVE_REMATCH) ||
+        (fight->phase == VF3_NATIVE_MATCH_END && (pressed & VF3_NATIVE_START));
+    if (new_match || (fight->phase == VF3_NATIVE_ROUND_END &&
+            ((pressed & VF3_NATIVE_START) || fight->phase_frames >= ENGINE_ROUND_PAUSE))) {
+        if (new_match)
             fight->player.rounds = fight->cpu.rounds = 0;
         engine_new_round(play);
         play->restarted = true;
         return true;
     }
-    if (!vf3_port_engine_step(play->game, vf3_port_engine_pad(play->input))) {
+    /* After the knockout has played out the match result holds still. */
+    if (fight->phase == VF3_NATIVE_MATCH_END && fight->phase_frames >= ENGINE_MATCH_PAUSE)
+        return true;
+    /* The pad is dead once the round is over. */
+    const uint8_t pad = fight->phase == VF3_NATIVE_FIGHT
+        ? vf3_port_engine_pad(play->input) : 0;
+    if (!vf3_port_engine_step(play->game, pad)) {
         if (play->stop_on_failure)
             return false;
         engine_new_round(play);
@@ -129,7 +142,7 @@ vf3_engine_play *vf3_engine_play_open(const char *snapshot, vf3_native_fight *fi
     if (play->go && play->done)
         play->thread = SDL_CreateThread(engine_thread, "vf3 engine", play);
     if (!play->thread) {
-        fprintf(stderr, "vf3port_engine: cannot start the engine thread: %s\n", SDL_GetError());
+        fprintf(stderr, "vf3port: cannot start the engine thread: %s\n", SDL_GetError());
         vf3_engine_play_close(play);
         return NULL;
     }

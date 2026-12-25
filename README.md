@@ -71,9 +71,9 @@ the archive includes `FIGHT_MUSIC.WAV`.
 ### Behavior that needs `1ST_READ.BIN`
 
 Some recovered behavior reads tables from the game executable, which is not
-packed into the VFA. `vf3port` looks for `extract/gamedata/1ST_READ.BIN`
-relative to the current directory, or the path in `VF3_RETAIL_CPU`. Without it
-the preview behavior stays.
+packed into the VFA. `vf3port` uses the path in `VF3_RETAIL_CPU`, or looks for
+`extract/gamedata/1ST_READ.BIN` from the current directory and then from the
+repository it was built in. Without it the preview behavior stays.
 
 - Akira and Wolf: dash (tap forward or back twice) and their recorded standing
   catch. The retail catch range applies to every fighter.
@@ -82,17 +82,20 @@ the preview behavior stays.
 
 ### Retail CPU opponent (experimental)
 
-By default the opponent is a preview AI. This runs the recovered retail
-decision code instead:
-
-```powershell
-$env:VF3_RETAIL_CPU = "extract\gamedata\1ST_READ.BIN"
-.\build\play\vf3port.exe
-```
+With `1ST_READ.BIN` present, the opponent is driven by the retail CPU AI,
+rewritten in readable C (`src/native/cpu_ai*.c`); without it, by a preview AI.
+Scripted `--frames` runs use it only when `VF3_RETAIL_CPU` is set.
 
 It is not yet faithful: the port has only a few of the moves it asks for and no
 jump or crouch. [CPU AI notes](docs/re/cpu_ai_recon.md) list what is verified
 and what is missing.
+
+### Original fight engine (experimental)
+
+In Normal Mode, the match of Akira (you) against Pai is run by the translated
+retail fight tick, which decides input, moves, hits and damage; the CPU in it is
+the readable C AI. It needs a local memory snapshot of that match, which cannot
+be distributed. See [the engine notes](docs/re/port_engine.md).
 
 The minimum playable target is a full one-player-versus-CPU best-of-three
 match, with working movement, attacks, guard, hit reactions, extracted fighter

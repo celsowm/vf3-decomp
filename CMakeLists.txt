@@ -460,6 +460,7 @@ add_library(vf3core STATIC
     src/fight/vf3_gap_b06_adapter.c
     src/fight/vf3_gap_b07_adapter.c
     src/fight/vf3_gap_b08_adapter.c
+    src/fight/vf3_ai_rise_adapter.c
     src/fight/vf3_offinv_adapter.c
     src/fight/vf3_offinv_b02_adapter.c
     src/fight/vf3_offinv_b03_adapter.c
@@ -6875,6 +6876,9 @@ add_library(vf3nativeview STATIC
     src/native/table_probe.c
     src/native/cpu_ai.c
     src/native/cpu_ai_decide.c
+    src/native/cpu_ai_level.c
+    src/native/cpu_ai_guest.c
+    src/native/recovery_frames.c
     src/native/motion_header.c
     src/native/motion_phase.c
     src/native/motion_script.c
@@ -7813,8 +7817,16 @@ if (VF3_NATIVE_PORT)
         src/host/native_port_input.c src/host/native_port_moves.c src/host/native_port_options.c
         src/host/native_port_presentation.c
         src/host/native_port_hud.c src/host/native_port_sprites.c
-        src/host/native_port_title_card.c src/host/native_port_menu.c src/host/native_port_select.c)
-    target_link_libraries(vf3port PRIVATE vf3nativeview vf3assetpack vf3dtpkplayer)
+        src/host/native_port_title_card.c src/host/native_port_menu.c src/host/native_port_select.c
+        src/host/native_port_engine.c src/host/native_port_engine_play.c
+        src/host/native_port_engine_ai.c)
+    # vf3core is the translated retail fight tick, which runs the fight whose
+    # memory snapshot is at hand (docs/re/port_engine.md).
+    target_link_libraries(vf3port PRIVATE vf3nativeview vf3assetpack vf3dtpkplayer vf3core)
+    add_executable(vf3engineai tests/engine_ai_replay.c src/host/native_port_engine.c
+        src/host/native_port_engine_ai.c)
+    target_include_directories(vf3engineai PRIVATE src src/host)
+    target_link_libraries(vf3engineai PRIVATE vf3nativeview vf3core)
     add_executable(vf3motionpairaudit tools/native_motion_pair_audit.c src/host/native_port_assets.c)
     target_include_directories(vf3motionpairaudit PRIVATE src/host)
     target_link_libraries(vf3motionpairaudit PRIVATE vf3nativeview vf3assetpack)
@@ -7997,23 +8009,6 @@ if (VF3_NATIVE_PORT)
             target_sources(vf3port PRIVATE "${VF3_TITLE_SPRITE_C}")
             target_compile_definitions(vf3port PRIVATE VF3_EMBED_TITLE_SPRITES)
         endif()
-    endif()
-
-    # Experimental: the same shell, with the translated retail fight tick
-    # (vf3core) as the game.  It needs a captured RAM snapshot, so it is not
-    # the product.  Build it by name: cmake --build <dir> --target vf3port_engine
-    add_executable(vf3port_engine EXCLUDE_FROM_ALL src/host/native_port_engine.c
-        src/host/native_port_engine_play.c
-        src/host/native_port_sdl3.c src/host/native_port_audio.c
-        src/host/native_port_assets.c src/host/native_port_title_assets.c src/host/native_port_title_scene.c
-        src/host/native_port_input.c src/host/native_port_moves.c src/host/native_port_options.c
-        src/host/native_port_presentation.c
-        src/host/native_port_hud.c src/host/native_port_sprites.c
-        src/host/native_port_title_card.c src/host/native_port_menu.c src/host/native_port_select.c)
-    target_compile_definitions(vf3port_engine PRIVATE VF3_PORT_ENGINE)
-    target_link_libraries(vf3port_engine PRIVATE vf3nativeview vf3assetpack vf3dtpkplayer vf3core)
-    if (TARGET vf3_asset_bundle)
-        add_dependencies(vf3port_engine vf3_asset_bundle)
     endif()
 endif()
 
@@ -8240,6 +8235,9 @@ add_port_test(vf3tableprobe tests/table_probe_replay.c)
 add_executable(vf3cpuai tests/cpu_ai_replay.c)
 target_link_libraries(vf3cpuai PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3cpuai PRIVATE src/fight src/native)
+add_executable(vf3recoveryframes tests/recovery_frames_replay.c)
+target_link_libraries(vf3recoveryframes PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3recoveryframes PRIVATE src/fight src/native)
 add_executable(vf3motionphase tests/motion_phase_replay.c)
 target_link_libraries(vf3motionphase PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3motionphase PRIVATE src/fight src/native)
