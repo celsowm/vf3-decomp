@@ -89,10 +89,10 @@ static int check_opening_voices(const Dtpk *pack)
         dtpk_velocity(pack, 0, 0x71) != 248)
         return -1;
     DtpkSample sample;
-    for (unsigned i = 0; i < 43u; ++i)
+    for (unsigned i = 0; i < 44u; ++i)
         if (dtpk_sample_get(pack, i, &sample) != 0)
             return -1;
-    if (dtpk_sample_get(pack, 43u, &sample) == 0)
+    if (dtpk_sample_get(pack, 44u, &sample) == 0)
         return -1;
     for (unsigned i = 0; i < sizeof expected / sizeof expected[0]; ++i) {
         DtpkNote note;

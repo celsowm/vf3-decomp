@@ -87,13 +87,14 @@ articulation offset table, or indexes fixed-size articulations directly.
 The resulting 64-byte articulation supplies a 16-bit waveform ID at
 byte 2. IDs starting at `0x100` refer to the local package.
 
-Raw slot 7 starts with a 32-bit count, then 16-byte waveform descriptors.
+Raw slot 7 starts with a 32-bit last sample index (the record count minus
+one, in all 69 banks of the disc), then 16-byte waveform descriptors.
 The first word contains the file offset in bits 0–22, PCM format in
 bits 23–24, and the loop flag in bit 25. The next word holds the loop
 start and end as 16-bit sample indices. The fourth word gives the stored
 byte span, including any padding.
 
-The replay test validates all 43 local waveform descriptors and compares the
+The replay test validates all 44 local waveform descriptors and compares the
 first four opening notes with the cold-boot ARM trace. It checks the selected
 sample address, PCM format and loop points against writes at
 `0x3304..0x3310`, with bank base `0x086e50`. This covers both PCM widths and

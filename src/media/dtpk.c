@@ -200,8 +200,10 @@ int dtpk_sample_get(const Dtpk *pack, unsigned index, DtpkSample *wave)
     uint32_t size;
     if (!wave || raw_section(pack, 7, &table, &size) || size < 4)
         return -1;
-    const uint32_t count = rd32(table);
-    if (count > (size - 4u) / 16u || index >= count)
+    /* The first word is the last sample index, not the count: the records run
+     * one further, and the first waveform follows them. */
+    const uint32_t last = rd32(table);
+    if (last >= (size - 4u) / 16u || index > last)
         return -1;
     const uint8_t *record = table + 4u + 16u * index;
     const uint32_t address = rd32(record);
@@ -214,7 +216,7 @@ int dtpk_sample_get(const Dtpk *pack, unsigned index, DtpkSample *wave)
         .format = (DtpkSampleFormat)((address >> 23) & 3u),
         .loop = (uint8_t)((address >> 25) & 1u)
     };
-    if (offset < table_start + 4u + 16u * count || offset >= table_start + size ||
+    if (offset < table_start + 4u + 16u * (last + 1u) || offset >= table_start + size ||
         !sample.end || sample.size > table_start + size - offset ||
         (sample.loop && sample.loop_start >= sample.end))
         return -1;
