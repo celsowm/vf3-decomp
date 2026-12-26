@@ -7822,6 +7822,7 @@ if (VF3_NATIVE_PORT)
         src/host/native_port_hud.c src/host/native_port_sprites.c
         src/host/native_port_title_card.c src/host/native_port_menu.c src/host/native_port_select.c
         src/host/native_port_engine.c src/host/native_port_engine_play.c
+        src/host/native_port_sound.c
         src/host/native_port_engine_ai.c src/host/native_port_engine_moves.c)
     # vf3core is the translated retail fight tick, which runs the fight whose
     # memory snapshot is at hand (docs/re/port_engine.md).

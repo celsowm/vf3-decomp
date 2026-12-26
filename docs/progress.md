@@ -1,5 +1,12 @@
 # VF3tb decomp - progress log
 
+## The game's own sound in engine matches (2026-12-25)
+
+`vf3port` runs `SNDDRV.BIN` with the match's banks and plays the requests of the
+retail tick: effects, voices, stage sounds and the stage's music, chosen by the
+executable's tables. Not compared with emulator audio yet:
+[port_sound](re/port_sound.md).
+
 ## Every fighter's moves in vf3port (2026-12-25)
 
 The move task and the command interpreter are readable C and run inside the

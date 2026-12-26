@@ -16,13 +16,14 @@
 #define PLAYER_PAD     0x0C29B99Du /* player one's buttons for the tick */
 #define FIGHT_GBR      0x0C16B880u
 #define FIGHT_NUMBER   0x0C29BCEFu /* the arcade fight, from 1 */
+#define SOUND_RING     0x0C19E218u /* where the game's next sound request goes */
 
 struct vf3_port_engine {
     uint8_t *ram, *start; /* the running image and the snapshot's */
     uint32_t regs[37], xf[16];
     uint32_t actors[2];   /* offsets into ram */
     vf3_native_frame frame;
-    bool stopped, translated;
+    bool stopped, translated, sound;
     unsigned fight_number; /* 0: the snapshot's */
     vf3_native_tick_result result;
 };
@@ -43,9 +44,21 @@ void vf3_port_engine_fight_number(vf3_port_engine *engine, unsigned number)
     apply_fight_number(engine);
 }
 
+void vf3_port_engine_sound_ring(vf3_port_engine *engine, uint32_t address)
+{
+    engine->sound = true;
+    memcpy(engine->ram + offset_of(SOUND_RING), &address, sizeof address);
+}
+
 void vf3_port_engine_restart(vf3_port_engine *engine)
 {
+    /* The driver plays on across the restart, so its ring position stays. */
+    uint32_t ring = 0;
+    if (engine->sound)
+        memcpy(&ring, engine->ram + offset_of(SOUND_RING), sizeof ring);
     memcpy(engine->ram, engine->start, VF3_NATIVE_RAM_LEN);
+    if (engine->sound)
+        vf3_port_engine_sound_ring(engine, ring);
     vf3_native_set_xf(engine->xf);
     vf3_native_frame_init(&engine->frame, engine->ram);
     engine->stopped = false;

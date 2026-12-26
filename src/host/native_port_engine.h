@@ -29,6 +29,10 @@ void vf3_port_engine_free(vf3_port_engine *engine);
 /* Back to the snapshot's frame. */
 void vf3_port_engine_restart(vf3_port_engine *engine);
 
+/* The game's sound driver is running: its ring takes the next request at
+ * `address`.  Kept across restarts. */
+void vf3_port_engine_sound_ring(vf3_port_engine *engine, uint32_t address);
+
 /* The arcade fight number (1 to 9), which sets the CPU's difficulty; 0 keeps
  * the snapshot's.  Takes effect at once and after every restart. */
 void vf3_port_engine_fight_number(vf3_port_engine *engine, unsigned number);

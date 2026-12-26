@@ -183,6 +183,8 @@ void vf3_port_audio_tick(vf3_port_audio *audio, const vf3_native_fight *fight)
         audio->music_target = 0.56f;
         return;
     }
+    if (audio->external)
+        return;
     audio->music_target = fight->phase == VF3_NATIVE_FIGHT ? 0.56f : 0.20f;
     if (fight->round_started) {
         SDL_zeroa(audio->voices);
@@ -196,6 +198,41 @@ void vf3_port_audio_tick(vf3_port_audio *audio, const vf3_native_fight *fight)
     if (fight->phase == VF3_NATIVE_ROUND_END && !fight->phase_frames)
         play(audio, fight->round_result == VF3_NATIVE_RESULT_RING_OUT ? RING_OUT : ROUND_END,
              0.5f, 0.48f);
+}
+
+void vf3_port_audio_external(vf3_port_audio *audio, bool external)
+{
+    if (audio->external == external)
+        return;
+    audio->external = external;
+    SDL_zeroa(audio->voices);
+    audio->music_gain = 0.0f;
+    if (audio->stream)
+        SDL_ClearAudioStream(audio->stream);
+    audio->submitted_frames = 0;
+}
+
+void vf3_port_audio_feed(vf3_port_audio *audio, const int16_t *pcm, size_t frames)
+{
+    /* One field per field: a little silence ahead of the first absorbs the
+     * loop's jitter, and a field is dropped when the queue runs long. */
+    enum { CUSHION = 2 * 735, LIMIT = 8 * 735 };
+    static const float silence[CUSHION * 2];
+    float block[512 * 2];
+    if (!audio->stream) return;
+    const int queued = SDL_GetAudioStreamQueued(audio->stream);
+    if (queued < 0 || queued > (int)(LIMIT * 2 * sizeof(float))) return;
+    if (!queued && !SDL_PutAudioStreamData(audio->stream, silence, sizeof silence)) return;
+    while (frames) {
+        const size_t count = frames > 512 ? 512 : frames;
+        for (size_t i = 0; i < count * 2; ++i)
+            block[i] = pcm[i] / 32768.0f;
+        if (!SDL_PutAudioStreamData(audio->stream, block, (int)(count * 2 * sizeof(float))))
+            return;
+        audio->submitted_frames += count;
+        frames -= count;
+        pcm += count * 2;
+    }
 }
 
 void vf3_port_audio_mix(vf3_port_audio *audio, float *stereo, size_t frames)
@@ -237,7 +274,7 @@ void vf3_port_audio_mix(vf3_port_audio *audio, float *stereo, size_t frames)
 void vf3_port_audio_pump(vf3_port_audio *audio)
 {
     float block[512 * 2];
-    if (!audio->stream) return;
+    if (!audio->stream || audio->external) return;
     int queued = SDL_GetAudioStreamQueued(audio->stream);
     while (queued >= 0 && queued < (int)sizeof block * 2) {
         vf3_port_audio_mix(audio, block, SDL_arraysize(block) / 2);

@@ -97,7 +97,8 @@ Port or preview:
   restart (the restart copies the snapshot back).  The tick has no round logic.
 - Drawing: the preview costumes, hands, faces and camera, fed with the retail
   matrices.  The stage animation is the port's.
-- Sound: a hit sound whenever a fighter loses health; no voices from the tick.
+- Sound: the game's own driver and banks play what the tick asks for
+  ([port_sound](port_sound.md)); nothing asked outside the tick.
 - A snapshot fixes the two characters, the CPU's costume and the stage.  The
   CPU's level is written into the engine from the fight number.
 - Dural has one captured stage; the port draws the stage that capture holds.

@@ -25,6 +25,7 @@
 #include "pose_data.h"
 #include "pvr_texture.h"
 #include "native_port_audio.h"
+#include "native_port_sound.h"
 #include "native_port_title.h"
 #include "native_port_input.h"
 #include "native_port_options.h"
@@ -808,7 +809,7 @@ static const char *repository_file(const char *path, char *buffer, size_t size)
  * on the snapshot's stage.  NULL leaves the port's own fight, and *fight as it
  * was. */
 static vf3_engine_play *engine_open(vf3_native_fight *fight, const char *snapshot,
-    unsigned fight_number, bool stop_on_failure)
+    const char *gamedata, unsigned fight_number, bool stop_on_failure)
 {
     SDL_PathInfo info;
     if (!SDL_GetPathInfo(snapshot, &info)) {
@@ -816,8 +817,8 @@ static vf3_engine_play *engine_open(vf3_native_fight *fight, const char *snapsho
         return NULL;
     }
     vf3_native_fight engine_fight = *fight;
-    vf3_engine_play *engine = vf3_engine_play_open(snapshot, &engine_fight, fight_number,
-                                                   stop_on_failure);
+    vf3_engine_play *engine = vf3_engine_play_open(snapshot, gamedata, &engine_fight,
+                                                   fight_number, stop_on_failure);
     if (!engine)
         return NULL;
     const vf3_port_engine_actor *actors = vf3_engine_play_actors(engine);
@@ -1461,7 +1462,7 @@ int main(int argc, char **argv)
     vf3_stage_camera previous_camera = camera;
     const char *retail_cpu_path = SDL_getenv("VF3_RETAIL_CPU");
     const bool retail_cpu_named = retail_cpu_path && *retail_cpu_path;
-    char image_buffer[1024], snapshot_buffer[1024];
+    char image_buffer[1024], snapshot_buffer[1024], gamedata_buffer[1024];
     const char *image_path = retail_cpu_named ? retail_cpu_path
         : repository_file("extract/gamedata/1ST_READ.BIN", image_buffer, sizeof image_buffer);
     /* In the game the opponent is the retail CPU AI and, where a snapshot
@@ -1687,6 +1688,11 @@ int main(int argc, char **argv)
                 if (stage == 0x0b && !platform_frames && animated_stage_fields % 3u == 0)
                     vf3_st0b_motion_step(&platform_motion, NULL, 0); /* waves only */
                 ++fight_ticks;
+                if (vf3_engine_play_sound(engine)) {
+                    vf3_port_audio_external(&audio, true);
+                    vf3_port_audio_feed(&audio, vf3_engine_play_sound(engine),
+                                        VF3_PORT_SOUND_FIELD_FRAMES);
+                }
                 vf3_port_audio_tick(&audio, &fight);
                 tick_accumulator -= clock_frequency;
                 continue;
@@ -2033,8 +2039,10 @@ int main(int argc, char **argv)
             fight.start_down = 0;
             vf3_native_fight_step_with_contact(&fight, VF3_NATIVE_START, NULL, NULL);
             if (engine_allowed)
-                engine = engine_open(&fight, engine_snapshot, ladder ? arcade.fight : 0,
-                                     frame_limit != 0);
+                engine = engine_open(&fight, engine_snapshot,
+                                     repository_file("extract/gamedata", gamedata_buffer,
+                                                     sizeof gamedata_buffer),
+                                     ladder ? arcade.fight : 0, frame_limit != 0);
             if (engine)
                 wanted_stage = vf3_engine_play_stage(engine) & 15u; /* Dural's are aliases */
             if (ladder)
@@ -2102,8 +2110,10 @@ int main(int argc, char **argv)
         const bool opening_active = fight.phase == VF3_NATIVE_TITLE && opening.pair_count &&
                                     !menu.active && !select.active;
         if (!title_capture && (!opening_music_frames || fight.phase != VF3_NATIVE_TITLE ||
-                               (opening_active && !first_gpu_frame)))
+                               (opening_active && !first_gpu_frame))) {
+            vf3_port_audio_external(&audio, engine && vf3_engine_play_sound(engine));
             vf3_port_audio_pump(&audio);
+        }
         uint64_t opening_audio_frame = 0;
         double opening_position = (double)opening_ticks;
         if (opening_active && opening_music_frames) {

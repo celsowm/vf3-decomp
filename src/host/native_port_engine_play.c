@@ -3,6 +3,7 @@
  * slow tick and a drawn frame do not add up.  The tick has no round logic: the
  * KO pause, the score, the timer and the restart here are previews. */
 #include "native_port_engine_play.h"
+#include "native_port_sound.h"
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -24,6 +25,8 @@ struct vf3_engine_play {
     vf3_native_fight next_fight;
     uint32_t input, pressed;
     bool quit, ok, restarted;
+    bool sound;
+    int16_t next_pcm[VF3_PORT_SOUND_FIELD_FRAMES * 2], pcm[VF3_PORT_SOUND_FIELD_FRAMES * 2];
 };
 
 static void engine_new_round(vf3_engine_play *play)
@@ -117,11 +120,14 @@ static int SDLCALL engine_thread(void *data)
         if (play->quit)
             return 0;
         play->ok = engine_field(play);
+        if (play->sound)
+            vf3_port_sound_render(play->next_pcm);
         SDL_SignalSemaphore(play->done);
     }
 }
 
-vf3_engine_play *vf3_engine_play_open(const char *snapshot, vf3_native_fight *fight,
+vf3_engine_play *vf3_engine_play_open(const char *snapshot, const char *gamedata,
+                                      vf3_native_fight *fight,
                                       unsigned fight_number, bool stop_on_failure)
 {
     vf3_engine_play *play = calloc(1, sizeof *play);
@@ -139,6 +145,10 @@ vf3_engine_play *vf3_engine_play_open(const char *snapshot, vf3_native_fight *fi
     engine_new_round(play);
     *fight = play->next_fight;
     memcpy(play->actors, play->next_actors, sizeof play->actors);
+    play->sound = vf3_port_sound_open(gamedata, play->stage, play->actors[0].kind,
+                                      play->actors[1].kind);
+    if (play->sound)
+        vf3_port_engine_sound_ring(play->game, vf3_port_sound_ring());
     play->go = SDL_CreateSemaphore(0);
     play->done = SDL_CreateSemaphore(0);
     if (play->go && play->done)
@@ -178,10 +188,16 @@ bool vf3_engine_play_step(vf3_engine_play *play, vf3_native_fight *fight,
     *fight = play->next_fight;
     memcpy(play->actors, play->next_actors, sizeof play->actors);
     *restarted = play->restarted;
+    memcpy(play->pcm, play->next_pcm, sizeof play->pcm);
     play->input = input;
     play->pressed = pressed;
     SDL_SignalSemaphore(play->go);
     return true;
+}
+
+const int16_t *vf3_engine_play_sound(const vf3_engine_play *play)
+{
+    return play->sound ? play->pcm : NULL;
 }
 
 uint8_t vf3_engine_play_stage(const vf3_engine_play *play)

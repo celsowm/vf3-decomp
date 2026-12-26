@@ -69,9 +69,11 @@ over the stage mesh. Motion clips from
 matrices. Standing punches and kicks use the retail motion IDs, active
 windows, and base damage, and attacks move the fighter as their clips do.
 Guard, most hit reactions, and animation transitions still use preview
-behavior. Effects are synthesized, and voices use
-candidate samples from the fighters' packages. Fight music plays when
-the archive includes `FIGHT_MUSIC.WAV`.
+behavior. Matches the original engine runs play the game's own sound:
+its sound program, banks, voices and stage music, read from `extract/gamedata`
+([how](docs/re/port_sound.md)). In the port's own fight, effects are
+synthesized, voices use candidate samples from the fighters' packages, and
+music plays when the archive includes `FIGHT_MUSIC.WAV`.
 
 ### Behavior that needs `1ST_READ.BIN`
 
