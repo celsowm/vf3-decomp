@@ -2023,7 +2023,7 @@ reflection to X, and mirrors Z into the query record. `0x8C088358` and
 `0x8C0882A2` choose the largest eligible planar movement after the 30-field
 startup cooldown. The leaf update uses that query to activate nearby leaves,
 then advances gravity, ground contact, spin and the settling pose. Moving
-leaves draw from `0xF20 + frame` with the recovered yaw and the temporary
+leaves draw from `0xF20 + frame` (slot `frame` of `ST05_E.POL`) with the recovered yaw and the temporary
 `+0.02` Y offset; settled leaves use the static slot selected by the spin.
 
 The activation and first settling update are checked against paired retail

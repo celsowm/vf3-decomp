@@ -1190,7 +1190,8 @@ bool vf3_stage_view_draw_st05_leaves(SDL_Renderer *renderer, vf3_fighter_view *v
         } else {
             vf3_native_matrix_euler_z_y_x(0, leaf->spin, 0, matrix);
             matrix[13] += 0.02f;
-            slot = 0x0f20u + leaf->frame;
+            /* Retail draws 0xF20 + frame; the file's slots start at 0xF20. */
+            slot = leaf->frame;
         }
         matrix[12] = leaf->position[0];
         matrix[13] += leaf->position[1];
