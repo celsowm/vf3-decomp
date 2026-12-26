@@ -83,7 +83,7 @@ static void reset_task(vf3_cpu_brain *brain, vf3_cpu_env *env)
 
 /* 0x8C08B730.  In the mode paths the rank comes from the ladder, or in mode 2
  * from the adaptive level, at the hardest setting. */
-static void load_odds(vf3_cpu_brain *brain, vf3_cpu_env *env)
+void vf3_cpu_load_odds(vf3_cpu_brain *brain, vf3_cpu_env *env)
 {
     vf3_cpu_ai_rom *const rom = &env->rom;
     uint8_t setting = env->setting;
@@ -121,7 +121,7 @@ static void load_odds(vf3_cpu_brain *brain, vf3_cpu_env *env)
 void vf3_cpu_init(vf3_cpu_brain *brain, vf3_cpu_env *env)
 {
     reset_task(brain, env);
-    load_odds(brain, env);
+    vf3_cpu_load_odds(brain, env);
 }
 
 void vf3_cpu_track(const vf3_cpu_brain *brain, const vf3_cpu_context *context,

@@ -264,6 +264,10 @@ typedef struct {
     unsigned round_number;
     int health_limit;
     unsigned timer_frames;
+    /* The match rules: a round's length and the rounds that win it.  Set by
+     * vf3_native_fight_init; they apply from the next round. */
+    unsigned round_time_frames;
+    int rounds_to_win;
     unsigned phase_frames;
     unsigned cpu_think_frames;
     unsigned cpu_move;

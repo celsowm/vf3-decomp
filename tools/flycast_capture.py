@@ -97,6 +97,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="frame-clock input script containing exactly one EXITF")
     parser.add_argument("--arcade-pad", type=Path,
                         help="reference port-A input script with START END HEX_MASK per poll range")
+    parser.add_argument("--arcade-poke", action="append", default=[], metavar="POLL:ADDR:BYTE",
+                        help="from that controller poll on, keep one byte of game RAM at a value")
     parser.add_argument("--arcade-trace", action="store_true",
                         help="record actor state before each port-A poll in the reference build")
     parser.add_argument("--out", type=Path, required=True,
@@ -196,6 +198,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("--arcade-trace cannot be combined with --play or --reference-dynarec")
         if arcade_pad is not None and not args.arcade_trace:
             raise ValueError("--arcade-pad requires --arcade-trace for verification")
+        if args.arcade_poke and not args.arcade_trace:
+            raise ValueError("--arcade-poke requires --arcade-trace")
         if state is not None and not state.is_file():
             raise ValueError(f"savestate does not exist: {state}")
         if watch is not None and not watch.is_file():
@@ -368,6 +372,8 @@ def main(argv: list[str] | None = None) -> int:
         env["VF3_ARCADE_TRACE"] = str(out / "arcade_polls.csv")
         if arcade_pad is not None:
             env["VF3_ARCADE_PAD"] = str(arcade_pad)
+        if args.arcade_poke:
+            env["VF3_ARCADE_POKE"] = ",".join(args.arcade_poke)
     trace_path = out / "instruction_trace.bin"
     summary_path = out / "instruction_trace_summary.txt"
     pcm_path = out / "reference_aica.pcm"

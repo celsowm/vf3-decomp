@@ -509,7 +509,10 @@ int vf3_fighter_view_queue_title_parts(vf3_fighter_mesh_draw *draws,
         return -1;
     for (unsigned row = 0; row < VF3_NATIVE_ATTACHMENT_COUNT; ++row) {
         const vf3_fighter_part part = fighter_title_part(body_start, row);
-        if (part.source == VF3_FIGHTER_PART_NONE)
+        /* Dural's rigid parts start at slot 6: there is no head model and
+         * there are no separate feet. */
+        if (part.source == VF3_FIGHTER_PART_NONE ||
+            (body_start == 6 && (row == 1 || row == 14 || row == 17)))
             continue;
         vf3_fighter_view *view = part.source == VF3_FIGHTER_PART_BODY ? body : head;
         const PolModel *model = NULL;

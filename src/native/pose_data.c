@@ -187,7 +187,8 @@ const float *vf3_native_title_bone_words(uint8_t kind)
     static const float *const bones[] = {
         bones_0c11d4f8, bones_0c11d4f8, bones_0c11d294, bones_0c11d4f8,
         bones_0c11d4f8, bones_0c11d42c, bones_0c11d1c8, bones_0c11d360,
-        bones_0c11d690, NULL, bones_0c11d0fc, bones_0c11d75c,
+        /* Dural (9) stands on Sarah's dimensions: read from a fight against her. */
+        bones_0c11d690, bones_0c11d294, bones_0c11d0fc, bones_0c11d75c,
         bones_0c11d828,
     };
     return kind < sizeof bones / sizeof bones[0] ? bones[kind] : NULL;

@@ -1,0 +1,32 @@
+--- a/core/hw/sh4/vf3dump.cpp
++++ b/core/hw/sh4/vf3dump.cpp
+@@ -127,6 +127,29 @@
+     static unsigned poll;
+     static size_t rangeIndex;
+     ++poll;
++    /* VF3_ARCADE_POKE="poll:address:byte[,...]": from that poll on, keep a
++     * byte of guest RAM at a value, so a capture can choose game state the
++     * pad cannot (the arcade opponent list, for one). */
++    struct Poke { unsigned first, address, value; };
++    static const auto pokes = [] {
++        std::vector<Poke> result;
++        const char *text = getenv("VF3_ARCADE_POKE");
++        while (text != nullptr && *text != '\0') {
++            char *end;
++            Poke item;
++            item.first = (unsigned)strtoul(text, &end, 0);
++            if (*end != ':') break;
++            item.address = (unsigned)strtoul(end + 1, &end, 0);
++            if (*end != ':') break;
++            item.value = (unsigned)strtoul(end + 1, &end, 0);
++            result.push_back(item);
++            text = *end == ',' ? end + 1 : end;
++        }
++        return result;
++    }();
++    for (const Poke &item : pokes)
++        if (poll >= item.first)
++            WriteMem8(item.address, (u8)item.value);
+     if (!ranges.empty()) {
+         while (rangeIndex < ranges.size() && poll >= ranges[rangeIndex].end)
+             ++rangeIndex;

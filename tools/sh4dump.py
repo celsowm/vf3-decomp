@@ -184,7 +184,9 @@ def main():
         shown += 1
         off += 2
         # delay slot tracking: branch-class mnemonics take effect next slot
-        branchy = i.mnemonic.startswith(("bra", "bsr", "bf", "bt", "jmp", "jsr", "rts", "rte")) or i.mnemonic.endswith("/s")
+        # plain bt/bf have no delay slot, only bt/s and bf/s do
+        branchy = i.mnemonic in ("bra", "braf", "bsr", "bsrf", "jmp", "jsr", "rts", "rte",
+                                 "bt/s", "bf/s", "bt.s", "bf.s")
         delay_next = branchy and not delay_next
         if delay_next and i.mnemonic in ("rts", "jmp", "bra") and shown:
             pass

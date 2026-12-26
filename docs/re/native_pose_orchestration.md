@@ -96,7 +96,7 @@ mutation gate (`aim_b1_w3_reads_f12`, `aim_b2_w5_reads_f20`).
 ## The kind==12 code branch
 
 The driver reads a code pointer r11 two ways: for **kind 12** straight from
-`TAB2+8`, otherwise from `TAB2 + u8(obj+0x420B)*4`.  The fixture makes this
+`TAB2+8`, otherwise from `TAB2 + u8(obj+0x1FBF)*4`.  The fixture makes this
 observable by pointing `TAB2+8` at one code block (`CODEBLK`) and every other
 selector at a different one (`CODEBLK2`), so the kind-12 scenario exercises a
 genuinely different callee-side block.

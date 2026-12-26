@@ -9,6 +9,9 @@
  * everything else to the engine. */
 int vf3_port_engine_ai_hook(uint32_t entry, vf3_matrix_state *s,
                             const vf3_ram_map *ram, int *handled);
+/* At its next step each CPU task takes its difficulty row again, after the
+ * port has changed the fight number. */
+void vf3_port_engine_ai_reload(void);
 /* How many times the readable step has run, and which behaviours it ran
  * (bit n for behaviour n). */
 unsigned vf3_port_engine_ai_steps(void);

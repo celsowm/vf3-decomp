@@ -10,13 +10,13 @@ until 2026-12-25; the user wants one executable.
 
 ## When it runs
 
-In Normal Mode, for whichever of the twelve fighters you pick, against Pai on
-ST09, when that fighter's snapshot is there
-(`extract/analysis/enginesnap/kindNN.bin`).  Without it the match is the port's
-own fight.  The window title says `Fight (original engine)` or `Fight Preview`,
-and the terminal names the snapshot.  Scripted runs (`--frames`) use the engine
-only when `VF3_ENGINE_SNAPSHOT` names a capture file (used for the fighter it
-holds) or a folder of `kindNN.bin`.
+In Normal Mode, every match of the ladder (below), for whichever of the twelve
+fighters you pick, when the snapshot of that pair is there
+(`extract/analysis/enginesnap/kindPP_vsOO.bin`, player then opponent).  Without
+it the match is the port's own fight.  The window title says
+`Fight (original engine)` or `Fight Preview`, and the terminal names the fight.
+Scripted runs (`--frames`) use the engine only when `VF3_ENGINE_SNAPSHOT` names
+a folder of them or one capture file.
 
 ```
 cmake --build build/play --target vf3port      # MSYS2 ucrt64 on PATH
@@ -29,21 +29,37 @@ menu.
 
 `vf3core` is linked in, so `vf3port.exe` is about 128 MB (it was 8 MB).
 
+## The Normal Mode ladder (`src/native/arcade.c`)
+
+Retail rules, read from `1ST_READ.BIN`: nine fights, eight opponents drawn by
+lot (`0x8C0C7558`) and then Dural; the CPU's costume (`0x8C0C72D4`); a stage per
+opponent (table at `0x8C110951`, Dural's drawn from the table behind
+`0x8C110AFC`); the CPU's level follows the fight number; three rounds of 30
+seconds win a match; a lost match asks to continue, and the ninth ends the run
+either way (`0x8C099DE0`).
+
+The port's own: the screens between matches (next stage, continue, game over,
+the two endings) and their timing.  No ending movies or name entry.
+
+`VF3_ARCADE=<1..9>` starts at that fight and `VF3_ARCADE_SEED` fixes the draw.
+`vf3arcade` compares the draw, costume and stage with the translated routines.
+
 ## The snapshots
 
 The engine starts from one frame of a real game: the scheduler entry at the
-start of a Normal Mode round, ST09, both at 201.  One capture per fighter, all
-against Pai, which is who Normal Mode puts first for every one of them.
+start of a Normal Mode round, both at 201.  One capture per pair, twelve
+players by thirteen opponents.  Each file also fixes the stage.
 
 ```
-python tools/engine_snapshots.py            # all twelve, four at a time
-python tools/engine_snapshots.py Lion Taka  # some of them
+python tools/engine_snapshots.py            # every pair, four at a time
+python tools/engine_snapshots.py Lion Taka  # some players only
 ```
 
-It boots the reference emulator (`tools/emu` is local), walks the character
-select with the d-pad (`tools/vf3_engine_start.pad` plus the presses), keeps
-RAM at the 786th scheduler tick and checks that it holds that fighter against
-Pai.  Each file is about 32 MB of game content, so they stay local.  The port
+It boots the reference emulator (`tools/emu` is local, built with
+`docs/re/patches/arcade_poke.patch` so that the opponent can be chosen), walks
+the character select with the d-pad (`tools/vf3_engine_start.pad` plus the
+presses), keeps RAM at a scheduler tick and checks who is in it.  Each file is
+about 32 MB of game content (4.9 GB for all), so they stay local.  The port
 looks for them from the current directory and then from the repository the
 program was built in (`build/<preset>/`).
 
@@ -82,10 +98,26 @@ Port or preview:
 - Drawing: the preview costumes, hands, faces and camera, fed with the retail
   matrices.  The stage animation is the port's.
 - Sound: a hit sound whenever a fighter loses health; no voices from the tick.
-- A snapshot fixes the two characters and the stage, so the opponent is always
-  Pai and the stage ST09.
-- With Pai against Pai both are drawn in the same costume; which colour the
-  game gives the second one has not been checked.
+- A snapshot fixes the two characters, the CPU's costume and the stage.  The
+  CPU's level is written into the engine from the fight number.
+- Dural has one captured stage; the port draws the stage that capture holds.
+- The headwear of the second colours of kinds 3, 6, 7 and 8 is not drawn.
+
+## Dural's metal
+
+Retail draws every part of Dural with the one 64x64 texture of `ROB_DUR.TEX`,
+environment mapped from the vertex normals: the same conversion as `0x8C057060`
+(model draw `0x8C0556A0`, model flag bit 32).  This includes the meshes whose
+file names no texture, so the port sets texture 0 and normal mapping on all of
+her meshes when the costume is loaded.
+
+Measured on an Akira-Dural frame of the reference emulator (frame 2400, capture
+with `--arcade-poke 600:0x0c29c0e3:9` and `--reference-draw-tas 2399,2400`):
+all her polygons use that texture, with packed UVs inside a disc of radius
+1.0025 around the centre; the port's UVs have the same maximum.  The retail
+light intensity goes down to 0.55, while the port's fight light stops at 0.70
+for every fighter, so her shaded side is lighter in the port.  `ROB_DU2` gets
+the same treatment and has not been seen on screen.
 
 ## Speed and threading
 
@@ -131,3 +163,30 @@ python tools/oracle/translate_adapters.py extract/analysis/_empty_caps \
 
 A tick that does fail restarts the round in the window and ends a `--frames`
 run with an error, naming the address.
+
+## Readable ports checked inside the engine (2026-12-25)
+
+The engine runs the rows of `src/fight/readable.c` in place of the translation,
+so a wrong port changes the game.  The earlier "memory identical" checks only
+switched off the AI and move ports, never this table.  Three rows were wrong and
+all three had passing tests:
+
+| Routine | Error | Effect |
+|---|---|---|
+| `pose_orchestration` (0x8C09EAF2) | actor offset +0x420B; the literal at 0x8C09EDB2 is +0x1FBF | wrong aim record: Akira's arms spread on hit reactions |
+| `hitbox_overlap` (0x8C073AAC) | the `fsub` after a plain `bf` at 0x8C073D8C ran on both paths | some overlaps, and so some hits, were missed |
+| `terrain_probe` (0x8C06938C) | stage 11 pushed frame +28 instead of +24 | zero ground normal on that stage |
+
+The second error came from `tools/sh4dump.py`, which marked the instruction after
+a plain `bt`/`bf` as a delay slot.  It no longer does.
+
+`tools/readable_diff.py` runs every fighter with and without the table, one
+process per run, and compares memory after each tick
+(`cmake --build build/play --target vf3enginesoak` first).  Run it after adding
+or changing a row.  It covers only the routines and branches that these matches
+reach, it leaves the stack out of the comparison, and it cannot check
+`quad_strip` and `vertex_lit`, which the translation has no code for.
+
+A fourth error showed up only in the long run (2400 ticks): `steer_flags`
+(0x8C0C6770) had the `bf/s` at 0x8C0C6E00 inverted, so one contact-normal limit
+was swapped.

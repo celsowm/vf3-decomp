@@ -22,7 +22,7 @@
  * Five windows: the literal pool at 0x0c09e000 (every call target,
  * field offset and the kind==12 byte offset, with the values the real
  * image holds), the actor at 0x0c200000 (kind byte, pose fields, the
- * 0x420B selector byte), the kind-record table at 0x0c10d000, the
+ * 0x1FBF selector byte), the kind-record table at 0x0c10d000, the
  * stack, and the matrix-stack control block at 0x0c19d2e4 (count 1 /
  * limit 16).  The epilogue pops r8..r14 from the caller's stack
  * above the entry sp, so those slots are seeded with distinct saved
@@ -72,7 +72,7 @@ struct run {
 struct scenario {
     const char *name;
     uint8_t kind;                   /* at actor+97 */
-    uint8_t selector;               /* at actor+0x420B (kind != 12 arm) */
+    uint8_t selector;               /* at actor+0x1FBF (kind != 12 arm) */
 };
 
 static uint32_t r32(const uint8_t *p, uint32_t off)
@@ -186,14 +186,14 @@ static void setup(struct run *r, const struct scenario *sc)
         { 0x0c09ede6u, 0x0740 }, { 0x0c09ede2u, 0x015c },
         { 0x0c09edeau, 0x22ea }, { 0x0c09edecu, 0x22f8 },
         { 0x0c09edeeu, 0x20c0 }, { 0x0c09edf0u, 0x0540 },
-        { 0x0c09ef2au, 0x013c }, { 0x0c09ef1cu, 0x420b },
+        { 0x0c09ef2au, 0x013c }, { 0x0c09edb2u, 0x1fbf },
     };
     for (unsigned i = 0; i < sizeof offs / sizeof offs[0]; ++i)
         w16(pool, offs[i].at - WIN1_BASE, offs[i].value);
 
     /* the actor: kind byte, selector byte, and distinct field words */
     r->shadow[1][97] = sc->kind;
-    r->shadow[1][0x420b] = sc->selector;
+    r->shadow[1][0x1fbf] = sc->selector;
     r->shadow[1][4] = 1;    /* facing_update's byte at actor+4: non-zero,
                              * so it keeps r11 (the table pointer) */
     for (unsigned i = 0; i < 0x3000u; i += 4)

@@ -708,7 +708,7 @@ l6dac:
 l6dfc:
     R(2) = 2;
     TST(R(13), R(2));
-    if (!(a->sr & 1u)) FMOV(13, 14); else FMOV(13, 15);
+    if (a->sr & 1u) FMOV(13, 14); else FMOV(13, 15);   /* bf/s: fr15 when the bit is set */
 
 l6e06:
     R(0) = 20;

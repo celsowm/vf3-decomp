@@ -2,12 +2,16 @@
  *
  *   vf3enginesoak <snapshot> <ticks> [--pad <seed>] [--keep-health]
  *                 [--report <every>] [--dump <tick> <file>]
+ *                 [--hashes] [--no-readable]
  *
  * <snapshot> is a `tools/flycast_capture.py --reference-state-pc-series
  * 0x8c09616a:...` dump.  It holds game memory, so it stays outside the
  * repository.  --pad drives player one with random inputs; --keep-health
  * refills both bars so a long run never reaches a round end.  Stops at the
- * first tick that fails and reports the speed. */
+ * first tick that fails and reports the speed.  --hashes prints a hash of
+ * memory (without the stack) after every tick and --no-readable runs the
+ * generated translation without the readable ports; tools/readable_diff.py
+ * compares the two. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +20,7 @@
 
 #include "fight/native_frame.h"
 #include "fight/native_tick.h"
+#include "fight/readable.h"
 
 #define ACTOR_POINTERS 0x0C29BB94u
 #define PLAYER_PAD     0x0C29B99Du
@@ -27,6 +32,18 @@ static uint32_t at(uint32_t a) { return (a & 0x1FFFFFFFu) - VF3_NATIVE_RAM_BASE;
 static uint32_t u32(uint32_t a) { uint32_t v; memcpy(&v, ram + at(a), 4); return v; }
 static unsigned u16(uint32_t a) { uint16_t v; memcpy(&v, ram + at(a), 2); return v; }
 static float f32(uint32_t a) { float v; memcpy(&v, ram + at(a), 4); return v; }
+
+static uint64_t memory_hash(void)
+{
+    uint64_t h = 1469598103934665603ull;
+    for (uint32_t k = 0; k < VF3_NATIVE_RAM_LEN; k += 4) {
+        if (k >= 0x310000u && k < 0x320000u) continue;  /* stack */
+        uint32_t w;
+        memcpy(&w, ram + k, 4);
+        h = (h ^ w) * 1099511628211ull;
+    }
+    return h;
+}
 
 static uint8_t random_pad(uint32_t *state, unsigned *hold, uint8_t pad)
 {
@@ -47,7 +64,7 @@ int main(int argc, char **argv)
 {
     uint32_t regs[37], seed = 0, state = 0;
     unsigned ticks, every = 100, dump_at = 0, hold = 0, tick;
-    int keep_health = 0;
+    int keep_health = 0, hashes = 0;
     const char *dump_path = NULL;
     uint8_t pad = 0;
     vf3_native_frame frame;
@@ -61,6 +78,8 @@ int main(int argc, char **argv)
     ticks = (unsigned)strtoul(argv[2], NULL, 0);
     for (int i = 3; i < argc; ++i) {
         if (!strcmp(argv[i], "--keep-health")) keep_health = 1;
+        else if (!strcmp(argv[i], "--hashes")) hashes = 1;
+        else if (!strcmp(argv[i], "--no-readable")) vf3_readable_off = 1;
         else if (!strcmp(argv[i], "--pad") && i + 1 < argc) seed = (uint32_t)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--report") && i + 1 < argc) every = (unsigned)strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--dump") && i + 2 < argc) {
@@ -94,6 +113,7 @@ int main(int argc, char **argv)
                    result.failed_pc, result.unowned_calls, result.first_unowned, result.oob);
             return 1;
         }
+        if (hashes) printf("hash %u %016llx\n", tick, (unsigned long long)memory_hash());
         if (tick == dump_at) {
             FILE *out = fopen(dump_path, "wb");
             if (!out || fwrite(ram, 1, VF3_NATIVE_RAM_LEN, out) != VF3_NATIVE_RAM_LEN) {

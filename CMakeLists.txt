@@ -6888,6 +6888,7 @@ add_library(vf3nativeview STATIC
     src/native/motion_advance.c
     src/native/retail_motion.c
     src/native/retail_cpu.c
+    src/native/arcade.c
     src/native/pair_flags.c
     src/native/body_push.c
     src/native/fight_push.c
@@ -8240,6 +8241,9 @@ target_include_directories(vf3cpuai PRIVATE src/fight src/native)
 add_executable(vf3movescript tests/move_script_replay.c)
 target_link_libraries(vf3movescript PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3movescript PRIVATE src/fight src/native)
+add_executable(vf3arcade tests/arcade_replay.c tests/arcade_setup_ref.c)
+target_link_libraries(vf3arcade PRIVATE vf3core vf3nativeview)
+target_include_directories(vf3arcade PRIVATE src src/fight src/native)
 add_executable(vf3movetask tests/move_task_replay.c)
 target_link_libraries(vf3movetask PRIVATE vf3core vf3nativeview)
 target_include_directories(vf3movetask PRIVATE src/fight src/native)

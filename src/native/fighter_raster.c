@@ -14,11 +14,22 @@ struct vf3_fighter_translucent_triangle {
     float depth[3];
     const vf3_fighter_texture *texture;
     bool ignore_texture_alpha;
+    uint8_t mirror;
     float far_depth;
     size_t order;
 };
 
 static void draw_translucent_triangles(vf3_fighter_raster *raster);
+
+void vf3_fighter_raster_forget_textures(vf3_fighter_raster *raster)
+{
+#ifdef _WIN32
+    if (raster->gpu)
+        vf3_d3d11_raster_forget_textures(raster->gpu);
+#else
+    (void)raster;
+#endif
+}
 
 void vf3_fighter_raster_free(vf3_fighter_raster *raster)
 {
@@ -262,18 +273,32 @@ static uint32_t blend_fighter_pixel(uint32_t src, uint32_t dst)
     return pixel;
 }
 
-static uint32_t sample_texture(const vf3_fighter_texture *texture, float u, float v)
+/* A mirrored axis repeats every two textures: the second one runs backwards. */
+static uint32_t wrap_texel(int i, uint32_t size, bool mirrored)
 {
-    const float x = (u - floorf(u)) * texture->width - 0.5f;
-    const float y = (v - floorf(v)) * texture->height - 0.5f;
+    if (mirrored && ((uint32_t)i & size))
+        i = ~i;
+    return (uint32_t)i & (size - 1u);
+}
+
+static uint32_t sample_texture(const vf3_fighter_texture *texture, unsigned mirror,
+                               float u, float v)
+{
+    const bool mirror_u = (mirror & 2u) != 0, mirror_v = (mirror & 1u) != 0;
+    const float x = (mirror_u ? 2.0f * (0.5f * u - floorf(0.5f * u)) : u - floorf(u)) *
+                    texture->width - 0.5f;
+    const float y = (mirror_v ? 2.0f * (0.5f * v - floorf(0.5f * v)) : v - floorf(v)) *
+                    texture->height - 0.5f;
     const int x0 = (int)floorf(x), y0 = (int)floorf(y);
     unsigned weights[4];
     vf3_pvr_filter_weights((unsigned)((x - x0) * 256.0f + 0.5f),
                            (unsigned)((y - y0) * 256.0f + 0.5f), weights);
-    const uint32_t mask_x = texture->width - 1u, mask_y = texture->height - 1u;
-    const uint32_t *top = texture->pixels + ((uint32_t)y0 & mask_y) * texture->width;
-    const uint32_t *bottom = texture->pixels + ((uint32_t)(y0 + 1) & mask_y) * texture->width;
-    const uint32_t left = (uint32_t)x0 & mask_x, right = (uint32_t)(x0 + 1) & mask_x;
+    const uint32_t *top = texture->pixels +
+        wrap_texel(y0, texture->height, mirror_v) * texture->width;
+    const uint32_t *bottom = texture->pixels +
+        wrap_texel(y0 + 1, texture->height, mirror_v) * texture->width;
+    const uint32_t left = wrap_texel(x0, texture->width, mirror_u);
+    const uint32_t right = wrap_texel(x0 + 1, texture->width, mirror_u);
     const uint32_t texels[4] = {top[left], top[right], bottom[left], bottom[right]};
     uint32_t color = 0;
     for (unsigned shift = 0; shift < 32; shift += 8) {
@@ -305,7 +330,8 @@ void vf3_view_raster_triangle(vf3_fighter_raster *raster, const vf3_fighter_text
         const SDL_Vertex vertices[3] = {*a, *b, *c};
         const float depth[3] = {za, zb, zc};
         vf3_d3d11_raster_triangle(raster->gpu, vertices, depth, texture,
-                                 ignore_texture_alpha, translucent, raster->receiving);
+                                 ignore_texture_alpha, translucent, raster->receiving,
+                                 raster->mirror);
         return;
     }
 #endif
@@ -334,7 +360,7 @@ void vf3_view_raster_triangle(vf3_fighter_raster *raster, const vf3_fighter_text
                 const float u = (qa * a->tex_coord.x + qb * b->tex_coord.x + qc * c->tex_coord.x) * depth;
                 const float v = (qa * a->tex_coord.y + qb * b->tex_coord.y + qc * c->tex_coord.y) * depth;
                 /* Retail TSP words select bilinear filtering for every list. */
-                color = sample_texture(texture, u, v);
+                color = sample_texture(texture, raster->mirror, u, v);
                 if (ignore_texture_alpha) color |= 0xff000000u;
                 if (!(color >> 24)) continue;
             }
@@ -384,7 +410,7 @@ bool vf3_view_queue_translucent_triangle(vf3_fighter_raster *raster,
     const size_t index = raster->translucent_count++;
     raster->translucent[index] = (vf3_fighter_translucent_triangle){
         .vertices = {*a, *b, *c}, .depth = {za, zb, zc}, .texture = texture,
-        .ignore_texture_alpha = ignore_texture_alpha,
+        .ignore_texture_alpha = ignore_texture_alpha, .mirror = raster->mirror,
         .far_depth = fmaxf(za, fmaxf(zb, zc)), .order = index
     };
     return true;
@@ -405,10 +431,12 @@ static void draw_translucent_triangles(vf3_fighter_raster *raster)
               compare_translucent_triangle);
     for (size_t i = 0; i < raster->translucent_count; ++i) {
         const vf3_fighter_translucent_triangle *item = &raster->translucent[i];
+        raster->mirror = item->mirror;
         vf3_view_raster_triangle(raster, item->texture, item->ignore_texture_alpha, true,
             &item->vertices[0], &item->vertices[1], &item->vertices[2],
             item->depth[0], item->depth[1], item->depth[2]);
     }
     raster->translucent_count = 0;
+    raster->mirror = 0;
 }
 

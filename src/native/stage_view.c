@@ -469,6 +469,8 @@ static bool draw_stage_mesh(SDL_Renderer *renderer, vf3_fighter_view *view,
     if (view->raster)
         view->raster->receiving = view->shadow_receivers >> (mesh->slot_index & 31u) & 1u &&
                                   mesh->slot_index < 32u;
+    if (view->raster)
+        view->raster->mirror = mesh->flags >> 17 & 3u;
     int visible[768];
     int count = 0;
     for (uint32_t i = 0; i + 2 < mesh->index_count; i += 3) {
@@ -546,6 +548,8 @@ static bool draw_stage_mesh(SDL_Renderer *renderer, vf3_fighter_view *view,
     if (count)
         SDL_RenderGeometry(renderer, texture, view->vertices,
                            (int)view->scene.vertex_count, visible, count);
+    if (view->raster)
+        view->raster->mirror = 0;
     return true;
 }
 

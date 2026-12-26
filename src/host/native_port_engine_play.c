@@ -14,8 +14,8 @@ enum { ENGINE_ROUND_PAUSE = 180, ENGINE_MATCH_PAUSE = 300 };
 struct vf3_engine_play {
     vf3_port_engine *game;
     vf3_port_engine_actor actors[2]; /* the caller's copy */
-    unsigned round_frames;           /* the port's round timer at the start */
     bool stop_on_failure;
+    uint8_t stage;
 
     SDL_Thread *thread;
     SDL_Semaphore *go, *done;
@@ -37,7 +37,7 @@ static void engine_new_round(vf3_engine_play *play)
     fight->phase = VF3_NATIVE_FIGHT;
     fight->phase_frames = 0;
     fight->round_result = VF3_NATIVE_RESULT_NONE;
-    fight->timer_frames = play->round_frames;
+    fight->timer_frames = fight->round_time_frames;
     fight->round_started = 1;
 }
 
@@ -55,7 +55,8 @@ static bool engine_field(vf3_engine_play *play)
     /* As the port's own fight: the KO pause leads to the next round or, with
      * the match decided, to the match result, where START starts again. */
     if (fight->phase == VF3_NATIVE_ROUND_END &&
-        (fight->player.rounds >= 2 || fight->cpu.rounds >= 2)) {
+        (fight->player.rounds >= fight->rounds_to_win ||
+         fight->cpu.rounds >= fight->rounds_to_win)) {
         fight->phase = VF3_NATIVE_MATCH_END;
         fight->phase_frames = 0;
     }
@@ -121,7 +122,7 @@ static int SDLCALL engine_thread(void *data)
 }
 
 vf3_engine_play *vf3_engine_play_open(const char *snapshot, vf3_native_fight *fight,
-                                      bool stop_on_failure)
+                                      unsigned fight_number, bool stop_on_failure)
 {
     vf3_engine_play *play = calloc(1, sizeof *play);
     if (!play)
@@ -131,8 +132,9 @@ vf3_engine_play *vf3_engine_play_open(const char *snapshot, vf3_native_fight *fi
         vf3_engine_play_close(play);
         return NULL;
     }
-    play->round_frames = fight->timer_frames;
     play->stop_on_failure = stop_on_failure;
+    vf3_port_engine_fight_number(play->game, fight_number);
+    play->stage = vf3_port_engine_stage(play->game);
     play->next_fight = *fight;
     engine_new_round(play);
     *fight = play->next_fight;
@@ -180,6 +182,11 @@ bool vf3_engine_play_step(vf3_engine_play *play, vf3_native_fight *fight,
     play->pressed = pressed;
     SDL_SignalSemaphore(play->go);
     return true;
+}
+
+uint8_t vf3_engine_play_stage(const vf3_engine_play *play)
+{
+    return play->stage;
 }
 
 const vf3_port_engine_actor *vf3_engine_play_actors(const vf3_engine_play *play)

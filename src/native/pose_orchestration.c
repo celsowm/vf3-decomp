@@ -11,7 +11,7 @@
  *   frame = sp0 - 228; XMTRX snapshot at +0xA4/+0x64/+0x24,
  *   the kind record r13 = 0x0C10D3C4 + u8(obj+97) * 108,
  *   the kind==12 code pointer r11 = 0x0C10DABC + 8 (kind 12) else
- *   + u8(obj+0x420B) * 4.
+ *   + u8(obj+0x1FBF) * 4.
  *
  * The persistent guest registers r11(r13 code) / r12(arg) / r13(kind) / r14
  * (obj) and the helper pointers r8/r9/r10 live in a->r[], set at the same
@@ -41,7 +41,7 @@
 #define SUM5 0x2094u
 #define SUM6 0x1F10u
 #define COPY_OFF    0x180u
-#define KIND12_OFF  0x420Bu
+#define KIND12_OFF  0x1FBFu
 #define EXIT_OFF    0x13Cu
 #define B1 0x2098u
 #define B2 0x1F62u

@@ -10,6 +10,9 @@
 #define ACTOR_BYTES 0x23A8u
 
 static unsigned steps, behaviours;
+static unsigned reload_sides; /* bit n: side n takes its odds again */
+
+void vf3_port_engine_ai_reload(void) { reload_sides = 3u; }
 
 unsigned vf3_port_engine_ai_steps(void) { return steps; }
 unsigned vf3_port_engine_ai_behaviours(void) { return behaviours; }
@@ -66,9 +69,13 @@ int vf3_port_engine_ai_hook(uint32_t entry, vf3_matrix_state *s,
 
     env.side = (uint8_t)side;
     vf3_cpu_guest_transfer(guest_at, (void *)ram, 0, &bases, &brain, &self, &opponent, &env);
-    if (step)
+    if (step) {
+        if (reload_sides & (1u << side)) {
+            vf3_cpu_load_odds(&brain, &env);
+            reload_sides &= ~(1u << side);
+        }
         vf3_cpu_step(&brain, &self, &opponent, &env);
-    else
+    } else
         vf3_cpu_init(&brain, &env);
     if (env.rom.errors)
         return 0;

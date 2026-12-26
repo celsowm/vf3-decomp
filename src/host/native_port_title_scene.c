@@ -225,6 +225,8 @@ bool vf3_port_costume_draw_hands(SDL_Renderer *renderer, vf3_fighter_view *body,
     const vf3_native_fighter *fighter, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
     vf3_stage_projection root, const vf3_native_hand_blend hands[2])
 {
+    if (fighter->fighter_kind == TITLE_DURAL_KIND)
+        return true; /* no hand models */
     const vf3_native_hand_geometry *geometry = vf3_native_title_hand_geometry(fighter->fighter_kind);
     for (unsigned side = 0; side < 2; ++side) {
         vf3_native_finger_turns turns[VF3_NATIVE_HAND_FINGERS];
@@ -507,6 +509,8 @@ bool vf3_port_costume_draw(SDL_Renderer *renderer, title_costume_view *view,
         vf3_fighter_view_draw_queued(renderer, view->draws, count, fighter,
             matrices, NULL, NULL, root.x, root.y, root.scale) != 0)
         return false;
+    if (title_costumes[costume].kind == TITLE_DURAL_KIND)
+        return true;
     view->head.face_slot = face_slot;
     count = 0;
     return vf3_fighter_view_queue_face(view->draws, &count, view->capacity,

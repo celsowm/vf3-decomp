@@ -292,8 +292,7 @@ void vf3_native_hitbox_overlap(vf3_native_aim *a, uint32_t sp0, uint32_t out,
             /* z interval */
             F(3) = vf3_aim_fbits(LD(S_AZ)); F(2) = vf3_aim_fbits(LD(S_PZ));
             T = (F(3) > F(2));                              /* GT(2,3) */
-            F(2) = fsub(a, F(2), F(5));
-            if (T) { STF(76, F(2)); F(13) = vf3_aim_fbits(LD(S_AZ)); }
+            if (T) { F(2) = fsub(a, F(2), F(5)); STF(76, F(2)); F(13) = vf3_aim_fbits(LD(S_AZ)); }
             else   { F(3) = vf3_aim_fbits(LD(S_AZ)); F(3) = fsub(a, F(3), F(5)); STF(76, F(3)); F(13) = F(2); }
             F(3) = vf3_aim_fbits(LD(S_BZ));
             T = (F(7) > F(3));                              /* GT(3,7) */

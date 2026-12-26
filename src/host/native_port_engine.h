@@ -29,12 +29,18 @@ void vf3_port_engine_free(vf3_port_engine *engine);
 /* Back to the snapshot's frame. */
 void vf3_port_engine_restart(vf3_port_engine *engine);
 
+/* The arcade fight number (1 to 9), which sets the CPU's difficulty; 0 keeps
+ * the snapshot's.  Takes effect at once and after every restart. */
+void vf3_port_engine_fight_number(vf3_port_engine *engine, unsigned number);
+
 /* The retail pad byte for the port's input bits (fight.h). */
 uint8_t vf3_port_engine_pad(uint32_t input);
 /* Run one field with player one holding `pad`.  False when the tick reached
  * code that is not ported; the engine then stays stopped until a restart. */
 bool vf3_port_engine_step(vf3_port_engine *engine, uint8_t pad);
 /* Actor 0 is player one, actor 1 the CPU. */
+/* The stage byte of the running image (0x0C29B880). */
+uint8_t vf3_port_engine_stage(const vf3_port_engine *engine);
 void vf3_port_engine_read(const vf3_port_engine *engine, unsigned actor,
                           vf3_port_engine_actor *out);
 /* The CPU opponent (native_port_engine_ai.h) and the choice of moves

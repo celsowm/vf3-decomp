@@ -12,10 +12,10 @@
 typedef struct vf3_engine_play vf3_engine_play;
 
 /* Loads the snapshot, puts *fight at the start of its round and starts the
- * first field.  With stop_on_failure a field that reaches unported code fails;
+ * first field.  fight_number is the arcade fight, or 0 for the snapshot's.  With stop_on_failure a field that reaches unported code fails;
  * otherwise the round restarts.  Returns NULL, with a message, on failure. */
 vf3_engine_play *vf3_engine_play_open(const char *snapshot, vf3_native_fight *fight,
-                                      bool stop_on_failure);
+                                      unsigned fight_number, bool stop_on_failure);
 void vf3_engine_play_close(vf3_engine_play *play);
 
 /* Waits for the field in flight, copies its result into *fight and the
@@ -23,6 +23,9 @@ void vf3_engine_play_close(vf3_engine_play *play);
  * fighters are back at the round start. */
 bool vf3_engine_play_step(vf3_engine_play *play, vf3_native_fight *fight,
                           uint32_t input, uint32_t pressed, bool *restarted);
+
+/* The stage the snapshot was taken on. */
+uint8_t vf3_engine_play_stage(const vf3_engine_play *play);
 
 /* The two fighters of the last field handed over by open or step. */
 const vf3_port_engine_actor *vf3_engine_play_actors(const vf3_engine_play *play);

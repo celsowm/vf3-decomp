@@ -19,9 +19,9 @@ from `src/native/retail_cpu.c` (interactive play with `1ST_READ.BIN`, or
 | Dash, catch (Akira, Wolf), strike travel, body push | in `vf3port` | recorded retail fights, headless runs |
 | Pai's P,P,P,back+K and its reactions | in `vf3port` | recorded retail fights, headless runs |
 
-In Normal Mode every fighter against Pai runs in the original engine (with
-that fighter's local snapshot), where the AI reads the game's own memory and
-all moves exist (`docs/re/port_engine.md`).  The port's own fight, used without
+Every Normal Mode match runs in the original engine (with the local snapshot of
+that pair), where the AI reads the game's own memory, all moves exist and the
+CPU level follows the ladder's fight number (`docs/re/port_engine.md`).  The port's own fight, used without
 a snapshot, is not 1:1, because the combat around the AI is still preview:
 
 - CPU Pai moves `6a4`, `1b0`, `675`, `9fa`, `1ac` and others in the survey

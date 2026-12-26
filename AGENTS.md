@@ -7,9 +7,9 @@ Byte-matching is NOT the goal; readable C mirror of behavior is.
 - `vf3port` is the playable game. Use the `play` CMake preset and
   `build/play/vf3port.exe` for player-facing work.
 - Features go into `vf3port`; do not add another player-facing executable.
-  In Normal Mode every fighter against Pai is run by the translated retail
-  fight tick inside `vf3port` (experimental, one local memory snapshot per
-  fighter): `docs/re/port_engine.md`.
+  Normal Mode is the retail ladder (`src/native/arcade.c`), and every match of
+  it is run by the translated retail fight tick inside `vf3port` (experimental,
+  one local memory snapshot per pair of fighters): `docs/re/port_engine.md`.
 - `vf3sdl` runs the guest boot for reverse engineering, and `vf3` runs
   the guest replay harness. Both support the playable port with evidence.
 - Report game presentation FPS from `vf3port`, including the renderer and

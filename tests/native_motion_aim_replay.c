@@ -1,7 +1,7 @@
 /* Prove the native aim-record table (src/native/motion_pose.c).
  *
  * The pose orchestration (0x8C09EAF2) selects its aim record with the actor
- * byte at +0x420B: r11 = *(u32 *)(0x0C10DABC + byte * 4), and the aim_frame
+ * byte at +0x1FBF: r11 = *(u32 *)(0x0C10DABC + byte * 4), and the aim_frame
  * builders read their endpoints/ratios from the record r11 names.  The table
  * and its five records are 1ST_READ constants.
  *

@@ -16,10 +16,13 @@ built by the default port workflow.
 
 ## Fight status (2026-12-25)
 
-In Normal Mode every fighter against Pai runs in the translated retail tick when
-its local snapshot exists, with the choice of moves and the CPU AI in readable C
-([engine notes](port_engine.md)). The rest of this section is the port's own
-fight, used otherwise.
+Normal Mode is the retail ladder (`src/native/arcade.c`): eight opponents by lot,
+then Dural, with retail costumes, stages, CPU level and round rules; the screens
+between matches are previews. Every match runs in the translated retail tick when
+the local snapshot of that pair exists, with the choice of moves and the CPU AI
+in readable C ([engine notes](port_engine.md)). The rest of this section is the
+port's own fight, used otherwise. Dural is drawn with her environment-mapped
+metal texture; the headwear of some second colours is not ported.
 
 The retail CPU decision code, Akira and Wolf dashes and catches, strike travel,
 body push-apart and Pai's P,P,P,back+K with its reactions are in `vf3port`.

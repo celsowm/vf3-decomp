@@ -45,10 +45,14 @@ samples at 44.1 kHz and sends stereo PCM to SDL.
 Press Enter or Start to open the main menu, then press Down once to reach
 Normal Mode. Confirm with Z, Enter, or the controller's South button to open
 character selection. Use the arrows or D-pad to browse the 12 portraits.
-Confirm any of the 12 fighters to start a match. With the local snapshots of
-the [original fight engine](#original-fight-engine-experimental) every one of
-them fights Pai with all the retail moves. Without them it is a fight preview:
-Jacky and Sarah face Lau, the other fighters face Pai, with shared combat rules
+Confirm any of the 12 fighters to start the Normal Mode ladder: nine fights,
+eight opponents drawn by lot and then Dural, each on that opponent's stage,
+three rounds of 30 seconds to win a match. A lost match offers to continue. The
+draw, costumes, stages and CPU level follow the retail rules; the screens
+between matches are the port's own, without ending movies or name entry. With
+the local snapshots of the
+[original fight engine](#original-fight-engine-experimental) each match runs on
+the retail rules. Without them it is a fight preview, with shared combat rules
 and fighter-specific models, idle and punch clips. X or the controller's East
 button goes back one screen and returns to the menu from a completed match.
 
@@ -93,16 +97,15 @@ list what is verified and what is missing.
 
 ### Original fight engine (experimental)
 
-In Normal Mode, the match of any of the 12 fighters (you) against Pai on ST09 is
-run by the translated retail fight tick, which decides input, hits, damage and
-reactions. The choice of moves and the CPU in it are readable C. It needs one
-local memory snapshot per fighter (`python tools/engine_snapshots.py`), which
-cannot be distributed. See [the engine notes](docs/re/port_engine.md).
+Every match of the Normal Mode ladder, for any of the 12 fighters, is run by the
+translated retail fight tick, which decides input, hits, damage and reactions.
+The choice of moves and the CPU in it are readable C. It needs one local memory
+snapshot per pair of fighters (`python tools/engine_snapshots.py`), which cannot
+be distributed. See [the engine notes](docs/re/port_engine.md).
 
 The minimum playable target is a full one-player-versus-CPU best-of-three
 match, with working movement, attacks, guard, hit reactions, extracted fighter
-motion, stage presentation, audible asset-based sound, and rematch. Campaign
-progression and Dural are pending. Work and
+motion, stage presentation, audible asset-based sound, and rematch. Work and
 remaining gates are tracked in [the native port plan](docs/re/native_decomp_port.md).
 
 ## Game options
@@ -117,8 +120,8 @@ arenas use extracted models and CLI height maps. Scene-specific backgrounds,
 cinematic transitions, and round rules are still being ported.
 
 With a retail archive, the opening preview draws all six fighter pairings in
-the original ST0C arena under the authored camera tracks. Normal Mode uses
-ST09 by default. `--stage` overrides the selected fight arena.
+the original ST0C arena under the authored camera tracks. In the Normal Mode
+ladder the opponent sets the arena; `--stage` applies outside it.
 `--title --frames N` plays a bounded run.
 `--title-field N --capture build/title.png` captures one field directly.
 Builds with the [local intro capture](docs/re/boot_sdl_intro.md#portrait-submissions-between-the-first-two-pairings)

@@ -36,15 +36,22 @@ uint4 unpack_color(uint color) {
 }
 
 uint4 sample_texture(Command cmd, float2 uv) {
-    float2 pos = frac(uv) * float2(cmd.tex_width, cmd.tex_height) - 0.5;
+    // flags bit 3 mirrors V, bit 4 mirrors U: that axis repeats every two textures.
+    bool2 mirrored = bool2((cmd.flags & 16) != 0, (cmd.flags & 8) != 0);
+    float2 wrapped = mirrored ? frac(uv * 0.5) * 2 : frac(uv);
+    float2 pos = wrapped * float2(cmd.tex_width, cmd.tex_height) - 0.5;
     float2 floor_pos = floor(pos);
     uint2 w = uint2((pos - floor_pos) * 256 + 0.5);
     uint cross_weight = (w.x * w.y + 128) >> 8;
     uint4 weights = uint4(256 - w.x - (w.y - cross_weight),
                           w.x - cross_weight, w.y - cross_weight, cross_weight);
     uint2 mask = uint2(cmd.tex_width - 1, cmd.tex_height - 1);
-    uint2 lo = uint2(int2(floor_pos)) & mask;
-    uint2 hi = uint2(int2(floor_pos) + 1) & mask;
+    int2 first = int2(floor_pos), second = first + 1;
+    int2 size = int2(cmd.tex_width, cmd.tex_height);
+    first = mirrored && (first & size) != 0 ? ~first : first;
+    second = mirrored && (second & size) != 0 ? ~second : second;
+    uint2 lo = uint2(first) & mask;
+    uint2 hi = uint2(second) & mask;
     uint top = cmd.texture_base + lo.y * cmd.tex_width;
     uint bottom = cmd.texture_base + hi.y * cmd.tex_width;
     return (unpack_color(texels[top + lo.x]) * weights.x +

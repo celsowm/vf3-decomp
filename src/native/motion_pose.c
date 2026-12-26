@@ -97,7 +97,7 @@ int vf3_native_motion_row0(const int16_t fields[VF3_NATIVE_POSE_FIELDS],
 
 /* ---- the aim-record table (0x8C09EAF2's kind != 12 branch) ----
  *
- * The orchestration reads the actor byte at +0x420B and indexes the u32 table
+ * The orchestration reads the actor byte at +0x1FBF and indexes the u32 table
  * at 0x0C10DABC (r11 = *(u32 *)(table + byte * 4)); the aim_frame builders then
  * read their endpoints and ratios from the record r11 points at.  The table
  * and its five records are 1ST_READ constants, so they are carried here as

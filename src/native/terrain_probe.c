@@ -65,7 +65,7 @@ void vf3_native_terrain_probe(vf3_native_aim *a)
     if(!found){wr(a,f+24,1);wr(a,f+16,F(15));wr(a,f+20,F(15));}
     if(R(12)==13)R(14)|=4;
     else if(R(12)==11){
-        uint32_t spc=f-8;vf3_aim_set_u32(a,f-4,f+16);vf3_aim_set_u32(a,spc,f+28);
+        uint32_t spc=f-8;vf3_aim_set_u32(a,f-4,f+16);vf3_aim_set_u32(a,spc,f+24);
         R(15)=spc;R(5)=R(13);R(6)=spc+16;R(7)=spc+28;R(4)=spc+20;
         a->pr=0x0c0694f0u;vf3_native_terrain_ext(a);R(15)=f;
     }

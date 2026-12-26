@@ -4,6 +4,7 @@
 #include <string.h>
 
 #define ROUND_FRAMES       (99u * 60u)
+#define ROUNDS_TO_WIN      2
 #define ROUND_END_FRAMES   180u
 
 static vf3_native_round_result defeat(const vf3_native_fighter *fighter)
@@ -65,7 +66,7 @@ static void reset_round(vf3_native_fight *fight)
     /* ST01 actors open one world unit to either side of the centerline. */
     reset_round_fighter(&fight->player, 0.5f - 1.0f / VF3_NATIVE_RING_SCENE_WIDTH, 1, fight->health_limit);
     reset_round_fighter(&fight->cpu, 0.5f + 1.0f / VF3_NATIVE_RING_SCENE_WIDTH, -1, fight->health_limit);
-    fight->timer_frames = ROUND_FRAMES;
+    fight->timer_frames = fight->round_time_frames;
     fight->phase_frames = 0;
     fight->cpu_think_frames = 0;
     fight->cpu_move = 0;
@@ -95,6 +96,8 @@ void vf3_native_fight_init(vf3_native_fight *fight)
 {
     memset(fight, 0, sizeof *fight);
     fight->health_limit = 100;
+    fight->round_time_frames = ROUND_FRAMES;
+    fight->rounds_to_win = ROUNDS_TO_WIN;
     fight->cpu.fighter_kind = 7;
     fight->preview_units_per_ring_unit = 1.0f;
     begin_match(fight);
@@ -103,7 +106,8 @@ void vf3_native_fight_init(vf3_native_fight *fight)
 static void step_round_end(vf3_native_fight *fight, uint32_t input)
 {
     ++fight->phase_frames;
-    if (fight->player.rounds >= 2 || fight->cpu.rounds >= 2) {
+    if (fight->player.rounds >= fight->rounds_to_win ||
+        fight->cpu.rounds >= fight->rounds_to_win) {
         fight->phase = VF3_NATIVE_MATCH_END;
         fight->phase_frames = 0;
     } else if (fight->phase_frames >= ROUND_END_FRAMES || (input & VF3_NATIVE_START)) {

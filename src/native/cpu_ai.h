@@ -188,6 +188,10 @@ vf3_cpu_behaviour vf3_cpu_pressure;      /* 0x8C08D512 */
  * task. */
 void vf3_cpu_init(vf3_cpu_brain *brain, vf3_cpu_env *env);
 
+/* 0x8C08B730 alone: a task already running takes the difficulty row of
+ * env->setting and env->rank. */
+void vf3_cpu_load_odds(vf3_cpu_brain *brain, vf3_cpu_env *env);
+
 /* The first part of 0x8C08BB14: remember both sides' +0x224A. */
 void vf3_cpu_track(const vf3_cpu_brain *brain, const vf3_cpu_context *context,
                    vf3_cpu_env *env);

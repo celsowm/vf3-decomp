@@ -207,6 +207,13 @@ static raster_command *triangle(vf3_d3d11_raster *gpu, SDL_FPoint a, SDL_FPoint 
     return cmd;
 }
 
+void vf3_d3d11_raster_forget_textures(vf3_d3d11_raster *gpu)
+{
+    gpu->texture_count = 0;
+    gpu->texel_count = 0;
+    gpu->dirty_textures = true;
+}
+
 static bool add_texture(vf3_d3d11_raster *gpu, const vf3_fighter_texture *texture,
                          uint32_t *base)
 {
@@ -237,11 +244,13 @@ static bool add_texture(vf3_d3d11_raster *gpu, const vf3_fighter_texture *textur
 
 void vf3_d3d11_raster_triangle(vf3_d3d11_raster *gpu, const SDL_Vertex v[3],
     const float depth[3], const vf3_fighter_texture *texture,
-    bool ignore_alpha, bool translucent, bool receives_shadow)
+    bool ignore_alpha, bool translucent, bool receives_shadow,
+    unsigned mirror)
 {
     raster_command *cmd = triangle(gpu, v[0].position, v[1].position, v[2].position, DRAW);
     if (!cmd) return;
-    cmd->flags = (ignore_alpha ? 1 : 0) | (translucent ? 2 : 0) | (receives_shadow ? 4 : 0);
+    cmd->flags = (ignore_alpha ? 1 : 0) | (translucent ? 2 : 0) | (receives_shadow ? 4 : 0) |
+                 (mirror & 3u) << 3;
     float *positions[] = {cmd->a, cmd->b, cmd->c};
     float *uvs[] = {cmd->uv01, cmd->uv01 + 2, cmd->uv2};
     for (unsigned i = 0; i < 3; ++i) {

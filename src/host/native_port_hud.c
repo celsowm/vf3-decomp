@@ -124,10 +124,10 @@ static void life(const hud_view *hud, int health, int limit, bool right)
          (SDL_FRect){right ? 112.0f : 0.0f, (float)cell_y, 8, 24});
 }
 
-static void rounds(const hud_view *hud, int wins, bool right)
+static void rounds(const hud_view *hud, int wins, int count, bool right)
 {
     /* 0x8C080D14 uses cells 0x4128..0x412B at two-cell intervals. */
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < count; ++i)
         tile(hud, (float)(right ? 288 + 16 * i : 192 - 16 * i), 56.0f,
              (SDL_FRect){488, (float)((right ? 440 : 408) - (i < wins ? 16 : 0)), 16, 16});
 }
@@ -176,8 +176,8 @@ void vf3_port_hud_status(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Texture
         tile(&hud, 16, 56, names[0]);
     if (names[1].w > 0)
         tile(&hud, 432, 56, names[1]);
-    rounds(&hud, fight->player.rounds, false);
-    rounds(&hud, fight->cpu.rounds, true);
+    rounds(&hud, fight->player.rounds, fight->rounds_to_win, false);
+    rounds(&hud, fight->cpu.rounds, fight->rounds_to_win, true);
     if (fight->phase == VF3_NATIVE_ROUND_END)
         round_result(&hud, fight->round_result);
 }
@@ -241,10 +241,51 @@ static void text(SDL_Renderer *r, int x, int y, int scale, const char *s)
     }
 }
 
+static void centred(SDL_Renderer *r, int width, int y, int scale, const char *s)
+{
+    text(r, (width - (int)SDL_strlen(s) * 6 * scale) / 2, y, scale, s);
+}
+
+/* Between the matches of the arcade run.  The order of fights is retail; these
+ * screens are the port's. */
+static void arcade_screen(SDL_Renderer *r, const vf3_arcade_run *run, int width)
+{
+    const char *title = "", *hint = "";
+    char line[32] = "";
+    switch (run->screen) {
+    case VF3_ARCADE_WON:
+        title = "YOU WIN";
+        SDL_snprintf(line, sizeof line, "NEXT STAGE %u", run->fight + 1u);
+        hint = "ENTER TO GO ON";
+        break;
+    case VF3_ARCADE_CONTINUE:
+        title = "CONTINUE";
+        SDL_snprintf(line, sizeof line, "%u", vf3_arcade_continue_count(run));
+        hint = "ENTER TO CONTINUE - X FOR MAIN MENU";
+        break;
+    case VF3_ARCADE_GAME_OVER:
+        title = "GAME OVER";
+        hint = "ENTER FOR MAIN MENU";
+        break;
+    case VF3_ARCADE_ENDED:
+        title = run->won ? "CONGRATULATIONS" : "THE END";
+        SDL_snprintf(line, sizeof line, "%s", run->won ? "ALL STAGES CLEAR" : "DURAL ESCAPED");
+        hint = "ENTER FOR MAIN MENU";
+        break;
+    default:
+        return;
+    }
+    color(r, 255, 222, 153, 255);
+    centred(r, width, 200, 5, title);
+    centred(r, width, 255, 3, line);
+    color(r, 242, 238, 218, 255);
+    centred(r, width, 300, 2, hint);
+}
+
 void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *hud, SDL_Texture *hud_font,
                       const vf3_native_fight *fight, const SDL_FRect names[2],
                       const char *const labels[2], unsigned fps, int width, int height,
-                      bool main_menu)
+                      bool main_menu, const vf3_arcade_run *arcade)
 {
     SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
     vf3_port_hud_status(r, hud, hud_font, fight, names,
@@ -264,6 +305,9 @@ void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *hud, SDL_Texture *hud_font,
         color(r, 242, 238, 218, 255);
         text(r, 310, 514, 2, fight->round_result == VF3_NATIVE_RESULT_DRAW
              ? "ENTER OR WAIT TO REPLAY ROUND" : "ENTER OR WAIT FOR NEXT ROUND");
+    } else if (arcade && arcade->screen != VF3_ARCADE_OFF &&
+               arcade->screen != VF3_ARCADE_FIGHTING) {
+        arcade_screen(r, arcade, width);
     } else if (fight->phase == VF3_NATIVE_MATCH_END) {
         color(r, 255, 222, 153, 255);
         text(r, fight->player.rounds > fight->cpu.rounds ? 359 : 365, 220, 5,
@@ -275,6 +319,12 @@ void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *hud, SDL_Texture *hud_font,
     } else {
         color(r, 221, 219, 202, 255);
         text(r, 144, 514, 2, "ARROWS MOVE   Z PUNCH   X KICK   C GUARD   V THROW   R RESTART");
+    }
+    if (arcade && arcade->screen == VF3_ARCADE_FIGHTING) {
+        char line[24];
+        SDL_snprintf(line, sizeof line, "STAGE %u", arcade->fight);
+        color(r, 255, 222, 153, 255);
+        centred(r, width, 112, 2, line);
     }
 }
 

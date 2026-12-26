@@ -38,6 +38,7 @@ typedef struct {
     const float *key_light; /* world light of the fighters; NULL = preview light */
     uint8_t *receiver; /* opaque pixels that take shadows */
     bool receiving;    /* the meshes drawn now are shadow receivers */
+    uint8_t mirror;    /* TSP flip bits of the mesh drawn now: 1 = V, 2 = U */
 } vf3_fighter_raster;
 
 typedef struct {
@@ -90,6 +91,8 @@ int vf3_fighter_view_init_faces(SDL_Renderer *renderer, const void *pol_data, ui
 int vf3_fighter_raster_init(SDL_Renderer *renderer, int width, int height,
                             vf3_fighter_raster *raster);
 bool vf3_fighter_raster_enable_gpu(SDL_Renderer *renderer, vf3_fighter_raster *raster);
+/* Call after freeing views and before drawing their replacements. */
+void vf3_fighter_raster_forget_textures(vf3_fighter_raster *raster);
 void vf3_fighter_raster_clear(vf3_fighter_raster *raster);
 /* The registers at TA `ta` once the demo starts fading to white, or NULL while
  * the opening still uses its usual fog. */

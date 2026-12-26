@@ -16,6 +16,16 @@ Every part of the CPU AI is now readable C, and the original engine inside
 `vf3port` calls it in place of the translated CPU task: equal RAM on every one
 of 7200 compared frames. Details: [cpu_ai_recon](re/cpu_ai_recon.md).
 
+## Normal Mode ladder in vf3port (2026-12-25)
+
+Nine fights as in retail: eight opponents by lot and then Dural, their costumes,
+stages and CPU level, three 30-second rounds, continue after a loss. Matches run
+in the original engine from 156 local snapshots (twelve players by thirteen
+opponents). The screens between matches are previews; endings, name entry,
+and some second-colour headwear are missing. Dural is drawn with her retail
+environment-mapped metal texture. Details:
+[port_engine](re/port_engine.md).
+
 ## One executable: the retail fight tick and CPU AI inside vf3port (2026-12-25)
 
 `vf3port` hands Akira against Pai in Normal Mode to the translated retail tick
@@ -1529,3 +1539,11 @@ remaining work. The campaign continues beyond this checkpoint.
 - [ ] MT*.BIN motion table parser + model/animation linkage
 - [ ] src/: AICA ADPCM module + DTPK loader as first clean-room port units
 - [ ] Ghidra: CFG-aware splitter for DSGLH regions (replaces prologue sweep)
+
+## 2026-12-25: four readable ports corrected
+
+Akira's arms spreading on hit reactions came from a misread literal in
+`pose_orchestration`; `hitbox_overlap`, `terrain_probe` and `steer_flags` had errors
+too.  Found
+by running the engine with and without the readable table, now
+`tools/readable_diff.py`.  See docs/re/port_engine.md.

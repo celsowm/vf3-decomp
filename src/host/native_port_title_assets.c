@@ -16,20 +16,40 @@ static const char *const title_motion_packs[TITLE_PAIR_COUNT] = {
     "MTJACSUI.BIN", "MTRIKPAI.BIN", "MTJEFTOU.BIN",
 };
 
+/* Every costume of the disc.  The opening shows the twelve with its own
+ * motion pair (title_cast_mask); the others are drawn only in fights.  Dural
+ * has one set of rigid parts, from slot 6, and no head, face or hands. */
 const title_costume title_costumes[TITLE_COSTUME_COUNT] = {
     [0]  = {"AKI", 0,  0, 50, 0x41a},
-    [20] = {"WO2", 7,  0, 50, 0x5c8},
-    [4]  = {"LAU", 4,  1, 50, 0x956},
-    [15] = {"SA2", 2,  1, 50, 0x3f5},
-    [11] = {"AIK", 11, 2, 64, 0x2a9},
-    [16] = {"KA2", 3,  2, 50, 0x953},
     [1]  = {"JAC", 1,  3, 50, 0x954},
-    [21] = {"SU2", 8,  3, 50, 0x177},
-    [12] = {"RIK", 12, 4, 50, 0x70c},
-    [19] = {"PA2", 6,  4, 50, 0x952},
+    [2]  = {"SAR", 2,  0, 50, 0x3f5},
+    [3]  = {"KAG", 3,  0, 50, 0x953},
+    [4]  = {"LAU", 4,  1, 50, 0x956},
+    [5]  = {"JEF", 5,  0, 50, 0x955},
+    [6]  = {"PAI", 6,  0, 50, 0x952},
+    [7]  = {"WOL", 7,  0, 50, 0x5c8},
+    [8]  = {"SUI", 8,  0, 50, 0x177},
+    [9]  = {"DUR", 9,  0, TITLE_DURAL_BODY_START, 0x41a},
     [10] = {"TOU", 10, 5, 50, 0x40c},
+    [11] = {"AIK", 11, 2, 64, 0x2a9},
+    [12] = {"RIK", 12, 4, 50, 0x70c},
+    [13] = {"AK2", 0,  0, 50, 0x41a},
+    [14] = {"JA2", 1,  0, 50, 0x954},
+    [15] = {"SA2", 2,  1, 50, 0x3f5},
+    [16] = {"KA2", 3,  2, 50, 0x953},
+    [17] = {"LA2", 4,  0, 50, 0x956},
     [18] = {"JE2", 5,  5, 50, 0x955},
+    [19] = {"PA2", 6,  4, 50, 0x952},
+    [20] = {"WO2", 7,  0, 50, 0x5c8},
+    [21] = {"SU2", 8,  3, 50, 0x177},
+    [22] = {"DU2", 9,  0, TITLE_DURAL_BODY_START, 0x41a},
+    [23] = {"AI2", 11, 0, 64, 0x2a9},
+    [24] = {"TO2", 10, 0, 50, 0x40c},
+    [25] = {"RI2", 12, 0, 50, 0x70c},
 };
+static const uint32_t title_cast_mask =
+    (1u << 0) | (1u << 1) | (1u << 4) | (1u << 10) | (1u << 11) | (1u << 12) |
+    (1u << 15) | (1u << 16) | (1u << 18) | (1u << 19) | (1u << 20) | (1u << 21);
 
 uint32_t vf3_title_head_word(const unsigned char *record)
 {
@@ -427,6 +447,15 @@ static bool load_title_model(SDL_Renderer *renderer, const vf3_asset_pack *pack,
     vf3_port_assets_release(assets, SDL_arraysize(assets));
     if (!loaded)
         SDL_SetError("cannot load %s and %s", pol, tex);
+    if (loaded && title_costumes[costume].kind == TITLE_DURAL_KIND) {
+        /* Retail draws the whole of Dural in her own 64x64 texture, environment
+         * mapped from the normals, including the meshes whose file names no
+         * texture (docs/re/port_engine.md). */
+        for (uint32_t i = 0; i < view->scene.mesh_count; ++i) {
+            view->scene.meshes[i].texture_index = 0;
+            view->scene.meshes[i].normal_texcoord = 1;
+        }
+    }
     return loaded;
 }
 
@@ -437,7 +466,8 @@ bool vf3_port_costume_load(SDL_Renderer *renderer, const vf3_asset_pack *pack,
     if (costume >= TITLE_COSTUME_COUNT || !title_costumes[costume].suffix)
         return SDL_SetError("invalid fighter costume %u", costume);
     if (!load_title_model(renderer, pack, raster, costume, true, fight_cloth, 0, &view->body) ||
-        !load_title_model(renderer, pack, raster, costume, false, false, face_mask, &view->head))
+        (title_costumes[costume].kind != TITLE_DURAL_KIND &&
+         !load_title_model(renderer, pack, raster, costume, false, false, face_mask, &view->head)))
         return false;
     view->capacity = (size_t)view->body.scene.mesh_count + view->head.scene.mesh_count;
     view->draws = calloc(view->capacity, sizeof *view->draws);
@@ -475,7 +505,7 @@ bool vf3_title_load_cast(SDL_Renderer *renderer, const vf3_asset_pack *pack,
             face_masks[faces[at]] |= 1u << faces[at + 1];
     }
     for (size_t i = 0; i < SDL_arraysize(title_costumes); ++i) {
-        if (!title_costumes[i].suffix)
+        if (!(title_cast_mask & (UINT32_C(1) << i)))
             continue;
         if (!vf3_port_costume_load(renderer, pack, raster, (unsigned)i, face_masks[i], false,
                                    &cast->costumes[i]) ||

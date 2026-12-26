@@ -15,6 +15,7 @@
 #define ACTOR_BYTES    0x23A8u
 #define PLAYER_PAD     0x0C29B99Du /* player one's buttons for the tick */
 #define FIGHT_GBR      0x0C16B880u
+#define FIGHT_NUMBER   0x0C29BCEFu /* the arcade fight, from 1 */
 
 struct vf3_port_engine {
     uint8_t *ram, *start; /* the running image and the snapshot's */
@@ -22,10 +23,25 @@ struct vf3_port_engine {
     uint32_t actors[2];   /* offsets into ram */
     vf3_native_frame frame;
     bool stopped, translated;
+    unsigned fight_number; /* 0: the snapshot's */
     vf3_native_tick_result result;
 };
 
 static uint32_t offset_of(uint32_t address) { return (address & 0x1FFFFFFFu) - VF3_NATIVE_RAM_BASE; }
+
+static void apply_fight_number(vf3_port_engine *engine)
+{
+    if (!engine->fight_number)
+        return;
+    engine->ram[offset_of(FIGHT_NUMBER)] = (uint8_t)engine->fight_number;
+    vf3_port_engine_ai_reload();
+}
+
+void vf3_port_engine_fight_number(vf3_port_engine *engine, unsigned number)
+{
+    engine->fight_number = number;
+    apply_fight_number(engine);
+}
 
 void vf3_port_engine_restart(vf3_port_engine *engine)
 {
@@ -33,6 +49,7 @@ void vf3_port_engine_restart(vf3_port_engine *engine)
     vf3_native_set_xf(engine->xf);
     vf3_native_frame_init(&engine->frame, engine->ram);
     engine->stopped = false;
+    apply_fight_number(engine);
 }
 
 vf3_port_engine *vf3_port_engine_load(const char *snapshot_path)
@@ -110,6 +127,11 @@ bool vf3_port_engine_step(vf3_port_engine *engine, uint8_t pad)
             engine->result.failed_pc, engine->result.unowned_calls, engine->result.first_unowned);
     engine->stopped = true;
     return false;
+}
+
+uint8_t vf3_port_engine_stage(const vf3_port_engine *engine)
+{
+    return engine->ram[offset_of(0x0C29B880u)];
 }
 
 void vf3_port_engine_read(const vf3_port_engine *engine, unsigned actor,

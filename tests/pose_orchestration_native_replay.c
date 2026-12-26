@@ -216,7 +216,7 @@ static void seed_common(uint8_t kind, uint8_t sel)
 
     /* the actor control fields the driver reads */
     w8(OBJ + 97u, kind);                 /* the kind index */
-    w8(OBJ + 0x420Bu, sel);              /* the code-block selector */
+    w8(OBJ + 0x1FBFu, sel);              /* the code-block selector */
     w16(OBJ + 30u, 0x0600u);             /* yaw (root_orientation) */
     w16(OBJ + 0x1F50u, 0x1000u);         /* root fields[0] Rz */
     w16(OBJ + 0x1F52u, 0x2000u);         /* root fields[1] Ry */
