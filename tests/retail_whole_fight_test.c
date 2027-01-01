@@ -8,7 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { FRAMES = 1200, FIGHTER_BYTES = 0x23A8, HANDS = 0x20C8, HANDS_END = 0x2230 };
+enum { FRAMES = 900, ROUND = 960, /* the shortest round of the options */
+       FIGHTER_BYTES = 0x23A8, HANDS = 0x20C8, HANDS_END = 0x2230 };
 
 static uint32_t word(const uint8_t *ram, uint32_t address)
 {
@@ -79,7 +80,7 @@ int main(int argc, char **argv)
         uint8_t pads[2] = { 0, 0 };
         unsigned left[2] = { 0, 0 }, health[2] = { 200, 200 }, last[2] = { 0, 0 };
         if (rig_open(&rig, assets, pack, kinds[0], kinds[1]) || !vf3_retail_fight_load(fight, &files)) return 1;
-        vf3_retail_fight_round(fight, kinds, kinds, 1800);
+        vf3_retail_fight_round(fight, kinds, kinds, ROUND);
         const uint8_t *ours = vf3_retail_fight_memory(fight)->ram;
         bad += compare(ours, &rig);
         for (unsigned i = 0; i < FRAMES && !bad; ++i) {

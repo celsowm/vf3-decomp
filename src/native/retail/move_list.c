@@ -52,6 +52,7 @@ typedef struct {
     const uint8_t *program, *mothead;
     size_t program_size, mothead_size;
     vf3_move now;                /* the steps on the way here */
+    unsigned fighter;
     uint64_t *seen;
     unsigned seen_count;
     /* What is found goes to one of these. */
@@ -166,6 +167,17 @@ static void note_test(vf3_move_step *step, uint8_t opcode, uint32_t operand)
     case 0x27: step->not_facing |= 0x80000000u >> (operand & 31u); break;
     case 0x30: step->farther = number; break;
     case 0x31: step->nearer = number; break;
+    case 0x28:
+        if (operand == 0x1D) step->running = true;
+        else step->unknown = true;
+        break;
+    case 0x29: if (operand != 0x0B) step->unknown = true; break;
+    case 0x2A: step->other_does |= 0x80000000u >> (operand & 31u); break;
+    case 0x2C: step->reverses |= 0x80000000u >> (operand & 31u); break;
+    case 0x39: step->drinks = (uint8_t)operand; break;
+    case 0x40: step->own_wall = true; break;
+    case 0x42: step->other_wall = true; break;
+    case 0x3E: step->against = 0x80000000u >> (operand & 31u); break;
     case 0x24:
         if (operand == 8u) step->crouching = true;
         else step->unknown = true;
@@ -193,9 +205,39 @@ static unsigned plainness(const vf3_move *move)
         score += 4u * buttons + step->buttons / 4u;
         score += (step->unknown ? 300u : 0) + (step->not_ways ? 2u : 0);
         score += (step->facing & 0x7FFFFFFFu ? 20u : 0) + (step->not_facing ? 30u : 0);
+        score += (step->against ? 50u : 0) + (step->running ? 200u : 0) + step->drinks;
+        score += step->own_wall || step->other_wall ? 200u : 0;
         score += (step->nearer > 0 ? 20u : 0) + (step->farther > 0 ? 20u : 0);
     }
     return score;
+}
+
+/* The blows of a throw are timed commands (operation 8) of the motion it puts
+ * the other fighter in.  The lengths are fighter_script.c's. */
+static uint16_t throw_blows(const walk *w, uint16_t motion)
+{
+    static const uint8_t lengths[0x2E] = {
+        0, 3, 3, 13, 7, 4, 4, 4, 4, 4, 11, 10, 7, 4, 4, 7, 4, 4, 4, 7, 5, 7, 4, 5, 6, 28, 3, 4, 4,
+        4, 4, 4, 8, 12, 5, 5, 5, 4, 4, 7, 7, 10, 5, 5, 3, 5
+    };
+    uint32_t offset;
+    unsigned damage = 0;
+    const size_t entry = 4u * (size_t)(motion - 1u);
+    if (!motion || entry + 4u > w->mothead_size) return 0;
+    memcpy(&offset, w->mothead + entry, 4);
+    size_t at = (size_t)offset + 12u;
+    while (at + 28u < w->mothead_size && w->mothead[at] && w->mothead[at] != 8u) {
+        const uint32_t length = w->mothead[at] < 23u ?
+            read_bytes(w, DATA_SIZES + w->mothead[at], 1) : 0;
+        if (!length) return 0;
+        at += length;
+    }
+    if (at >= w->mothead_size || w->mothead[at] != 8u) return 0;
+    for (++at; at + 28u < w->mothead_size; at += lengths[w->mothead[at]]) {
+        if (w->mothead[at] >= sizeof lengths || !lengths[w->mothead[at]]) break;
+        if (w->mothead[at] == 8u) damage += w->mothead[at + 3u];
+    }
+    return (uint16_t)damage;
 }
 
 /* Frames, damage and whether it throws, from the motion's own commands. */
@@ -218,7 +260,10 @@ static void motion_data(const walk *w, vf3_move *move)
         } else if (data[0] == 4) {
             move->damage = (uint16_t)(move->damage + data[3]);
         } else if (data[0] == 5) {
+            /* the other one's motion, then the damage as it ends */
             move->throws = true;
+            move->damage = (uint16_t)(move->damage + data[3] +
+                                      throw_blows(w, (uint16_t)(data[1] | data[2] << 8)));
         }
         at += length;
     }
@@ -240,6 +285,7 @@ static void found(walk *w, uint32_t word, int32_t pad)
     if (pad < 0) step->unknown = true;
     step->buttons = pad < 0 ? 0 : (uint8_t)pad & 15u;
     step->context = pad < 0 ? 0 : (uint8_t)(pad >> 8);
+    step->let_go = pad >= 0 && (pad & 0x2Fu) == 0x26u;
     motion_data(w, &move);
     if (w->wanted < 0 && !move.damage && !move.throws) return;
     int i;
@@ -250,6 +296,17 @@ static void found(walk *w, uint32_t word, int32_t pad)
         }
     }
     if (w->count < w->limit) w->moves[w->count++] = move;
+}
+
+/* The counters of a held fighter depend on the motion it is held in, and
+ * Taka-Arashi, too big for the usual ones, has others. */
+static bool held_motion(const walk *w, const tested *t, uint16_t motion)
+{
+    enum { TAKA = 12 };
+    const bool usual = motion == 0x37A || motion == 0x3F2 || motion == 0x4D2;
+    const bool heavy = motion == 0x5DA || motion == 0x5C9 || motion == 0x5E1;
+    if (!t->replaced || !(usual || heavy)) return true;
+    return heavy == (w->fighter == TAKA);
 }
 
 static void visit(walk *w, uint32_t pc, tested code, uint64_t tests, uint64_t before, unsigned depth)
@@ -272,8 +329,10 @@ static void visit(walk *w, uint32_t pc, tested code, uint64_t tests, uint64_t be
         case REQUEST:
             if (in->length == 5) found(w, last, code.pad);
             return;
-        case MAYBE:
-            found(w, last, code.pad);
+        case MAYBE: /* 4E only against some fighters, 53 only by some */
+            if (opcode == 0x4E) step->against = operand;
+            if (opcode == 0x4E || operand & 0x80000000u >> w->fighter) found(w, last, code.pad);
+            *step = saved;
             pc = next;
             continue;
         case JUMP:
@@ -293,6 +352,7 @@ static void visit(walk *w, uint32_t pc, tested code, uint64_t tests, uint64_t be
             if (now->step_count < VF3_MOVE_STEPS && code.pad >= 0) {
                 step->buttons = (uint8_t)code.pad & 15u;
                 step->context = (uint8_t)(code.pad >> 8);
+                step->let_go = (code.pad & 0x2Fu) == 0x26u;
                 now->steps[now->step_count++] = (vf3_move_step){0};
                 visit(w, last, (tested){ .value = -1, .pad = -1 }, 1u,
                       mix(mix(before, tests), (uint32_t)code.pad), depth + 1u);
@@ -303,7 +363,7 @@ static void visit(walk *w, uint32_t pc, tested code, uint64_t tests, uint64_t be
             continue;
         case BRANCH:
             if (opcode == 0x16) {
-                if (narrow(&other, (uint16_t)operand))
+                if (held_motion(w, &code, (uint16_t)operand) && narrow(&other, (uint16_t)operand))
                     visit(w, last, other, tests, before, depth + 1u);
                 *step = saved;
                 if (!exclude(&code, (uint16_t)operand)) return;
@@ -354,6 +414,7 @@ static int list(walk w, unsigned fighter)
     if (fighter >= FIGHTERS || !w.program || !w.mothead || w.limit < 0 ||
         !read_bytes(&w, SCRIPTS + 4u * fighter, 4))
         return -1;
+    w.fighter = fighter;
     w.seen = calloc(SEEN_SIZE, sizeof *w.seen);
     if (!w.seen) return -1;
     for (unsigned i = 0; i < (fighter == SHUN ? 3u : 1u); ++i) {

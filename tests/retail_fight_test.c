@@ -349,7 +349,7 @@ int main(int argc, char **argv)
     const unsigned seed = argc > 6 ? (unsigned)atoi(argv[6]) : 1u;
     static retail_rig rig;
     shadow s = { 0 };
-    if (rig_load(&rig, assets, pack)) return 1;
+    if (rig_load(&rig, assets, pack, 8)) return 1;
     if (shadow_open(&s, &rig, cases, sizeof cases / sizeof *cases)) return 1;
     const int stopped = shadow_play(&s, first, second, frames, seed, force);
     printf("%s %u-%u, %u frames\n", pack, first, second, rig.frame);

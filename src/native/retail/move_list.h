@@ -19,12 +19,21 @@ enum { VF3_WAY_DOWN = 1, VF3_WAY_UP = 2, VF3_WAY_FORWARD = 4, VF3_WAY_BACK = 8,
 typedef struct {
     uint8_t ways[VF3_MOVE_WAYS], way_count;
     uint8_t buttons;     /* P 1, K 2, G 4, E 8, as the pad has them */
-    uint8_t context;     /* 0 standing; 1 to 4 leaving another motion */
+    uint8_t context;     /* 0 standing; 1 and 2 crouching for a high and a low
+                          * jump, 3 and 4 in the air of one, 5 running,
+                          * 6 holding the opponent, 7 held by them */
     uint8_t not_ways;    /* directions the lever must not hold */
     bool crouching;      /* from a crouch */
+    bool running;
+    bool let_go;         /* K+G with G let go at once */
+    bool own_wall, other_wall; /* one of them has a wall at the back or side */
+    uint8_t drinks;      /* Shun Di: at least this many */
+    uint32_t other_does; /* flags the opponent's motion must have */
+    uint32_t reverses;   /* attacks it catches, bits of the opponent's motion */
     bool unknown;        /* has a test this reader does not explain */
     uint32_t facing, not_facing; /* tests on the pair, bit 31 - n of the situation */
     float nearer, farther;       /* distance limits, 0 for none */
+    uint32_t against;    /* only these opponents, bit 31 - n for fighter n; 0 for all */
 } vf3_move_step;
 
 typedef struct {

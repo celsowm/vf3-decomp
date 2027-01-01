@@ -665,6 +665,16 @@ if(NOT MSVC)
     target_link_libraries(retail_fight_test PRIVATE m)
 endif()
 
+# Every attack and throw of every fighter with the pad, then compared in both:
+# retail_moves_test extract/gamedata [FIGHTER|all [OPPONENT|all [TRIES [check]]]]
+add_executable(retail_moves_test
+    tests/retail_moves_test.c tests/retail_shadow.c tests/retail_rig.c tests/sh4_runner.c)
+target_include_directories(retail_moves_test PRIVATE tests src/native src)
+target_link_libraries(retail_moves_test PRIVATE vf3retailfight)
+if(NOT MSVC)
+    target_link_libraries(retail_moves_test PRIVATE m)
+endif()
+
 # Whole fights by each of the two, with the same pads.
 add_executable(retail_whole_fight_test
     tests/retail_whole_fight_test.c tests/retail_shadow.c tests/retail_rig.c tests/sh4_runner.c)

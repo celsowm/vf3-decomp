@@ -27,11 +27,12 @@ typedef struct {
     size_t mothead_size, pack_size;
 } retail_rig;
 
-/* Returns 0 when everything loaded and both fighters were created. */
+/* Returns 0 when everything loaded and both fighters were created.  The ring
+ * is stage 8's, which has no walls. */
 int rig_open(retail_rig *rig, const char *assets, const char *pack,
              unsigned first, unsigned second);
 /* The same in two steps: the files once, then as many rounds as wanted. */
-int rig_load(retail_rig *rig, const char *assets, const char *pack);
+int rig_load(retail_rig *rig, const char *assets, const char *pack, unsigned stage);
 int rig_round(retail_rig *rig, unsigned first, unsigned second);
 /* One frame with these pads (+0x1B80); 0 when the original code came back. */
 int rig_frame(retail_rig *rig, unsigned pad0, unsigned pad1);

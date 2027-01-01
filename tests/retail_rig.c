@@ -6,8 +6,7 @@
 
 enum {
     TASK_BLOCKS = 0x0C250000, /* free memory for the tasks around the fighters */
-    STAGE = 8,
-    GROUND = 0x0CBCE800, /* ST08.CLI: the ring's outline grid and heights */
+    GROUND = 0x0CBCE800, /* STxx.CLI: the ring's outline grid and heights */
     OUTLINES = 0x0C119B78, /* halves: how far before this each stage's walls are */
     STAGE_RECORDS = 0x0C110B88, /* 0x40 bytes each, the flags first */
     PHASE_FIGHT = 0x00400000,
@@ -103,12 +102,12 @@ static void settle_blend(sh4_runner *cpu, void *user)
 int rig_open(retail_rig *rig, const char *assets, const char *pack,
              unsigned first, unsigned second)
 {
-    return rig_load(rig, assets, pack) || rig_round(rig, first, second);
+    return rig_load(rig, assets, pack, 8) || rig_round(rig, first, second);
 }
 
 int rig_round(retail_rig *rig, unsigned first, unsigned second)
 {
-    sh4_write(&rig->cpu, 0x0C29BCC4u + 20, 1800, 4); /* the round clock */
+    sh4_write(&rig->cpu, 0x0C29BCC4u + 20, 960, 4); /* the round clock: the shortest option */
     place(rig, 0, first);
     place(rig, 1, second);
     for (unsigned side = 0; side < 2; ++side)
@@ -116,7 +115,7 @@ int rig_round(retail_rig *rig, unsigned first, unsigned second)
     return call(rig, RIG_CONTACT_FIRST, rig_word(rig, 0x0C29BBA0u), 0, 0);
 }
 
-int rig_load(retail_rig *rig, const char *assets, const char *pack)
+int rig_load(retail_rig *rig, const char *assets, const char *pack, unsigned stage)
 {
     /* each task block, by its pointer in the table at 0x0C29BB84 */
     static const uint32_t blocks[] = {
@@ -137,7 +136,8 @@ int rig_load(retail_rig *rig, const char *assets, const char *pack)
     if (load(rig, assets, "MOTHEAD.BIN", RIG_MOTHEAD, &rig->mothead_size)) return 1;
     if (load(rig, assets, pack, RIG_PACK, &rig->pack_size)) return 1;
 
-    if (load(rig, assets, "ST08.CLI", GROUND, &ground)) return 1;
+    snprintf(path, sizeof path, "ST%02X.CLI", stage);
+    if (load(rig, assets, path, GROUND, &ground)) return 1;
     sh4_write(cpu, 0x0C29BEB4u, GROUND + rig_word(rig, GROUND), 4);
     sh4_write(cpu, 0x0C1B9610u, GROUND + rig_word(rig, GROUND + 4), 4);
 
@@ -162,11 +162,11 @@ int rig_load(retail_rig *rig, const char *assets, const char *pack)
     sh4_write(cpu, 0x0C29BCC4u, 0x3B32674Fu, 4); /* gravity per frame */
     sh4_write(cpu, 0x0C29BD74u, 1, 4);
 
-    sh4_write(cpu, 0x0C29B880u, STAGE, 1);
+    sh4_write(cpu, 0x0C29B880u, stage, 1);
     sh4_write(cpu, rig_word(rig, 0x0C29BBA4u) + 0x3C4,
-              OUTLINES - sh4_read(cpu, OUTLINES + 2 * STAGE, 2), 4);
-    sh4_write(cpu, 0x0C29C160u, STAGE_RECORDS + 0x40 * STAGE, 4);
-    sh4_write(cpu, 0x0C29BD5Cu, rig_word(rig, STAGE_RECORDS + 0x40 * STAGE), 4);
+              OUTLINES - sh4_read(cpu, OUTLINES + 2 * stage, 2), 4);
+    sh4_write(cpu, 0x0C29C160u, STAGE_RECORDS + 0x40 * stage, 4);
+    sh4_write(cpu, 0x0C29BD5Cu, rig_word(rig, STAGE_RECORDS + 0x40 * stage), 4);
     return 0;
 }
 

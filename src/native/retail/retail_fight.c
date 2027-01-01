@@ -14,6 +14,7 @@ enum {
     OUTLINES = 0x0C119B78,     /* halves: how far before this each stage's walls are */
     STAGE_RECORDS = 0x0C110B88, /* 0x40 bytes each, the flags first */
     WIN_ROWS = 0x0C102E34,     /* six rows, a motion for each character */
+    ROUND_OPTION = 0x0C11E50E, ROUND_LENGTHS = 0x0C10BDBC, /* in 64 frames */
     GRAVITY = 0x3B32674F,      /* per frame, a float */
     PHASE_FIGHT = 0x00400000,
     PHASE_OVER = 0x00200000,
@@ -27,6 +28,7 @@ struct vf3_retail_fight {
     vf3_retail g;
     size_t mothead_size;
     vf3_move_env input;
+    unsigned ticks; /* of the whole round */
     int winner;
     unsigned choice;
     bool celebrated;
@@ -146,6 +148,7 @@ void vf3_retail_fight_round(vf3_retail_fight *fight, const uint8_t kinds[2],
     w32(g, G_PAUSE, 0);
     w32(g, 0x0C29BB64u, 0); /* nobody speaks */
     w32(g, G_CLOCK, ticks);
+    fight->ticks = ticks;
     place(g, 0, kinds[0], costumes[0]);
     place(g, 1, kinds[1], costumes[1]);
     create_fighter(g, FIGHTER_A);
@@ -186,8 +189,10 @@ static void read_pad(vf3_retail_fight *fight, uint32_t f, uint32_t other, uint32
     env->other = ram_at(g, other);
     env->game_flags = u32(g, G_PHASE);
     env->stage_flags = u32(g, G_STAGE_FLAGS);
-    env->clock = u32(g, G_CLOCK);
-    env->course = (uint16_t)u16(g, 0x0C11E50Eu);
+    /* The scripts only ask how long the round has been going, by the length of
+     * the option's rounds; these can be longer. */
+    env->course = (uint16_t)u16(g, ROUND_OPTION);
+    env->clock = (u32(g, ROUND_LENGTHS + 4u * env->course) << 6) - (fight->ticks - u32(g, G_CLOCK));
     env->wall_angle = wall_angle;
     env->user = fight;
     vf3_move_task(env, (uint16_t)u16(g, u32(g, G_VIEW) + F_ANGLE));

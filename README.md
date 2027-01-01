@@ -63,10 +63,13 @@ Fights run on ST01, ST02, ST04 through ST09, and ST0B through ST0F with the
 game's own rules, in readable C (`src/native/retail`): commands, motions,
 hits, guards, falls, throws, ring edges and the CPU opponent. It reads the
 tables of the user's disc and answers like the original, frame by frame;
-`retail_fight_test` and `retail_whole_fight_test` compare both. The combat
-camera follows the fighters over the stage mesh. The stage's music, the
-effects, the fighters' voices and the announcer play from the disc's own sound
-banks, by the game's own numbers; reverb is not rendered.
+`retail_fight_test` and `retail_whole_fight_test` compare both.
+`retail_moves_test` goes through the move list instead: it does each attack
+and throw of the 13 with the pad, in the situations its script asks for, and
+then plays the same pads on the original. The combat camera follows the
+fighters over the stage mesh. The stage's music, the effects, the fighters'
+voices and the announcer play from the disc's own sound banks, by the game's
+own numbers; reverb is not rendered.
 `vf3music extract/gamedata` lists each fighter's stage track, and
 `vf3music extract/gamedata lion lion.wav` exports one from the disc's files.
 

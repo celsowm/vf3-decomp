@@ -132,17 +132,36 @@ static float command(const canvas *c, float x, float y, const vf3_move *move)
             x = icon(c, x, y, button_cells[b][0], button_cells[b][1]);
             first = false;
         }
+        if (step->let_go) x = write(c, x + 2, y + 2, 1e9f, "let G go");
     }
     return x;
 }
 
 static const char *condition(const vf3_move *move)
 {
-    enum { FACING = 0x80000000u, FACED = 0x40000000u, CLOSE = 0x00800000u };
+    enum { TURNED = 0x80000000u, DOWN = 0x04000000u, LOW = 0x00100000u,
+           CLOSE = 0x00800000u, BEHIND = 0x00200000u, BESIDE = 0x00003800u,
+           LOW_FRONT = 0x00400000u, LOW_BEHIND = 0x00040000u, LOW_BESIDE = 0x00000300u };
     const vf3_move_step *step = &move->steps[0];
-    if (step->context) return step->context == 7 ? "in a hold" : "leaving a motion";
-    if (step->not_facing & FACING) return "back turned";
-    if (move->throws && step->not_facing & FACED) return "from behind";
+    static const char *const contexts[] = {"to a high jump", "to a low jump", "in the air",
+                                           "in the air", "running", "holding them",
+                                           "held by them"};
+    if (step->context && step->context <= 7) return contexts[step->context - 1];
+    if (step->running) return "running";
+    if (step->own_wall || step->other_wall) return "by a wall";
+    if (step->drinks) {
+        static char drinks[16];
+        SDL_snprintf(drinks, sizeof drinks, "%u drinks", step->drinks);
+        return drinks;
+    }
+    if (step->facing & TURNED) return "back turned";
+    if (step->facing & (DOWN | LOW)) return "on the ground";
+    if (move->throws && step->facing & LOW_FRONT) return "crouched";
+    if (move->throws && step->facing & LOW_BEHIND) return "crouched, behind";
+    if (move->throws && step->facing & LOW_BESIDE) return "crouched, side";
+    if (move->throws && step->facing & BEHIND) return "from behind";
+    if (step->against == 0x80000000u >> 12) return "on Taka";
+    if (move->throws && step->facing & BESIDE) return "from the side";
     if (step->nearer > 0) return "near";
     if (step->farther > 0) return "far";
     if (move->throws && step->facing & CLOSE) return "close";
@@ -187,12 +206,15 @@ void vf3_port_movelist_draw(const vf3_port_movelist *list, SDL_Renderer *rendere
         ink(&c, 120, 200, 220);
         write(&c, end + 6, y + 2, 738, condition(move));
         ink(&c, 255, 255, 255);
-        if (move->total) {
+        if (move->total == 0xFFFFu) {
+            SDL_snprintf(line, sizeof line, "%u/%u/-", move->startup, move->active);
+            write(&c, 742, y + 2, 866, line);
+        } else if (move->total) {
             SDL_snprintf(line, sizeof line, "%u/%u/%u", move->startup, move->active, move->total);
             write(&c, 742, y + 2, 866, line);
         }
         if (move->damage) SDL_snprintf(line, sizeof line, "%u", move->damage);
-        else SDL_snprintf(line, sizeof line, "throw");
+        else SDL_snprintf(line, sizeof line, "hold");
         write(&c, 868, y + 2, (float)width, line);
     }
     ink(&c, 150, 160, 190);
