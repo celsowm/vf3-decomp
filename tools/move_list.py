@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-IMAGE = ROOT / "extract" / "exe" / "1ST_READ.unsc.bin"
+IMAGE = ROOT / "extract" / "gamedata" / "1ST_READ.BIN"
 BASE = 0x0C010000
 TABLES = 0x0C0F3A88
 NAMES = ["Akira", "Jacky", "Sarah", "Kage", "Lau", "Jeffry", "Pai", "Wolf",

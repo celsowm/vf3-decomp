@@ -45,17 +45,44 @@ list of commands (sizes: table 0x0C10F658; handlers: 0x8C10F3A0).
 - Known commands come out right: Akira back, forward, forward + P+K (motion
   43, damage 80); Pai P, P, P, back + K (676).
 
+- Against a community command list (2027-01-01), twelve fighters without Dural:
+  981 of 1,716 entries agree in command, execution and active frames, 145 in
+  the command only and 70 in frames and damage only.  Of the 520 that match
+  nothing, 447 are rising attacks, whose contexts are not decoded.
+
+## Names
+
+The disc has no move names: text in every file and the 2D sheets that could be
+drawn were searched.  The names come from virtuafighter.com:
+
+```
+python tools/fetch_move_names.py                    # macOS, through Safari
+python tools/move_names_check.py --fighter Akira    # names against the disc
+```
+
+The saved lists are local evidence.  The comparison also explained command 24
+with operand 08: the entries written with a held down are the ones with that
+test, so it reads as "was crouching".
+
+## Following the data
+
+```
+python tools/record_field.py --from 0x8c0ad9d8 0x8c0ada66
+```
+
+lists the code that uses what the attack command (04) stores in the fighter.
+The blocks between 0x8C074800 and 0x8C076400 are the first candidates for the
+hit resolution; they have not been read yet.
+
 ## Readable C
 
 `src/native/move_script.c` is the interpreter and its wrappers;
 `src/native/move_task.c` is 0x8C076BFA: which script runs, the 64-entry input
-history, and the walk, crouch or stand asked for when nothing matches.  Inside
-the original engine `vf3port` runs them for both fighters in place of the
-translation (`src/host/native_port_engine_moves.c`, hooked on the pair step
-0x8C076B92), so the twelve fighters have all their moves there
-(`docs/re/port_engine.md`).  The port's own fight does not use them yet.
+history, and the walk, crouch or stand asked for when nothing matches.  The
+port's fight does not use them yet.
 
-Checked on 2026-12-25, against the translation:
+Checked on 2026-12-25 against the translation, which has since been removed
+with these tests:
 
 - `vf3movescript`: 400,000 random cases, no difference; 11/11 mutations caught.
 - `vf3movetask`: 400,000 random cases, no difference; 29/29 mutations caught.

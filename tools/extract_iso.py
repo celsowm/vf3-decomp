@@ -8,8 +8,17 @@ Outputs:
   extract/gamedata/<files>
   extract/ip/IP.BIN            (from track 3, sectors 0-15)
   docs/files.md                (manifest: name, LBA, size, sha1)
+
+    python tools/extract_iso.py [track3.bin] [--only PATTERN ...]
+
+Without a track it looks in rom/.  With --only, just the matching files are
+written and the manifests are left alone:
+
+    python tools/extract_iso.py track03.bin --only "MT*.BIN" "ROB_*"
 """
+import argparse
 import csv
+import fnmatch
 import hashlib
 import os
 import struct
@@ -26,11 +35,13 @@ DATA_OFF = 16          # Mode1: 12 sync + 3 addr + 1 mode, then 2048 user bytes
 GD_BASE = 45000        # high-density area starts at GD-ROM LBA 45000
 
 
-def find_track(pattern):
-    for f in os.listdir(ROM_DIR):
-        if pattern.lower() in f.lower():
+def find_track():
+    names = sorted(os.listdir(ROM_DIR)) if os.path.isdir(ROM_DIR) else []
+    for f in names:
+        if f.lower().endswith(".bin") and ("track 3" in f.lower()
+                                           or "track03" in f.lower()):
             return os.path.join(ROM_DIR, f)
-    raise FileNotFoundError(pattern)
+    raise SystemExit("no track 3 in rom/; pass its path")
 
 
 def read_sector(f, lba):
@@ -54,7 +65,7 @@ def parse_dir_record(data, p):
     return lba, size, flags, name, l
 
 
-def walk_dir(f, lba, size, out_prefix, rows):
+def walk_dir(f, lba, size, out_prefix, rows, only=None):
     remaining = size
     base = lba
     while remaining > 0:
@@ -66,8 +77,9 @@ def walk_dir(f, lba, size, out_prefix, rows):
             if r_name not in ("\x00", "\x01"):  # skip . and ..
                 if r_flags & 0x02:
                     os.makedirs(os.path.join(OUT_GAME, out_prefix, r_name), exist_ok=True)
-                    walk_dir(f, r_lba, r_size, os.path.join(out_prefix, r_name), rows)
-                else:
+                    walk_dir(f, r_lba, r_size, os.path.join(out_prefix, r_name), rows, only)
+                elif not only or any(fnmatch.fnmatch(r_name.split(";")[0].upper(), o.upper())
+                                     for o in only):
                     clean = r_name.split(";")[0]
                     ns = r_size // 2048 + (1 if r_size % 2048 else 0)
                     blob = bytearray()
@@ -87,11 +99,15 @@ def walk_dir(f, lba, size, out_prefix, rows):
 
 
 def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("track", nargs="?", help="track 3, 2352-byte sectors")
+    ap.add_argument("--only", nargs="+", metavar="PATTERN")
+    args = ap.parse_args()
     os.makedirs(OUT_GAME, exist_ok=True)
     os.makedirs(OUT_IP, exist_ok=True)
     os.makedirs(DOCS, exist_ok=True)
 
-    track3 = find_track("Track 3")
+    track3 = args.track or find_track()
     rows = []
     with open(track3, "rb") as f:
         # IP.BIN: sectors 0-15 of the data area
@@ -104,9 +120,14 @@ def main():
         if pvd[0] != 1 or pvd[1:6] != b"CD001":
             raise SystemExit("PVD magic missing - wrong track?")
         root_lba, root_size, root_flags, _, _ = parse_dir_record(pvd, 156)
-        walk_dir(f, root_lba, root_size, "", rows)
+        walk_dir(f, root_lba, root_size, "", rows, args.only)
 
     rows.sort(key=lambda r: r[0].upper())
+    if args.only:
+        for name, _, size, _ in rows:
+            print(f"{name:16} {size}")
+        return 0 if rows else 1
+
     csv_path = os.path.join(REPO, "extract", "files.csv")
     with open(csv_path, "w", newline="") as c:
         w = csv.writer(c)
@@ -126,4 +147,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
