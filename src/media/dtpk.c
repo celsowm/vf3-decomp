@@ -426,9 +426,10 @@ int dtpk_track_next(DtpkTrackReader *reader, DtpkEvent *event)
         if (relative >= size - next.header)
             return -1;
         const size_t target = next.header + relative;
-        if (kind == 0x90u)
+        if (kind == 0x90u) {
             next.list = target;
-        else
+            ++next.jumps;
+        } else
             next.pattern.cursor = target;
     }
     return -1;

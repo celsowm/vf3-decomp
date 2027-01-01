@@ -6661,25 +6661,24 @@ option(VF3_SDL3 "Build the guest-based SDL3 research host (vf3sdl)" OFF)
 set(VF3_DREAM_RECOMP "${CMAKE_SOURCE_DIR}/refs/dream-recomp" CACHE PATH
     "dream-recomp checkout with a built dev-interpreter runtime")
 option(VF3_EXECUTOR "Link the RAM executor into vf3sdl for vector IRQ delivery" OFF)
-if (VF3_SDL3 OR VF3_NATIVE_PORT)
-    find_package(SDL3 3.4 CONFIG QUIET)
-    if (NOT SDL3_FOUND)
-        # No CMake package config: find the headers and the import library
-        # directly (MSYS2's ucrt64 SDL3, or a plain install).
-        find_path(SDL3_INCLUDE_DIR NAMES SDL3/SDL.h
-                  HINTS "$ENV{MSYS2_ROOT}/ucrt64/include" "C:/msys64/ucrt64/include")
-        find_library(SDL3_LIBRARY NAMES SDL3 SDL3.dll
-                     HINTS "$ENV{MSYS2_ROOT}/ucrt64/lib" "C:/msys64/ucrt64/lib")
-        if (NOT SDL3_INCLUDE_DIR OR NOT SDL3_LIBRARY)
-            message(FATAL_ERROR
-                    "SDL3 3.4 or newer required. Install it (MSYS2: pacman -S mingw-w64-ucrt-x86_64-sdl3) "
-                    "or point SDL3_INCLUDE_DIR and SDL3_LIBRARY at it.")
-        endif()
-        add_library(SDL3::SDL3 UNKNOWN IMPORTED)
-        set_target_properties(SDL3::SDL3 PROPERTIES
-                              IMPORTED_LOCATION "${SDL3_LIBRARY}"
-                              INTERFACE_INCLUDE_DIRECTORIES "${SDL3_INCLUDE_DIR}")
+# Always needed: vf3nativeview links SDL3 whatever the options.
+find_package(SDL3 3.4 CONFIG QUIET)
+if (NOT SDL3_FOUND)
+    # No CMake package config: find the headers and the import library
+    # directly (MSYS2's ucrt64 SDL3, or a plain install).
+    find_path(SDL3_INCLUDE_DIR NAMES SDL3/SDL.h
+              HINTS "$ENV{MSYS2_ROOT}/ucrt64/include" "C:/msys64/ucrt64/include")
+    find_library(SDL3_LIBRARY NAMES SDL3 SDL3.dll
+                 HINTS "$ENV{MSYS2_ROOT}/ucrt64/lib" "C:/msys64/ucrt64/lib")
+    if (NOT SDL3_INCLUDE_DIR OR NOT SDL3_LIBRARY)
+        message(FATAL_ERROR
+                "SDL3 3.4 or newer required. Install it (MSYS2: pacman -S mingw-w64-ucrt-x86_64-sdl3) "
+                "or point SDL3_INCLUDE_DIR and SDL3_LIBRARY at it.")
     endif()
+    add_library(SDL3::SDL3 UNKNOWN IMPORTED)
+    set_target_properties(SDL3::SDL3 PROPERTIES
+                          IMPORTED_LOCATION "${SDL3_LIBRARY}"
+                          INTERFACE_INCLUDE_DIRECTORIES "${SDL3_INCLUDE_DIR}")
 endif()
 
 if (VF3_NATIVE_PORT AND NOT TARGET SDL3::SDL3-static)
@@ -6778,6 +6777,14 @@ add_library(vf3assetpack STATIC src/assets/asset_pack.c)
 target_include_directories(vf3assetpack PUBLIC src/assets)
 add_executable(vf3assetcheck tests/asset_pack_replay.c)
 target_link_libraries(vf3assetcheck PRIVATE vf3assetpack)
+# The game's music as WAV, by fighter or stage (tools/vf3music.c).
+add_executable(vf3music tools/vf3music.c src/media/stage_music.c src/media/dtpk.c
+    src/media/dtpk_player.c src/media/aica_adpcm.c src/sys/aica_mixer.c
+    src/sys/aica_model.c src/native/arcade.c)
+target_include_directories(vf3music PRIVATE src src/media)
+if (NOT WIN32)
+    target_link_libraries(vf3music PRIVATE m)
+endif()
 add_executable(vf3dtpk tests/dtpk_replay.c src/media/dtpk.c)
 target_include_directories(vf3dtpk PRIVATE src/media)
 target_link_libraries(vf3dtpk PRIVATE vf3assetpack)
@@ -6804,6 +6811,7 @@ add_library(vf3nativegame STATIC
     src/native/voice_sample.c
     src/media/aica_adpcm.c
     src/media/dtpk.c
+    src/media/stage_music.c
     src/media/mt.c
     src/media/pol.c
     src/media/pol_mesh.c
@@ -6811,7 +6819,7 @@ add_library(vf3nativegame STATIC
     src/media/pvr_texture.c)
 target_include_directories(vf3nativegame PUBLIC src/native src/media)
 add_executable(vf3nativefight tests/native_fight_replay.c)
-target_link_libraries(vf3nativefight PRIVATE vf3nativegame)
+target_link_libraries(vf3nativefight PRIVATE vf3nativegame SDL3::SDL3)
 add_executable(vf3mtasset tests/mt_asset_replay.c)
 target_link_libraries(vf3mtasset PRIVATE vf3nativegame vf3assetpack)
 add_executable(vf3titledata tests/title_records_replay.c)

@@ -32,6 +32,7 @@
 #include "matrix_wrappers.h"
 #include "xmtrx_identity.h"
 
+#include <stddef.h>
 #include <stdint.h>
 
 #define R(n) (a->r[(n)])

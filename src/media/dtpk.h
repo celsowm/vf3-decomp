@@ -53,6 +53,7 @@ typedef struct dtpk_track_reader {
     DtpkEventReader pattern;
     size_t header;
     size_t list;
+    unsigned jumps; /* times the list has jumped: its loop */
 } DtpkTrackReader;
 
 /* Open a pattern-list track by its 16-bit command and variant. Returns 0 on

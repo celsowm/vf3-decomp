@@ -7,17 +7,14 @@
 #include <string.h>
 
 #include "fight/native_tick.h"
+#include "media/stage_music.h"
 
 #define IMAGE_BASE     0x0C010000u
-#define IMAGE_NAMES    0x0C1068ACu /* file names by file number */
 #define IMAGE_STAGE_FX 0x0C1105A8u /* per stage: {effects bank, -} */
-#define IMAGE_MUSIC    0x0C10BCBCu /* per stage: {sound number, -} */
 #define IMAGE_COMMANDS 0x0C1025F0u /* the request word of each sound number */
-#define IMAGE_PAIRS    0x0C1106A8u /* {bank file, sound number}, ended by 0 */
 #define IMAGE_VOICES   0x0C1107B0u /* by fighter; the echo set 13 words on */
 
 #define SOUND_NUMBERS  0x1DDu
-#define DURAL_MUSIC    33u
 #define KIND_DURAL     9u
 
 #define RING_AT        0x400u  /* 64 request words, taken in order */
@@ -43,14 +40,9 @@ static uint32_t image_word(uint32_t address)
     return value;
 }
 
-/* The name of a file number, or NULL for none. */
 static const char *image_file(uint32_t number)
 {
-    const uint32_t at = image_word(IMAGE_NAMES + 4u * number) & 0x1FFFFFFFu;
-    if (!number || at < IMAGE_BASE || at - IMAGE_BASE >= sound.image_size ||
-        !memchr(sound.image + (at - IMAGE_BASE), 0, sound.image_size - (at - IMAGE_BASE)))
-        return NULL;
-    return (const char *)sound.image + (at - IMAGE_BASE);
+    return vf3_image_file(sound.image, sound.image_size, number);
 }
 
 static uint8_t *read_file(const char *directory, const char *name, size_t *size)
@@ -133,7 +125,7 @@ bool vf3_port_sound_open(const char *gamedata, uint8_t stage, uint8_t player, ui
     const char *names[BANKS] = {"COIN.BIN", "ANAUNCE.BIN", "PLAYER.BIN"};
     size_t driver_size = 0;
     uint8_t *driver;
-    uint32_t number, command, music = 0;
+    uint32_t number, command;
     bool ok = false;
 
     free(sound.image);
@@ -143,13 +135,10 @@ bool vf3_port_sound_open(const char *gamedata, uint8_t stage, uint8_t player, ui
         free(driver);
         return false;
     }
-    number = opponent == KIND_DURAL ? DURAL_MUSIC
-                                    : image_word(IMAGE_MUSIC + 8u * (stage & 31u));
+    number = opponent == KIND_DURAL ? VF3_DURAL_MUSIC
+                                    : vf3_stage_music(sound.image, sound.image_size, stage);
     command = number < SOUND_NUMBERS ? image_word(IMAGE_COMMANDS + 4u * number) : 0;
-    for (uint32_t pair = IMAGE_PAIRS; image_word(pair + 4u); pair += 8u)
-        if (image_word(pair + 4u) == number)
-            music = image_word(pair);
-    names[3] = image_file(music);
+    names[3] = vf3_music_bank(sound.image, sound.image_size, number);
     names[4] = image_file(image_word(IMAGE_STAGE_FX + 8u * (stage & 31u)));
     if (!names[4])
         names[4] = "ST_ETC.BIN"; /* preview: a stage without a bank of its own */
