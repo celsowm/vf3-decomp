@@ -159,7 +159,7 @@ static void finish_setup(vf3_retail *g, uint32_t f, uint32_t other, uint32_t scr
     height = height * 0x1.ccccccp-1f / f32(g, f + F_DISTANCE);
     height = clamp(height, f32(g, 0x0C10F568u + 8u * level), f32(g, 0x0C10F56Cu + 8u * level));
     wf(g, f + RISE_RATE, height / (float)(startup << 8));
-    wf(g, f + FALL_RATE, height / (float)((int32_t)((recovery - startup) << 8)));
+    wf(g, f + FALL_RATE, height / (float)((recovery - startup) << 8)); /* unsigned */
 }
 
 /* 0x0C0AD578: the commands that set the motion up. */

@@ -11,6 +11,10 @@ the guest memory layout.
 | Round markers | `0x8C080D14` places the markers in two-cell intervals and selects empty or earned cells per side. | `CP_GM_J.BIN`, `0x4128` through `0x412B` |
 | Timer | `0x8C080BB6` places the plate at cursor `0x0136`. `0x8C080C16` places the two 16×24 digits at `0x01B8` and `0x01BC`. | `CP_GM_J.BIN`, `0x4126`, and `CP_ASC.BIN+0x48000`, font `0x4003` |
 | Round result | `0x8C07EC92` chooses the English K.O., ring-out and timeout cells. `0x8C07E984` supplies the draw cell. | `CP_GM_J.BIN`, `0x40C4`, `0x40CA`, `0x40D1`, `0x40C5` |
+| Round and Ready | The round number uses font `0x402E`. `0x8C07E998` has Ready at cursor `0x0A2E`. The game flies Round in; the port shows it still. | `0x40C7`, `0x40C0`, `CP_ASC.BIN` digits |
+| Excellent, You Win, You Lose | `0x8C07EACC` when the winner was not touched, and `0x8C07ED38`. | `0x40C2`, `0x40CE`, `0x40CF`, `0x40D0` |
+| Continue and Game Over | Cursor `0x0A24`; the count, 9 to 0, is at `0x0E3C` in font `0x402D`. | `0x40C3`, `0x40C1`, `CP_ASC.BIN` digits |
+| Stage number | `0x8C080E60`, on the side without a player. | `0x40C9`, font `0x4001` |
 
 ST01 state 28 has HUD scale `(1.29, 1.25)`, offset `(0, 8)`, and row
 bias 1 at `0x0C10B7FC`. The host maps the resulting 640×480 coordinates to

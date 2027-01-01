@@ -115,16 +115,21 @@ bool vf3_retail_fight_load(vf3_retail_fight *fight, const vf3_retail_files *file
 static void place(vf3_retail *g, unsigned side, uint32_t character, uint32_t costume)
 {
     const uint32_t f = vf3_retail_fighter(side);
-    const float x = side ? 1.0f : -1.0f;
+    /* One unit from the middle, facing it, along the stage's own line. */
+    const uint32_t yaw = u16(g, u32(g, 0x0C29C160u) + 50u);
+    float x = side ? 1.0f : -1.0f, z = 0.0f;
+    turn_pair(yaw, &x, &z);
     memset(ram_at(g, f), 0, FIGHTER_SIZE);
     w32(g, f, 1);
     w8(g, f + F_SIDE, side);
     wf(g, f + F_X, x);
     wf(g, f + F_HIPS, x);
-    const float height = ground_height(g, x, -0.0f);
+    wf(g, f + F_Z, z);
+    wf(g, f + F_HIPS_Z, z);
+    const float height = ground_height(g, x, -z);
     wf(g, f + F_Y, height);
     wf(g, f + F_HIPS_Y, height);
-    w16(g, f + F_ANGLE, side ? 0xC000u : 0x4000u);
+    w16(g, f + F_ANGLE, yaw + (side ? 0x4000u : 0xC000u));
     w8(g, f + F_COSTUME, costume);
     w8(g, f + F_CHARACTER, character);
     w32(g, f + 0x1BB8u, 0x80000000u >> character);

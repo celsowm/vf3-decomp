@@ -64,23 +64,34 @@ static uint32_t ground_height(retail_rig *rig, uint32_t x, uint32_t z)
     return call(rig, 0x0C068E0Eu, 0, 0, 0) ? 0 : rig->cpu.fr[0][0];
 }
 
-/* 0x0C0C7E1C without the loading it starts. */
+/* 0x0C0C7E1C without the loading it starts, as 0x0C096F2E calls it. */
 static void place(retail_rig *rig, unsigned side, unsigned character)
 {
-    static const uint32_t x[2] = { 0xBF800000u, 0x3F800000u };
-    static const uint32_t angle[2] = { 0x4000u, 0xC000u };
+    static const uint32_t from[2] = { 0xBF800000u, 0x3F800000u };
+    static const uint32_t angle[2] = { 0xC000u, 0x4000u };
+    enum { POINT = TASK_BLOCKS - 0x1800 }; /* free */
     sh4_runner *cpu = &rig->cpu;
     const uint32_t f = RIG_FIGHTER(side);
 
     memset(rig->ram + (f - SH4_RAM_BASE), 0, 0x23A8);
     sh4_write(cpu, f, 1, 4);
     sh4_write(cpu, f + 4, side, 1);
-    sh4_write(cpu, f + 0x10, x[side], 4);
-    sh4_write(cpu, f + 0x430, x[side], 4);
-    const uint32_t height = ground_height(rig, x[side], 0);
+    /* 0x0C09553C turns the point by the stage's angle. */
+    const uint32_t yaw = sh4_read(cpu, rig_word(rig, 0x0C29C160u) + 50u, 2);
+    sh4_write(cpu, POINT, from[side], 4);
+    sh4_write(cpu, POINT + 4, 0, 4);
+    call(rig, 0x0C09553Cu, yaw, POINT, POINT + 4);
+    const uint32_t x = rig_word(rig, POINT), z = rig_word(rig, POINT + 4);
+    sh4_write(cpu, POINT, 0, 4);
+    sh4_write(cpu, POINT + 4, 0, 4);
+    sh4_write(cpu, f + 0x10, x, 4);
+    sh4_write(cpu, f + 0x18, z, 4);
+    sh4_write(cpu, f + 0x430, x, 4);
+    sh4_write(cpu, f + 0x438, z, 4);
+    const uint32_t height = ground_height(rig, x, z);
     sh4_write(cpu, f + 0x14, height, 4);
     sh4_write(cpu, f + 0x434, height, 4);
-    sh4_write(cpu, f + 0x1E, angle[side], 2);
+    sh4_write(cpu, f + 0x1E, angle[side] + yaw, 2);
     sh4_write(cpu, f + 0x60, character, 1);
     sh4_write(cpu, f + 0x61, character, 1);
     sh4_write(cpu, f + 0x1BB8, 0x80000000u >> character, 4);

@@ -66,7 +66,10 @@ tables of the user's disc and answers like the original, frame by frame;
 `retail_fight_test` and `retail_whole_fight_test` compare both.
 `retail_moves_test` goes through the move list instead: it does each attack
 and throw of the 13 with the pad, in the situations its script asks for, and
-then plays the same pads on the original. The combat camera follows the
+then plays the same pads on the original. The disc has no list of combos, so
+`vf3combos` finds them: it plays every move after every blow, keeps what the
+game itself counts as one combo, and plays the result on the original too; the
+move list's second page (punch) shows them. The combat camera follows the
 fighters over the stage mesh. The stage's music, the effects, the fighters'
 voices and the announcer play from the disc's own sound banks, by the game's
 own numbers; reverb is not rendered.
@@ -82,7 +85,8 @@ simpler preview fight plays; `VF3_PREVIEW_FIGHT=1` asks for that one.
 
 During a fight, L or Tab (Back on a pad) opens the move list: every attack and
 throw of the 13 fighters, with the command, frames and damage read from the
-disc (`src/native/retail/move_list.c`). The disc has no move names; the ones
+disc (`src/native/retail/move_list.c`). Punch switches it to the combos that
+`tools/vf3combos.c` found. The disc has no move names; the ones
 shown are the community's, from virtuafighter.com, tied to the motions by
 `tools/move_names_check.py` and kept in `move_names.c`. `move_list_test` checks
 them against the disc.

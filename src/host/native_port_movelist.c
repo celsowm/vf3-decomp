@@ -7,7 +7,7 @@
 
 enum { ROWS = 15, ROW_HEIGHT = 27, LIST_TOP = 76, LEFT = 36, COMMAND = 398, ICON = 22,
        LETTER = 9, LETTER_HEIGHT = 18, FIGHTERS = 13,
-       REPEAT_DELAY = 18, REPEAT_EVERY = 4 };
+       COMBO_ROWS = 7, COMBO_HEIGHT = 56, REPEAT_DELAY = 18, REPEAT_EVERY = 4 };
 
 static const char *const fighters[FIGHTERS] = {
     "AKIRA", "JACKY", "SARAH", "KAGE", "LAU", "JEFFRY", "PAI", "WOLF", "SHUN DI", "DURAL",
@@ -58,12 +58,21 @@ void vf3_port_movelist_step(vf3_port_movelist *list, uint32_t input, uint32_t pr
         vf3_port_movelist_open(list, (list->fighter + FIGHTERS - 1u) % FIGHTERS);
     else if (pressed & VF3_NATIVE_MOVE_RIGHT)
         vf3_port_movelist_open(list, (list->fighter + 1u) % FIGHTERS);
+    if (pressed & VF3_NATIVE_PUNCH) {
+        list->combos = !list->combos;
+        list->top = 0;
+    }
+    int lines = list->count, shown = ROWS;
+    if (list->combos) {
+        vf3_combos(list->fighter, &lines);
+        shown = COMBO_ROWS;
+    }
     const uint32_t vertical = input & (VF3_NATIVE_MOVE_FWD | VF3_NATIVE_MOVE_BACK);
     list->held_ticks = vertical ? list->held_ticks + 1u : 0;
     if (list->held_ticks == 1u ||
         (list->held_ticks > REPEAT_DELAY && list->held_ticks % REPEAT_EVERY == 0))
         list->top += vertical & VF3_NATIVE_MOVE_FWD ? 1 : -1;
-    list->top = SDL_clamp(list->top, 0, SDL_max(0, list->count - ROWS));
+    list->top = SDL_clamp(list->top, 0, SDL_max(0, lines - shown));
 }
 
 typedef struct {
@@ -76,7 +85,7 @@ static void cell(SDL_Renderer *renderer, SDL_Texture *atlas, float u, float v, f
                  SDL_FRect at)
 {
     float side = 0;
-    SDL_GetTextureSize(atlas, NULL, &side);
+    SDL_GetTextureSize(atlas, &side, NULL); /* pages are square */
     const SDL_FRect source = {u, side - v - h, w, h};
     SDL_RenderTextureRotated(renderer, atlas, &source, &at, 0, NULL, SDL_FLIP_VERTICAL);
 }
@@ -116,12 +125,12 @@ static float arrow(const canvas *c, float x, float y, uint8_t way)
     return column < 0 ? x : icon(c, x, y, (unsigned)column, way & VF3_WAY_HELD ? 1 : 0);
 }
 
-static float command(const canvas *c, float x, float y, const vf3_move *move)
+static float command(const canvas *c, float x, float y, const vf3_move *move, unsigned first_step)
 {
     static const uint8_t button_cells[4][2] = {{0, 0}, {1, 0}, {0, 1}, {2, 0}}; /* P K G E */
-    for (unsigned s = 0; s < move->step_count; ++s) {
+    for (unsigned s = first_step; s < move->step_count; ++s) {
         const vf3_move_step *step = &move->steps[s];
-        if (s) x = write(c, x + 2, y + 2, 1e9f, ">") + 2;
+        if (s > first_step) x = write(c, x + 2, y + 2, 1e9f, ">") + 2;
         if (step->crouching && !(step->way_count && step->ways[0] & VF3_WAY_DOWN))
             x = arrow(c, x, y, VF3_WAY_DOWN | VF3_WAY_HELD);
         for (unsigned w = 0; w < step->way_count; ++w) x = arrow(c, x, y, step->ways[w]);
@@ -168,6 +177,106 @@ static const char *condition(const vf3_move *move)
     return "";
 }
 
+static void stripe(SDL_Renderer *renderer, float y, float width, float height)
+{
+    SDL_SetRenderDrawColor(renderer, 60, 78, 120, 70);
+    SDL_RenderFillRect(renderer, &(SDL_FRect){LEFT - 12, y - 3, width - 2 * LEFT + 24, height});
+}
+
+/* Each combo takes two lines: the commands, then the names. */
+static void draw_combos(const vf3_port_movelist *list, const canvas *c, float width)
+{
+    enum { COUNTER = 690, DAMAGE = 868, HITS = 800 };
+    char line[64];
+    int count;
+    const vf3_combo *combos = vf3_combos(list->fighter, &count);
+    ink(c, 150, 160, 190);
+    write(c, LEFT, 48, width, "Combo");
+    write(c, COUNTER, 48, width, "Also on");
+    write(c, HITS, 48, width, "Hits");
+    write(c, DAMAGE, 48, width, "Damage");
+    for (int row = 0; row < COMBO_ROWS && list->top + row < count; ++row) {
+        const vf3_combo *combo = &combos[list->top + row];
+        const float y = (float)(LIST_TOP + row * COMBO_HEIGHT);
+        float x = LEFT, name_x = LEFT;
+        if (row & 1) stripe(c->renderer, y, width, COMBO_HEIGHT);
+        for (unsigned i = 0; i < VF3_COMBO_LINKS && combo->links[i]; ++i) {
+            const vf3_move *move = NULL;
+            for (int m = 0; m < list->count; ++m)
+                if (list->moves[m].motion == combo->links[i]) move = &list->moves[m];
+            if (!move) continue;
+            /* Going on with a string only takes its last step. */
+            const unsigned first = i ? move->step_count - 1u : 0;
+            const char *name = vf3_move_name(list->fighter, combo->links[i]);
+            if (name && first) {
+                const char *last = SDL_strrchr(name, ',');
+                if (last) name = last + 2;
+            }
+            if (!name) {
+                SDL_snprintf(line, sizeof line, "(motion %03X)", combo->links[i]);
+                name = line;
+            }
+            ink(c, 255, 255, 255);
+            if (i) x = write(c, x + 8, y + 2, width, ">") + 8;
+            x = command(c, x, y, move, first);
+            ink(c, 150, 190, 220);
+            if (i) name_x = write(c, name_x, y + 26, COUNTER - 8, " > ");
+            name_x = write(c, name_x, y + 26, COUNTER - 8, name);
+        }
+        ink(c, 255, 190, 110);
+        if (combo->flags & VF3_COMBO_COUNTER) write(c, COUNTER, y + 2, width, "counter");
+        SDL_snprintf(line, sizeof line, "%s%s%s%s", combo->flags & VF3_COMBO_LIGHT ? "Pai " : "",
+                     combo->flags & VF3_COMBO_HEAVY ? "Jeffry " : "",
+                     combo->flags & VF3_COMBO_HEAVIEST ? "Taka " : "",
+                     combo->flags & VF3_COMBO_ROLLS ? "(rolls)" : "");
+        ink(c, 150, 160, 190);
+        write(c, COUNTER, y + 26, width, line);
+        ink(c, 255, 255, 255);
+        SDL_snprintf(line, sizeof line, "%u", combo->hits);
+        write(c, HITS, y + 2, width, line);
+        SDL_snprintf(line, sizeof line, "%u", combo->damage);
+        write(c, DAMAGE, y + 2, width, line);
+    }
+}
+
+static void draw_moves(const vf3_port_movelist *list, const canvas *c, float width)
+{
+    char line[64];
+    ink(c, 150, 160, 190);
+    write(c, LEFT, 48, width, "Move");
+    write(c, COMMAND, 48, width, "Command");
+    write(c, 742, 48, width, "Frames");
+    write(c, 868, 48, width, "Damage");
+    for (int row = 0; row < ROWS && list->top + row < list->count; ++row) {
+        const vf3_move *move = &list->moves[list->top + row];
+        const float y = (float)(LIST_TOP + row * ROW_HEIGHT);
+        if (row & 1) stripe(c->renderer, y, width, ROW_HEIGHT);
+        const char *name = vf3_move_name(list->fighter, move->motion);
+        if (name) ink(c, 255, 255, 255);
+        else {
+            ink(c, 130, 138, 160);
+            SDL_snprintf(line, sizeof line, "(motion %03X)", move->motion);
+            name = line;
+        }
+        write(c, LEFT, y + 2, COMMAND - 8, name);
+        ink(c, 255, 255, 255);
+        const float end = command(c, COMMAND, y, move, 0);
+        ink(c, 120, 200, 220);
+        write(c, end + 6, y + 2, 738, condition(move));
+        ink(c, 255, 255, 255);
+        if (move->total == 0xFFFFu) {
+            SDL_snprintf(line, sizeof line, "%u/%u/-", move->startup, move->active);
+            write(c, 742, y + 2, 866, line);
+        } else if (move->total) {
+            SDL_snprintf(line, sizeof line, "%u/%u/%u", move->startup, move->active, move->total);
+            write(c, 742, y + 2, 866, line);
+        }
+        if (move->damage) SDL_snprintf(line, sizeof line, "%u", move->damage);
+        else SDL_snprintf(line, sizeof line, "hold");
+        write(c, 868, y + 2, width, line);
+    }
+}
+
 void vf3_port_movelist_draw(const vf3_port_movelist *list, SDL_Renderer *renderer,
                             SDL_Texture *icons, SDL_Texture *letters, int width, int height)
 {
@@ -177,51 +286,21 @@ void vf3_port_movelist_draw(const vf3_port_movelist *list, SDL_Renderer *rendere
     SDL_SetRenderDrawColor(renderer, 8, 12, 24, 222);
     SDL_RenderFillRect(renderer, &(SDL_FRect){0, 0, (float)width, (float)height});
 
+    int lines = list->count;
+    if (list->combos) vf3_combos(list->fighter, &lines);
     ink(&c, 255, 214, 120);
-    SDL_snprintf(line, sizeof line, "%s   %d moves", fighters[list->fighter], list->count);
+    SDL_snprintf(line, sizeof line, "%s   %d %s", fighters[list->fighter],
+                 lines, list->combos ? "combos" : "moves");
     write(&c, LEFT, 18, (float)width, line);
-    ink(&c, 150, 160, 190);
-    write(&c, LEFT, 48, (float)width, "Move");
-    write(&c, COMMAND, 48, (float)width, "Command");
-    write(&c, 742, 48, (float)width, "Frames");
-    write(&c, 868, 48, (float)width, "Damage");
-    for (int row = 0; row < ROWS && list->top + row < list->count; ++row) {
-        const vf3_move *move = &list->moves[list->top + row];
-        const float y = (float)(LIST_TOP + row * ROW_HEIGHT);
-        if (row & 1) {
-            SDL_SetRenderDrawColor(renderer, 60, 78, 120, 70);
-            SDL_RenderFillRect(renderer, &(SDL_FRect){LEFT - 12, y - 3, (float)width - 2 * LEFT + 24,
-                                                      ROW_HEIGHT});
-        }
-        const char *name = vf3_move_name(list->fighter, move->motion);
-        if (name) ink(&c, 255, 255, 255);
-        else {
-            ink(&c, 130, 138, 160);
-            SDL_snprintf(line, sizeof line, "(motion %03X)", move->motion);
-            name = line;
-        }
-        write(&c, LEFT, y + 2, COMMAND - 8, name);
-        ink(&c, 255, 255, 255);
-        const float end = command(&c, COMMAND, y, move);
-        ink(&c, 120, 200, 220);
-        write(&c, end + 6, y + 2, 738, condition(move));
-        ink(&c, 255, 255, 255);
-        if (move->total == 0xFFFFu) {
-            SDL_snprintf(line, sizeof line, "%u/%u/-", move->startup, move->active);
-            write(&c, 742, y + 2, 866, line);
-        } else if (move->total) {
-            SDL_snprintf(line, sizeof line, "%u/%u/%u", move->startup, move->active, move->total);
-            write(&c, 742, y + 2, 866, line);
-        }
-        if (move->damage) SDL_snprintf(line, sizeof line, "%u", move->damage);
-        else SDL_snprintf(line, sizeof line, "hold");
-        write(&c, 868, y + 2, (float)width, line);
-    }
+    if (list->combos) draw_combos(list, &c, (float)width);
+    else draw_moves(list, &c, (float)width);
     ink(&c, 150, 160, 190);
     write(&c, LEFT, (float)height - 42, (float)width,
+          list->combos ? "Found by playing with the game's rules on a middleweight.   (rolls): P+K+G gets away." :
           "Frames: before the hit / until it ends / all.   Names come from players, not from the disc.");
     write(&c, LEFT, (float)height - 22, (float)width,
-          "Up/Down scroll   Left/Right fighter   L or kick closes");
+          list->combos ? "Up/Down scroll   Left/Right fighter   Punch: moves   L or kick closes"
+                       : "Up/Down scroll   Left/Right fighter   Punch: combos   L or kick closes");
     ink(&c, 255, 255, 255);
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
 }

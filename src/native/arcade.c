@@ -110,7 +110,8 @@ vf3_arcade_action vf3_arcade_run_step(vf3_arcade_run *run, bool match_over, bool
 unsigned vf3_arcade_continue_count(const vf3_arcade_run *run)
 {
     const unsigned end = VF3_ARCADE_CONFIRM_TICKS + VF3_ARCADE_CONTINUE_SECONDS * 60u;
+    /* 9 to 0, as the game's 0x27F counted down in 64ths. */
     if (run->ticks <= VF3_ARCADE_CONFIRM_TICKS)
-        return VF3_ARCADE_CONTINUE_SECONDS;
-    return run->ticks >= end ? 0 : (end - run->ticks + 59u) / 60u;
+        return VF3_ARCADE_CONTINUE_SECONDS - 1u;
+    return run->ticks >= end ? 0 : (end - run->ticks - 1u) / 60u;
 }

@@ -6,6 +6,9 @@
 
 enum { ATLAS_SIDE = 512, FONT_SIDE = 256, LIFE_SEGMENTS = 25 };
 
+/* Hard pixels with smooth edges at any window size. */
+#define HUD_SCALE SDL_SCALEMODE_PIXELART
+
 static SDL_Texture *load_atlas(SDL_Renderer *renderer, const void *data, size_t size,
                                PolTextureDesc desc, SDL_ScaleMode scale)
 {
@@ -36,12 +39,12 @@ SDL_Texture *vf3_port_hud_load(SDL_Renderer *renderer, const void *data, size_t 
     /* Texture 5 is CP_GM_J. Texture 3 starts at CP_ASC+0x48000. */
     const PolTextureDesc desc = { .width = side, .height = side, .raw_flags = 0x100,
                                   .data_offset = digits ? 0x48000u : 0 };
-    return load_atlas(renderer, data, size, desc, SDL_SCALEMODE_NEAREST);
+    return load_atlas(renderer, data, size, desc, HUD_SCALE);
 }
 
 SDL_Texture *vf3_port_letters_load(SDL_Renderer *renderer, const void *data, size_t size)
 {
-    const PolTextureDesc desc = { .width = FONT_SIDE, .height = FONT_SIDE, .raw_flags = 0x100 };
+    const PolTextureDesc desc = { .width = FONT_SIDE, .height = 2 * FONT_SIDE, .raw_flags = 0x100 };
     return load_atlas(renderer, data, size, desc, SDL_SCALEMODE_LINEAR);
 }
 
@@ -89,8 +92,8 @@ bool vf3_port_title_overlay(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Text
         title_sprite(renderer, wordmark, scale, left,
             (SDL_FRect){454.079956f, 367.999969f, 165.119934f, 88.75f},
             (SDL_FRect){0.03125f, 0.46875f, 0.5f, -0.2802734375f});
-    const bool atlas_restored = SDL_SetTextureScaleMode(atlas, SDL_SCALEMODE_NEAREST);
-    const bool wordmark_restored = SDL_SetTextureScaleMode(wordmark, SDL_SCALEMODE_NEAREST);
+    const bool atlas_restored = SDL_SetTextureScaleMode(atlas, HUD_SCALE);
+    const bool wordmark_restored = SDL_SetTextureScaleMode(wordmark, HUD_SCALE);
     return ok && atlas_restored && wordmark_restored;
 }
 
@@ -104,8 +107,12 @@ typedef struct {
 static void tile(const hud_view *hud, float x, float y, SDL_FRect cell)
 {
     const SDL_FRect source = {cell.x, hud->side - cell.y - cell.h, cell.w, cell.h};
-    const SDL_FRect dest = {hud->left + x * hud->sx, hud->top + y * hud->sy,
-                           cell.w * hud->sx, cell.h * hud->sy};
+    /* Whole pixels: the gauge is a row of tiles, and edges that fall between
+     * two pixels would let the stage show through the seams. */
+    const float x0 = SDL_roundf(hud->left + x * hud->sx);
+    const float y0 = SDL_roundf(hud->top + y * hud->sy);
+    const SDL_FRect dest = {x0, y0, SDL_roundf(hud->left + (x + cell.w) * hud->sx) - x0,
+                            SDL_roundf(hud->top + (y + cell.h) * hud->sy) - y0};
     SDL_RenderTextureRotated(hud->renderer, hud->atlas, &source, &dest, 0,
                              NULL, SDL_FLIP_VERTICAL);
 }
@@ -139,40 +146,57 @@ static void rounds(const hud_view *hud, int wins, int count, bool right)
              (SDL_FRect){488, (float)((right ? 440 : 408) - (i < wins ? 16 : 0)), 16, 16});
 }
 
-static void round_result(const hud_view *hud, vf3_native_round_result result)
+/* The game's cells for its messages, in the order of 0x0C11ABB0. */
+static const SDL_FRect say_ready = {360, 0, 128, 64}, say_game_over = {288, 128, 224, 48},
+    say_excellent = {0, 224, 232, 48}, say_continue = {280, 176, 224, 48},
+    say_knockout = {232, 224, 96, 48}, say_draw = {328, 224, 112, 48},
+    say_round = {0, 312, 80, 32}, say_stage = {320, 360, 64, 16},
+    say_ring_out = {0, 64, 312, 64}, say_time_up = {312, 64, 200, 64},
+    say_you_win = {0, 176, 176, 48}, say_you = {0, 176, 80, 48}, say_lose = {176, 176, 104, 48};
+
+static void round_result(const hud_view *hud, const vf3_native_fight *fight)
 {
     /* Normal English result branch of 0x8C07EC92. The draw branch
      * supplies its own cell and cursor at 0x8C07E984. */
-    switch (result) {
+    switch (fight->round_result) {
     case VF3_NATIVE_RESULT_KNOCKOUT:
-        tile(hud, 208, 192, (SDL_FRect){232, 224, 96, 48});
+        if (SDL_max(fight->player.health, fight->cpu.health) >= fight->health_limit)
+            tile(hud, 128, 240, say_excellent);
+        else
+            tile(hud, 208, 192, say_knockout);
         break;
     case VF3_NATIVE_RESULT_RING_OUT:
-        tile(hud, 96, 160, (SDL_FRect){0, 64, 312, 64});
+        tile(hud, 96, 160, say_ring_out);
         break;
     case VF3_NATIVE_RESULT_TIMEOUT:
-        tile(hud, 144, 160, (SDL_FRect){312, 64, 200, 64});
+        tile(hud, 144, 160, say_time_up);
         break;
     case VF3_NATIVE_RESULT_DRAW:
-        tile(hud, 184, 160, (SDL_FRect){328, 224, 112, 48});
+        tile(hud, 184, 160, say_draw);
         break;
     default:
         break;
     }
 }
 
-void vf3_port_hud_status(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Texture *font,
-    const vf3_native_fight *fight, const SDL_FRect names[2], unsigned seconds, int width, int height)
+/* 0x8C07EC92 again, once the match is decided. */
+static void match_result(const hud_view *hud, bool won)
 {
-    /* Sprite rectangle globals in the ST01 snapshot. Center the original
-     * 640x480 display within the SDL viewport, as for the fight camera. */
-    const float scale = (float)height / 480.0f;
-    const hud_view hud = {renderer, atlas, ((float)width - 640.0f * scale) * 0.5f,
-                          1.29f * scale, 1.25f * scale, 8.0f * scale, ATLAS_SIDE};
-    life(&hud, fight->player.health, fight->health_limit, false);
-    life(&hud, fight->cpu.health, fight->health_limit, true);
-    tile(&hud, 216, 16, (SDL_FRect){120, 360, 64, 40}); /* 0x4126, 0x8C080BB6 */
-    hud_view timer = hud;
+    if (won) {
+        tile(hud, 160, 240, say_you_win);
+    } else {
+        tile(hud, 160, 240, say_you);
+        tile(hud, 256, 240, say_lose);
+    }
+}
+
+static void status(const hud_view *hud, SDL_Texture *font, const vf3_native_fight *fight,
+                   const SDL_FRect names[2], unsigned seconds)
+{
+    life(hud, fight->player.health, fight->health_limit, false);
+    life(hud, fight->cpu.health, fight->health_limit, true);
+    tile(hud, 216, 16, (SDL_FRect){120, 360, 64, 40}); /* 0x4126, 0x8C080BB6 */
+    hud_view timer = *hud;
     timer.atlas = font;
     timer.side = FONT_SIDE;
     seconds = SDL_min(seconds, 99u);
@@ -180,166 +204,121 @@ void vf3_port_hud_status(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Texture
     tile(&timer, 224, 24, (SDL_FRect){16.0f * (seconds / 10u), 40, 16, 24});
     tile(&timer, 240, 24, (SDL_FRect){16.0f * (seconds % 10u), 40, 16, 24});
     if (names[0].w > 0)
-        tile(&hud, 16, 56, names[0]);
+        tile(hud, 16, 56, names[0]);
     if (names[1].w > 0)
-        tile(&hud, 432, 56, names[1]);
-    rounds(&hud, fight->player.rounds, fight->rounds_to_win, false);
-    rounds(&hud, fight->cpu.rounds, fight->rounds_to_win, true);
+        tile(hud, 432, 56, names[1]);
+    rounds(hud, fight->player.rounds, fight->rounds_to_win, false);
+    rounds(hud, fight->cpu.rounds, fight->rounds_to_win, true);
     if (fight->phase == VF3_NATIVE_ROUND_END)
-        round_result(&hud, fight->round_result);
+        round_result(hud, fight);
 }
 
-static void color(SDL_Renderer *r, uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha)
+/* The 8 x 16 letters of CP_ASC, from the space at line 160. */
+static void text(const hud_view *letters, float x, float y, const char *s)
 {
-    SDL_SetRenderDrawColor(r, red, green, blue, alpha);
-}
-
-static void fill(SDL_Renderer *r, float x, float y, float w, float h)
-{
-    SDL_FRect rect = { x, y, w, h };
-    SDL_RenderFillRect(r, &rect);
-}
-
-/* Compact 5x7 font for the fight HUD and controls. */
-static const uint8_t font[40][5] = {
-    {0x7e,0x11,0x11,0x11,0x7e}, {0x7f,0x49,0x49,0x49,0x36},
-    {0x3e,0x41,0x41,0x41,0x22}, {0x7f,0x41,0x41,0x22,0x1c},
-    {0x7f,0x49,0x49,0x49,0x41}, {0x7f,0x09,0x09,0x09,0x01},
-    {0x3e,0x41,0x49,0x49,0x7a}, {0x7f,0x08,0x08,0x08,0x7f},
-    {0x00,0x41,0x7f,0x41,0x00}, {0x20,0x40,0x41,0x3f,0x01},
-    {0x7f,0x08,0x14,0x22,0x41}, {0x7f,0x40,0x40,0x40,0x40},
-    {0x7f,0x02,0x0c,0x02,0x7f}, {0x7f,0x04,0x08,0x10,0x7f},
-    {0x3e,0x41,0x41,0x41,0x3e}, {0x7f,0x09,0x09,0x09,0x06},
-    {0x3e,0x41,0x51,0x21,0x5e}, {0x7f,0x09,0x19,0x29,0x46},
-    {0x46,0x49,0x49,0x49,0x31}, {0x01,0x01,0x7f,0x01,0x01},
-    {0x3f,0x40,0x40,0x40,0x3f}, {0x1f,0x20,0x40,0x20,0x1f},
-    {0x3f,0x40,0x38,0x40,0x3f}, {0x63,0x14,0x08,0x14,0x63},
-    {0x07,0x08,0x70,0x08,0x07}, {0x61,0x51,0x49,0x45,0x43},
-    {0x3e,0x51,0x49,0x45,0x3e}, {0x00,0x42,0x7f,0x40,0x00},
-    {0x42,0x61,0x51,0x49,0x46}, {0x21,0x41,0x45,0x4b,0x31},
-    {0x18,0x14,0x12,0x7f,0x10}, {0x27,0x45,0x45,0x45,0x39},
-    {0x3c,0x4a,0x49,0x49,0x30}, {0x01,0x71,0x09,0x05,0x03},
-    {0x36,0x49,0x49,0x49,0x36}, {0x06,0x49,0x49,0x29,0x1e},
-    {0x00,0x36,0x36,0x00,0x00}, {0x00,0x60,0x60,0x00,0x00},
-    {0x08,0x08,0x08,0x08,0x08}, {0x00,0x08,0x3e,0x08,0x00}
-};
-
-static int glyph_index(char c)
-{
-    if (c >= 'A' && c <= 'Z') return c - 'A';
-    if (c >= '0' && c <= '9') return 26 + c - '0';
-    if (c == ':') return 36;
-    if (c == '.') return 37;
-    if (c == '-') return 38;
-    if (c == '+') return 39;
-    return -1;
-}
-
-static void text(SDL_Renderer *r, int x, int y, int scale, const char *s)
-{
-    for (; *s; ++s, x += 6 * scale) {
-        const int index = glyph_index(*s);
-        if (index < 0) continue;
-        for (int col = 0; col < 5; ++col)
-            for (int row = 0; row < 7; ++row)
-                if ((font[index][col] >> row) & 1u)
-                    fill(r, (float)(x + col * scale), (float)(y + row * scale),
-                         (float)scale, (float)scale);
+    for (; *s; ++s, x += 8) {
+        const unsigned letter = (unsigned char)*s;
+        if (letter > ' ' && letter < 0x7Fu)
+            tile(letters, x, y, (SDL_FRect){(float)((letter & 15u) * 8u),
+                                            (float)(160u + ((letter >> 4) - 2u) * 16u), 8, 16});
     }
 }
 
-static void centred(SDL_Renderer *r, int width, int y, int scale, const char *s)
+/* The screen is 496 logical pixels wide. */
+static void centred(const hud_view *letters, float y, const char *s)
 {
-    text(r, (width - (int)SDL_strlen(s) * 6 * scale) / 2, y, scale, s);
+    text(letters, (float)(248 - 4 * (int)SDL_strlen(s)), y, s);
 }
 
-/* Between the matches of the arcade run.  The order of fights is retail; these
- * screens are the port's. */
-static void arcade_screen(SDL_Renderer *r, const vf3_arcade_run *run, int width)
+/* Fonts 0x402D (40 lines high) and 0x402E (32): 0 to 4 end the first page of
+ * CP_ASC and 5 to 9 are on the second. */
+static void big_digit(const hud_view *letters, float x, float y, unsigned digit, bool tall)
 {
-    const char *title = "", *hint = "";
-    char line[32] = "";
+    hud_view page = *letters;
+    SDL_FRect cell = {136.0f + 24.0f * (float)digit, tall ? 0.0f : 40.0f, 24, tall ? 40.0f : 32.0f};
+    if (digit >= 5u) {
+        cell.x = 24.0f * (float)(digit - 5u);
+        cell.y += 128.0f;
+        page.side = 2 * FONT_SIDE;
+    }
+    tile(&page, x, y, cell);
+}
+
+/* Between the matches of the arcade run.  The order of fights, the words and
+ * their places are retail; the small lines are the port's. */
+static void arcade_screen(const hud_view *hud, const hud_view *letters, const vf3_arcade_run *run)
+{
+    char line[32];
     switch (run->screen) {
     case VF3_ARCADE_WON:
-        title = "YOU WIN";
-        SDL_snprintf(line, sizeof line, "NEXT STAGE %u", run->fight + 1u);
-        hint = "ENTER TO GO ON";
+        match_result(hud, true);
+        SDL_snprintf(line, sizeof line, "Next: stage %u", run->fight + 1u);
+        centred(letters, 296, line);
+        centred(letters, 316, "Enter to go on");
         break;
     case VF3_ARCADE_CONTINUE:
-        title = "CONTINUE";
-        SDL_snprintf(line, sizeof line, "%u", vf3_arcade_continue_count(run));
-        hint = "ENTER TO CONTINUE - X FOR MAIN MENU";
+        tile(hud, 144, 160, say_continue);
+        big_digit(letters, 236, 224, vf3_arcade_continue_count(run) % 10u, true);
+        centred(letters, 296, "Enter to continue   X for the main menu");
         break;
     case VF3_ARCADE_GAME_OVER:
-        title = "GAME OVER";
-        hint = "ENTER FOR MAIN MENU";
+        tile(hud, 144, 160, say_game_over);
+        centred(letters, 296, "Enter for the main menu");
         break;
     case VF3_ARCADE_ENDED:
-        title = run->won ? "CONGRATULATIONS" : "THE END";
-        SDL_snprintf(line, sizeof line, "%s", run->won ? "ALL STAGES CLEAR" : "DURAL ESCAPED");
-        hint = "ENTER FOR MAIN MENU";
+        if (run->won)
+            tile(hud, 128, 160, say_excellent);
+        centred(letters, 224, run->won ? "All stages clear" : "Dural escaped");
+        centred(letters, 296, "Enter for the main menu");
         break;
     default:
-        return;
+        break;
     }
-    color(r, 255, 222, 153, 255);
-    centred(r, width, 200, 5, title);
-    centred(r, width, 255, 3, line);
-    color(r, 242, 238, 218, 255);
-    centred(r, width, 300, 2, hint);
 }
 
-void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *hud, SDL_Texture *hud_font,
+void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *atlas, SDL_Texture *font, SDL_Texture *page,
                       const vf3_native_fight *fight, const SDL_FRect names[2],
                       const char *const labels[2], unsigned fps, int width, int height,
                       bool main_menu, const vf3_arcade_run *arcade)
 {
-    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
-    vf3_port_hud_status(r, hud, hud_font, fight, names,
-                       (fight->timer_frames + fps - 1u) / fps, width, height);
-    color(r, 242, 238, 218, 255);
+    /* Sprite rectangle globals in the ST01 snapshot. Center the original
+     * 640x480 display within the SDL viewport, as for the fight camera. */
+    const float scale = (float)height / 480.0f;
+    const hud_view hud = {r, atlas, ((float)width - 640.0f * scale) * 0.5f,
+                          1.29f * scale, 1.25f * scale, 8.0f * scale, ATLAS_SIDE};
+    hud_view letters = hud, digits = hud;
+    letters.atlas = page;
+    letters.side = FONT_SIDE;
+    digits.atlas = font;
+    digits.side = FONT_SIDE;
+
+    status(&hud, font, fight, names, (fight->timer_frames + fps - 1u) / fps);
     if (names[0].w <= 0)
-        text(r, 150, 88, 2, labels[0]);
+        text(&letters, 16, 56, labels[0]);
     if (names[1].w <= 0)
-        text(r, 755, 88, 2, labels[1]);
-    if (fight->phase == VF3_NATIVE_FIGHT || fight->phase == VF3_NATIVE_ROUND_END) {
-        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-        color(r, 12, 24, 34, 215);
-        fill(r, 0, 502, width, 38);
-        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+        text(&letters, 480.0f - 8.0f * (float)SDL_strlen(labels[1]), 56, labels[1]);
+    if (arcade && arcade->screen == VF3_ARCADE_FIGHTING) {
+        /* 0x8C080E60: on the side without a player. */
+        tile(&hud, 384, 344, say_stage);
+        tile(&digits, 456, 344, (SDL_FRect){16.0f * (float)(arcade->fight % 10u), 0, 16, 16});
     }
     if (fight->phase == VF3_NATIVE_FIGHT && fight->ready_frames &&
         fight->ready_frames <= VF3_PORT_SAY_ROUND) {
-        char line[16];
-        SDL_snprintf(line, sizeof line, fight->ready_frames > VF3_PORT_SAY_READY ? "ROUND %u" : "READY",
-                     fight->round_number);
-        color(r, 255, 222, 153, 255);
-        centred(r, width, 220, 5, line);
+        if (fight->ready_frames > VF3_PORT_SAY_READY) {
+            tile(&hud, 192, 168, say_round);
+            big_digit(&letters, 280, 168, fight->round_number % 10u, false);
+        } else {
+            tile(&hud, 184, 160, say_ready);
+        }
     }
-    if (fight->phase == VF3_NATIVE_ROUND_END) {
-        color(r, 242, 238, 218, 255);
-        text(r, 310, 514, 2, fight->round_result == VF3_NATIVE_RESULT_DRAW
-             ? "ENTER OR WAIT TO REPLAY ROUND" : "ENTER OR WAIT FOR NEXT ROUND");
-    } else if (arcade && arcade->screen != VF3_ARCADE_OFF &&
-               arcade->screen != VF3_ARCADE_FIGHTING) {
-        arcade_screen(r, arcade, width);
+    if (fight->phase == VF3_NATIVE_ROUND_END)
+        return;
+    if (arcade && arcade->screen != VF3_ARCADE_OFF && arcade->screen != VF3_ARCADE_FIGHTING) {
+        arcade_screen(&hud, &letters, arcade);
     } else if (fight->phase == VF3_NATIVE_MATCH_END) {
-        color(r, 255, 222, 153, 255);
-        text(r, fight->player.rounds > fight->cpu.rounds ? 359 : 365, 220, 5,
-             fight->player.rounds > fight->cpu.rounds ? "YOU WIN MATCH" : "CPU WINS MATCH");
-        color(r, 242, 238, 218, 255);
-        text(r, 389, 275, 2, "ENTER REMATCH - R RESTART");
+        match_result(&hud, fight->player.rounds > fight->cpu.rounds);
+        centred(&letters, 296, "Enter for a rematch   R to restart");
         if (main_menu)
-            text(r, 396, 298, 2, "X OR B FOR MAIN MENU");
-    } else {
-        color(r, 221, 219, 202, 255);
-        text(r, 42, 514, 2, "ARROWS MOVE  Z PUNCH  X KICK  C GUARD  B ESCAPE  V THROW  L MOVES  R RESTART");
-    }
-    if (arcade && arcade->screen == VF3_ARCADE_FIGHTING) {
-        char line[24];
-        SDL_snprintf(line, sizeof line, "STAGE %u", arcade->fight);
-        color(r, 255, 222, 153, 255);
-        centred(r, width, 112, 2, line);
+            centred(&letters, 316, "X or B for the main menu");
     }
 }
-

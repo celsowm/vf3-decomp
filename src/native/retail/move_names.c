@@ -51,6 +51,7 @@ static const named akira[] = {
     {0x54C, "Double-Fisted Strike"},
     {0x57E, "Low Backfist"},
     {0x62E, "Punch"},
+    {0x62F, "Punch"}, /* the same with the other foot forward */
     {0x631, "Punch, Body Blow"},
     {0x65B, "Super Dashing Elbow"},
     {0x6C4, "Break Stance"},

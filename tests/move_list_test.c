@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "retail/combos.h"
 #include "retail/move_list.h"
 
 static void *read_file(const char *directory, const char *name, size_t *size)
@@ -56,6 +57,20 @@ int main(int argc, char **argv)
                 ++failures;
             }
         }
+    }
+    /* The combos are made of listed moves. */
+    for (unsigned fighter = 0; fighter < 13; ++fighter) {
+        int combos;
+        const vf3_combo *combo = vf3_combos(fighter, &combos);
+        const int count = vf3_move_list(program, program_size, mothead, mothead_size, fighter,
+                                        moves, 256);
+        failures += combos < 1;
+        for (int i = 0; i < combos; ++i)
+            for (unsigned l = 0; l < VF3_COMBO_LINKS && combo[i].links[l]; ++l) {
+                bool listed = false;
+                for (int m = 0; m < count; ++m) listed |= moves[m].motion == combo[i].links[l];
+                failures += !listed;
+            }
     }
     printf("move_list_test: %s, %d moves named\n", failures ? "FAIL" : "pass", total);
     free(program);

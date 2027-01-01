@@ -7,101 +7,21 @@
  * pads that did it are then played on the original program as well, and both
  * fighters are compared after every frame until the move is over. */
 #include "retail/move_list.h"
-#include "retail/retail_fight.h"
+#include "retail_bench.h"
 #include "retail_shadow.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { FIGHTERS = 13, MOVES = 256, WAYS = 48, LENGTH = 560, AFTER = 70, RECORD = 0x23A8,
-       HANDS = 0x20C8, HANDS_END = 0x2230, WORKING = 0x300000,
-       MOTION = 0x3C, FLAGS = 0x48, FLAGS2 = 0x4C, RANGE = 0x50, SEEN_RANGE = 0x13B8,
-       OPEN_RING = 8, WALLED = 4, /* stages */ SHUN = 8, SITUATIONS = 128, ROUND = 960, KEPT = 16, LATEST_START = 380 };
-
-static const char *const codes[FIGHTERS] = {
-    "AKI", "JAC", "SAR", "KAG", "LAU", "JEF", "PAI", "WOL", "SUI", "DUR", "TOU", "AIK", "RIK"
-};
-
-typedef struct {
-    uint8_t pads[2][LENGTH];
-    unsigned count;  /* frames written */
-    unsigned at;     /* the frame the motion started, from 1; 0 for never */
-    float shift;     /* both start this much further along the ring */
-    uint8_t drinks;  /* Shun Di had already */
-} recording;
-
-typedef struct {
-    vf3_retail_files files;
-    vf3_retail_fight *fight;
-    uint8_t *loaded;      /* our memory before the round */
-    uint8_t *rig_loaded;  /* and the original's */
-    retail_rig rig;
-    uint8_t kinds[2];
-    uint32_t seed;
-    char pack_name[16];
-} bench;
-
-static uint32_t word(const uint8_t *ram, uint32_t address)
-{
-    uint32_t value;
-    memcpy(&value, ram + (address & 0x00FFFFFFu), sizeof value);
-    return value;
-}
-
-static bool read_file(const char *folder, const char *name, vf3_retail_file *out)
-{
-    char path[1024];
-    snprintf(path, sizeof path, "%s/%s", folder, name);
-    FILE *file = fopen(path, "rb");
-    if (!file) return false;
-    fseek(file, 0, SEEK_END);
-    const long size = ftell(file);
-    rewind(file);
-    void *data = malloc((size_t)size);
-    *out = (vf3_retail_file){ data, (size_t)size };
-    const bool good = data && fread(data, 1, (size_t)size, file) == (size_t)size;
-    fclose(file);
-    return good;
-}
-
-/* Changes the round before its first frame; the ring is flat there. */
-static void prepare(uint8_t *ram, float by, uint8_t drinks)
-{
-    enum { DRINKS = 0x201C };
-    ram[(vf3_retail_fighter(0) + DRINKS) & 0x00FFFFFFu] = drinks;
-    static const uint32_t places[] = { 0x10, 0x430 };
-    for (unsigned side = 0; side < 2u; ++side)
-        for (unsigned i = 0; i < 2u; ++i) {
-            uint8_t *place = ram + ((vf3_retail_fighter(side) + places[i]) & 0x00FFFFFFu);
-            float x;
-            memcpy(&x, place, sizeof x);
-            x += by;
-            memcpy(place, &x, sizeof x);
-        }
-}
-
-static void restart(bench *b, const recording *r)
-{
-    vf3_retail_fight_load(b->fight, &b->files);
-    memcpy(vf3_retail_fight_memory(b->fight)->ram, b->loaded, WORKING);
-    vf3_retail_fight_round(b->fight, b->kinds, b->kinds, ROUND);
-    prepare(vf3_retail_fight_memory(b->fight)->ram, r->shift, r->drinks);
-}
-
+enum { MOVES = 256, WAYS = 48, LENGTH = BENCH_LENGTH, AFTER = 70, FLAGS = 0x48, FLAGS2 = 0x4C,
+       RANGE = 0x50, SEEN_RANGE = 0x13B8, OPEN_RING = 8, WALLED = 4, /* stages */
+       SHUN = 8, SITUATIONS = 128, KEPT = 16, LATEST_START = 380 };
 /* ---- writing pads ------------------------------------------------------- */
 
 static void hold(recording *r, unsigned side, unsigned *at, uint8_t pad, unsigned frames)
 {
     while (frames-- && *at < LENGTH) r->pads[side][(*at)++] = pad;
-}
-
-static uint8_t lever(uint8_t way, bool mirrored)
-{
-    uint8_t pad = (uint8_t)((way & VF3_WAY_DOWN ? VF3_PAD_DOWN : 0) | (way & VF3_WAY_UP ? VF3_PAD_UP : 0));
-    if (way & VF3_WAY_FORWARD) pad |= mirrored ? VF3_PAD_LEFT : VF3_PAD_RIGHT;
-    if (way & VF3_WAY_BACK) pad |= mirrored ? VF3_PAD_RIGHT : VF3_PAD_LEFT;
-    return pad;
 }
 
 /* What a command given during another motion needs first: 1 to 4 a jump, from
@@ -112,13 +32,13 @@ static uint8_t lead_in(bench *b, recording *r, unsigned side, unsigned *at, unsi
     if (context >= 1 && context <= 4) {
         const uint8_t way = ways[shadow_random(&b->seed, 3)];
         if (shadow_random(&b->seed, 4)) hold(r, side, at, VF3_PAD_DOWN, 1u + shadow_random(&b->seed, 5));
-        const uint8_t up = lever(VF3_WAY_UP | way, mirrored);
+        const uint8_t up = bench_lever(VF3_WAY_UP | way, mirrored);
         /* 13 frames of crouching, then the jump; letting go before is a low one. */
         hold(r, side, at, up, (context == 3 ? 13u : 1u) + shadow_random(&b->seed, 10));
         if (context == 1) return up;
         if (context >= 3) hold(r, side, at, 0, (context == 4 ? 8u : 0u) + shadow_random(&b->seed, 45));
     } else if (context == 5) {
-        const uint8_t way = lever(VF3_WAY_FORWARD, mirrored);
+        const uint8_t way = bench_lever(VF3_WAY_FORWARD, mirrored);
         hold(r, side, at, way, 1u + shadow_random(&b->seed, 4));
         hold(r, side, at, 0, 1u + shadow_random(&b->seed, 4));
         hold(r, side, at, way, 5u + shadow_random(&b->seed, 40));
@@ -138,7 +58,7 @@ static void command(bench *b, recording *r, unsigned side, unsigned *at, const v
         kept = lead_in(b, r, side, at, step->running ? 5 : step->context, mirrored);
         if (step->crouching) hold(r, side, at, VF3_PAD_DOWN, 8u + shadow_random(&b->seed, 12));
         for (unsigned w = 0; w < step->way_count; ++w) {
-            pad = lever(step->ways[w], mirrored);
+            pad = bench_lever(step->ways[w], mirrored);
             hold(r, side, at, pad, step->ways[w] & VF3_WAY_HELD ? 1u + shadow_random(&b->seed, 14)
                                                                 : 1u + shadow_random(&b->seed, 4));
         }
@@ -266,7 +186,7 @@ static void attempt(bench *b, repertoire *own, const repertoire *other, const vf
             hold(&r, 1, &there, stances[shadow_random(&b->seed, sizeof stances)],
                  20u + shadow_random(&b->seed, 200));
     }
-    restart(b, &r);
+    bench_restart(b, &r);
     const uint8_t *ram = vf3_retail_fight_memory(b->fight)->ram;
     const uint32_t f = vf3_retail_fighter(0);
     uint32_t last[4] = { 0 };
@@ -274,9 +194,9 @@ static void attempt(bench *b, repertoire *own, const repertoire *other, const vf
     for (unsigned i = 0; i < r.count; ++i) {
         const uint8_t pads[2] = { r.pads[0][i], r.pads[1][i] };
         vf3_retail_fight_step(b->fight, pads);
-        const uint16_t motion = (uint16_t)word(ram, f + MOTION);
-        const uint32_t now[4] = { word(ram, f + RANGE), word(ram, f + SEEN_RANGE),
-                                  word(ram, f + FLAGS2), word(ram, vf3_retail_fighter(1) + FLAGS) };
+        const uint16_t motion = (uint16_t)bench_word(ram, f + BENCH_MOTION);
+        const uint32_t now[4] = { bench_word(ram, f + RANGE), bench_word(ram, f + SEEN_RANGE),
+                                  bench_word(ram, f + FLAGS2), bench_word(ram, vf3_retail_fighter(1) + FLAGS) };
         if (motion != last_motion) note(own, &r, i + 1u, motion);
         last_motion = motion;
         for (unsigned w = 0; w < 4u; ++w) {
@@ -290,65 +210,7 @@ static void attempt(bench *b, repertoire *own, const repertoire *other, const vf
     }
 }
 
-/* ---- the original ------------------------------------------------------- */
-
-static bool same(uint32_t a, uint32_t b)
-{
-    const bool numbers = (a & 0x7FFFFFFFu) > 0x7F800000u && (b & 0x7FFFFFFFu) > 0x7F800000u;
-    return a == b || numbers || b - (SH4_STACK_TOP - 0x1000u) < 0x1000u;
-}
-
-static int check(bench *b, const recording *r, const char *name, unsigned motion)
-{
-    restart(b, r);
-    memcpy(b->rig.ram, b->rig_loaded, WORKING);
-    b->rig.frame = 0;
-    if (rig_round(&b->rig, b->kinds[0], b->kinds[1])) return -1;
-    sh4_write(&b->rig.cpu, 0x0C29BCC4u + 20, ROUND, 4);
-    prepare(b->rig.ram, r->shift, r->drinks);
-    const uint8_t *ours = vf3_retail_fight_memory(b->fight)->ram;
-    const unsigned end = r->at + AFTER < r->count ? r->at + AFTER : r->count;
-    for (unsigned i = 0; i < end; ++i) {
-        const uint8_t pads[2] = { r->pads[0][i], r->pads[1][i] };
-        vf3_retail_fight_step(b->fight, pads);
-        if (rig_frame(&b->rig, pads[0], pads[1])) return -1;
-        for (unsigned side = 0; side < 2u; ++side)
-            for (uint32_t at = 0; at < RECORD; at += 4u) {
-                if ((at >= HANDS && at < HANDS_END) || at == 12u) continue;
-                const uint32_t f = RIG_FIGHTER(side) + at;
-                if (same(word(ours, f), word(b->rig.ram, f))) continue;
-                printf("    %03X %s: frame %u, fighter %u +%x is %08x, should be %08x\n", motion, name,
-                       i + 1u, side, at, word(ours, f), word(b->rig.ram, f));
-                return 1;
-            }
-    }
-    return 0;
-}
-
 /* ---- */
-
-static bool open_pair(bench *b, const char *assets, unsigned fighter, unsigned opponent,
-                      unsigned stage, bool original)
-{
-    char ground[16];
-    snprintf(ground, sizeof ground, "ST%02X.CLI", stage);
-    b->files.stage = (uint8_t)stage;
-    if (!read_file(assets, ground, &b->files.ground)) return false;
-    b->kinds[0] = (uint8_t)fighter;
-    b->kinds[1] = (uint8_t)opponent;
-    snprintf(b->pack_name, sizeof b->pack_name, "MT%s%s.BIN", codes[fighter], codes[opponent]);
-    if (!read_file(assets, b->pack_name, &b->files.pack)) {
-        snprintf(b->pack_name, sizeof b->pack_name, "MT%s%s.BIN", codes[opponent], codes[fighter]);
-        if (!read_file(assets, b->pack_name, &b->files.pack)) return false;
-    }
-    if (!vf3_retail_fight_load(b->fight, &b->files)) return false;
-    memcpy(b->loaded, vf3_retail_fight_memory(b->fight)->ram, WORKING);
-    if (original) {
-        if (rig_load(&b->rig, assets, b->pack_name, b->files.stage)) return false;
-        memcpy(b->rig_loaded, b->rig.ram, WORKING);
-    }
-    return true;
-}
 
 static bool open_moves(const bench *b, unsigned fighter, repertoire *out)
 {
@@ -377,8 +239,8 @@ static int against(bench *b, const char *assets, unsigned fighter, unsigned oppo
     int wrong = 0;
     memset(situations_seen, 0, sizeof situations_seen);
     for (int i = 0; i < own->count; ++i) had[i] = own->done[i].at != 0;
-    if (!open_pair(b, assets, fighter, opponent, stage, original) || !open_moves(b, opponent, &other)) {
-        fprintf(stderr, "cannot start %s against %s\n", codes[fighter], codes[opponent]);
+    if (!bench_open_pair(b, assets, fighter, opponent, stage, original) || !open_moves(b, opponent, &other)) {
+        fprintf(stderr, "cannot start %s against %s\n", bench_codes[fighter], bench_codes[opponent]);
         return -1;
     }
     for (int i = 0; i < own->count; ++i) {
@@ -396,10 +258,8 @@ static int against(bench *b, const char *assets, unsigned fighter, unsigned oppo
     }
     for (int i = 0; original && i < own->count; ++i)
         if (own->done[i].at && !had[i]
-            && check(b, &own->done[i], move_name(fighter, &own->moves[i]), own->moves[i].motion)) ++wrong;
-    free((void *)b->files.pack.data);
-    free((void *)b->files.ground.data);
-    if (original) rig_close(&b->rig);
+            && bench_check(b, &own->done[i], own->done[i].at + AFTER, move_name(fighter, &own->moves[i]), own->moves[i].motion)) ++wrong;
+    bench_close_pair(b, original);
     return wrong;
 }
 
@@ -423,7 +283,7 @@ static int test(bench *b, const char *assets, unsigned fighter, int opponent, un
     for (int i = 0; i < own.count; ++i)
         if (!own.done[i].at)
             printf("    %03X %s: never started\n", own.moves[i].motion, move_name(fighter, &own.moves[i]));
-    printf("%s: %d of %d moves started", codes[fighter], own.found, own.count);
+    printf("%s: %d of %d moves started", bench_codes[fighter], own.found, own.count);
     if (original) printf(", %d the same as the original in every frame", own.found - wrong);
     printf("\n");
     fflush(stdout);
@@ -439,15 +299,11 @@ int main(int argc, char **argv)
     const unsigned tries = argc > 4 ? (unsigned)atoi(argv[4]) : 150u;
     const bool original = argc > 5 && !strcmp(argv[5], "check");
     int wrong = 0;
-    b.fight = vf3_retail_fight_create();
-    b.loaded = malloc(WORKING);
-    b.rig_loaded = malloc(WORKING);
-    if (!b.fight || !b.loaded || !b.rig_loaded || !read_file(assets, "1ST_READ.BIN", &b.files.program)
-        || !read_file(assets, "MOTHEAD.BIN", &b.files.mothead)) {
+    if (!bench_open(&b, assets)) {
         fprintf(stderr, "cannot read the disc files in %s\n", assets);
         return 1;
     }
-    for (unsigned fighter = 0; fighter < FIGHTERS; ++fighter) {
+    for (unsigned fighter = 0; fighter < BENCH_FIGHTERS; ++fighter) {
         if (only >= 0 && fighter != (unsigned)only) continue;
         b.seed = 1u + fighter;
         wrong += test(&b, assets, fighter, opponent, tries, original);

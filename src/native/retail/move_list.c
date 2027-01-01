@@ -204,7 +204,7 @@ static unsigned plainness(const vf3_move *move)
             score += step->ways[w] & 15u ? 40u : 10u;
         score += 4u * buttons + step->buttons / 4u;
         score += (step->unknown ? 300u : 0) + (step->not_ways ? 2u : 0);
-        score += (step->facing & 0x7FFFFFFFu ? 20u : 0) + (step->not_facing ? 30u : 0);
+        score += (step->facing & 0x7FFFFFFFu ? 20u : 0) + (step->facing >> 31 ? 20u : 0) + (step->not_facing ? 30u : 0);
         score += (step->against ? 50u : 0) + (step->running ? 200u : 0) + step->drinks;
         score += step->own_wall || step->other_wall ? 200u : 0;
         score += (step->nearer > 0 ? 20u : 0) + (step->farther > 0 ? 20u : 0);

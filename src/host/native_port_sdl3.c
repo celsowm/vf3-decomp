@@ -2327,7 +2327,7 @@ int main(int argc, char **argv)
             if (movelist.open)
                 vf3_port_movelist_draw(&movelist, renderer, hud, letters, WIDTH, HEIGHT);
             else
-                vf3_port_draw_ui(renderer, hud, hud_font, &fight, hud_names, hud_labels,
+                vf3_port_draw_ui(renderer, hud, hud_font, letters, &fight, hud_names, hud_labels,
                                  FPS, WIDTH, HEIGHT, title, &arcade);
         }
 present_frame:
