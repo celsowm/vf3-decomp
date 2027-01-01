@@ -33,15 +33,10 @@ typedef struct {
     uint64_t submitted_frames;
     float music_gain, music_target;
     bool title_music;
-    bool external; /* an engine match: its own sound, not the port's cues */
 } vf3_port_audio;
 
 void vf3_port_audio_init(vf3_port_audio *audio, vf3_asset_pack *pack);
 void vf3_port_audio_tick(vf3_port_audio *audio, const vf3_native_fight *fight);
-/* Switches between the port's own cues and the sound an engine match hands
- * over field by field through vf3_port_audio_feed. */
-void vf3_port_audio_external(vf3_port_audio *audio, bool external);
-void vf3_port_audio_feed(vf3_port_audio *audio, const int16_t *pcm, size_t frames);
 void vf3_port_audio_mix(vf3_port_audio *audio, float *stereo, size_t frames);
 void vf3_port_audio_pump(vf3_port_audio *audio);
 uint64_t vf3_port_audio_opening_duration(const vf3_port_audio *audio);

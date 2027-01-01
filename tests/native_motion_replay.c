@@ -1,7 +1,7 @@
 /* Exercise asset-slice traversal against the retained readable VM port.
  * Exact interpolation is checked separately against Flycast sampler returns. */
 #include "motion.h"
-#include "../src/fight/mt_play.h"
+#include "mt_play.h"
 
 #include <fenv.h>
 #include <math.h>

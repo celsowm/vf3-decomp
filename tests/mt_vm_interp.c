@@ -16,7 +16,7 @@
 #include <stdint.h>
 #include <math.h>
 
-#include "../src/fight/mt_play.h"
+#include "mt_play.h"
 
 /* one contiguous fake-RAM blob: [ hdr(12+63) | counts | times | tuples ] */
 static uint8_t  ram_blob[12 + 63 + 2 + 2 + 9 * 4 + 64];

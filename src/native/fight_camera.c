@@ -1,6 +1,6 @@
 #include "fight_camera.h"
 
-#include "fight/c678e_tbl.h"
+#include "c678e_tbl.h"
 #include "matrix.h"
 
 #include <math.h>

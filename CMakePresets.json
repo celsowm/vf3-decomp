@@ -12,9 +12,7 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "VF3_ASSET_BUNDLE": "ON",
-        "VF3_NATIVE_PORT": "ON",
-        "VF3_SDL3": "OFF",
-        "VF3_NATIVE_ASSETS": "OFF"
+        "VF3_NATIVE_PORT": "ON"
       }
     }
   ],

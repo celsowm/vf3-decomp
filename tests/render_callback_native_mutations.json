@@ -1,3 +1,0 @@
-[
- {"name":"preserve registers", "subs":[["(void)a;", "a->r[0]++; "]]}
-]

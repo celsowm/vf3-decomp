@@ -22,11 +22,11 @@ too. The build preset puts `C:\msys64\ucrt64\bin` on the child `PATH` so the
 compiler can load its runtime DLLs.
 When the matching local captures are available, it also builds the opening
 animation tracks.
+
+On macOS and Linux, SDL 3.4 or newer (the shared library is enough) is found
+automatically: configure with `-DVF3_NATIVE_PORT=ON` and build.
 To play from another directory, keep `vf3port.exe`, `vf3_assets.vfa`, and any
 `vf3_assets.vfa.*` sidecars together.
-The older `build/vf3sdl.exe` is the guest research host and still loads the
-shared MSYS2 SDL runtime. Use `build/play/vf3port.exe` for the standalone game.
-
 On Windows, `vf3port` uses the D3D11 compute rasterizer when SDL provides a
 compatible device. The [game FPS benchmark](docs/re/native_frame_cadence.md)
 records the raster backend and presentation cadence for each measured scene.
@@ -49,11 +49,9 @@ Confirm any of the 12 fighters to start the Normal Mode ladder: nine fights,
 eight opponents drawn by lot and then Dural, each on that opponent's stage,
 three rounds of 30 seconds to win a match. A lost match offers to continue. The
 draw, costumes, stages and CPU level follow the retail rules; the screens
-between matches are the port's own, without ending movies or name entry. With
-the local snapshots of the
-[original fight engine](#original-fight-engine-experimental) each match runs on
-the retail rules. Without them it is a fight preview, with shared combat rules
-and fighter-specific models, idle and punch clips. X or the controller's East
+between matches are the port's own, without ending movies or name entry. Each
+match is a fight preview, with shared combat rules and fighter-specific models,
+idle and punch clips. X or the controller's East
 button goes back one screen and returns to the menu from a completed match.
 
 Up and Down cycle through the six main menu entries. The five entries beside
@@ -69,11 +67,10 @@ over the stage mesh. Motion clips from
 matrices. Standing punches and kicks use the retail motion IDs, active
 windows, and base damage, and attacks move the fighter as their clips do.
 Guard, most hit reactions, and animation transitions still use preview
-behavior. Matches the original engine runs play the game's own sound:
-its sound program, banks, voices and stage music, read from `extract/gamedata`
-([how](docs/re/port_sound.md)). In the port's own fight, effects are
-synthesized, voices use candidate samples from the fighters' packages, and
-music plays when the archive includes `FIGHT_MUSIC.WAV`.
+behavior. Effects are synthesized, voices use candidate samples from the
+fighters' packages, and music plays when the archive includes `FIGHT_MUSIC.WAV`.
+`vf3music extract/gamedata` lists each fighter's stage track, and
+`vf3music extract/gamedata lion lion.wav` exports one from the disc's files.
 
 ### Behavior that needs `1ST_READ.BIN`
 
@@ -96,14 +93,6 @@ Scripted `--frames` runs use it only when `VF3_RETAIL_CPU` is set.
 In the preview fight it is not yet faithful: the port has only a few of the
 moves it asks for and no jump or crouch. [CPU AI notes](docs/re/cpu_ai_recon.md)
 list what is verified and what is missing.
-
-### Original fight engine (experimental)
-
-Every match of the Normal Mode ladder, for any of the 12 fighters, is run by the
-translated retail fight tick, which decides input, hits, damage and reactions.
-The choice of moves and the CPU in it are readable C. It needs one local memory
-snapshot per pair of fighters (`python tools/engine_snapshots.py`), which cannot
-be distributed. See [the engine notes](docs/re/port_engine.md).
 
 The minimum playable target is a full one-player-versus-CPU best-of-three
 match, with working movement, attacks, guard, hit reactions, extracted fighter
@@ -172,18 +161,12 @@ tracked files, runnable builds, VFA bundles and sidecars, ROMs, extracted data,
 and capture evidence. Capture storage has its own reference-aware tools.
 [Capture cleanup](docs/re/capture_cleanup.md)
 
-## Decompilation and research tools
+## Research tools
 
-The research tools recover behavior and compare readable C against the
-reference. `vf3` runs the guest replay harness. `vf3sdl` runs the guest boot
-in SDL for capture and diagnosis. Its [guest boot notes](docs/re/boot_sdl_intro.md)
-track guest throughput in fields per second. The generated-adapter coverage
-ledger tracks the research translation, while the
-[native port plan](docs/re/native_decomp_port.md) tracks the playable game.
-
-Reference captures and reverse-engineering notes live under `docs/re/`. Build
-and trace recipes for the research tools remain there so they stay out of the
-player-facing workflow.
+`tools/` and the replay tests recover behavior for readable C ports. Progress on
+the playable game is tracked in the
+[native port plan](docs/re/native_decomp_port.md), and reference notes live under
+`docs/re/`.
 
 ## Repository data
 
