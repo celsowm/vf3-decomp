@@ -41,7 +41,8 @@ static vf3_retail game(uint8_t *ram)
     return (vf3_retail){ .ram = ram };
 }
 
-#define CASE(name, call) \
+#define CASE(name, call) ANSWER(name, (call, 0u))
+#define ANSWER(name, value) \
     static uint32_t name(shadow *s, uint8_t *ram, const sh4_runner *cpu) \
     { \
         vf3_retail memory = game(ram), *g = &memory; \
@@ -49,14 +50,46 @@ static vf3_retail game(uint8_t *ram)
         (void)s; \
         (void)r; \
         const fight_float last = fight_float_begin(); \
-        call; \
+        const uint32_t answer = (uint32_t)(value); \
         fight_float_end(last); \
-        return 0; \
+        return answer; \
     }
 CASE(run_install, install_motion(g, r[4], r[5], r[6] & 0xFFFFu))
 CASE(run_sample, sample_pose(g, r[4], (int32_t)r[5]))
 CASE(run_swap, swap_motion(g, r[4], r[5], r[6] == 1u))
 CASE(run_play, play_motion(g, r[4], r[5]))
+CASE(run_arbitrate, arbitrate(g, r[4], r[5]))
+CASE(run_request, take_request(g, r[4], r[5]))
+CASE(run_act, run_action(g, r[4], r[5]))
+CASE(run_follow, run_follow_up(g, r[4]))
+CASE(run_edge, edge_angle(g, r[4]))
+CASE(run_landing, time_landing(g, r[4]))
+CASE(run_face, face_other(g, r[4], r[5]))
+CASE(run_body, move_body(g, r[4]))
+CASE(run_trail, keep_trail(g, r[4]))
+CASE(run_settle, settle_state(g, r[4]))
+CASE(run_ring, check_ring(g, r[4]))
+CASE(run_pose, new_pose(g, r[4]))
+CASE(run_body_pose, pose_body(g, r[4], r[5]))
+CASE(run_limbs, bend_limbs(g, r[4]))
+ANSWER(run_wall, hit_wall(g, r[4]))
+
+/* Attacker, fighter, level, where the motion goes; on the stack -1 when that
+ * place already holds one, and where the fighter's flags go. */
+static uint32_t run_pick(shadow *s, uint8_t *ram, const sh4_runner *cpu)
+{
+    vf3_retail memory = game(ram), *g = &memory;
+    const uint32_t out = cpu->r[7];
+    uint32_t known = 0;
+    (void)s;
+    const fight_float last = fight_float_begin();
+    const int given = get(cpu->ram, cpu->r[15], 4) == 0xFFFFFFFFu;
+    const uint32_t motion = given ? get(cpu->ram, out, 4) : 0u;
+    w32(g, out, pick_reaction(g, cpu->r[4], cpu->r[5], cpu->r[6], motion, &known));
+    if (!given) w32(g, get(cpu->ram, cpu->r[15] + 4u, 4), known);
+    fight_float_end(last);
+    return 0;
+}
 
 static const shadow_case cases[] = {
     { "move task", 0x0C076BFAu, run_move_task, 0 },
@@ -64,7 +97,167 @@ static const shadow_case cases[] = {
     { "sample pose", 0x0C09EE18u, run_sample, 0 },
     { "swap motion", 0x0C0AD1AAu, run_swap, 0 },
     { "play motion", 0x0C0AE0ECu, run_play, 0 },
+    { "arbitrate", 0x0C0A9C3Cu, run_arbitrate, 0 },
+    { "take request", 0x0C0A9F60u, run_request, 0 },
+    { "run action", 0x0C0AA444u, run_act, 0 },
+    { "follow up", 0x0C0AF88Cu, run_follow, 0 },
+    { "edge angle", 0x0C0CA34Cu, run_edge, 0 },
+    { "hit wall", 0x0C0BFEE2u, run_wall, 1 },
+    { "pick reaction", 0x0C074AFEu, run_pick, 0 },
+    { "time landing", 0x0C0AF7DCu, run_landing, 0 },
+    { "face other", 0x0C0AFB62u, run_face, 0 },
+    { "move body", 0x0C0BF154u, run_body, 0 },
+    { "keep trail", 0x0C0CC5E6u, run_trail, 0 },
+    { "settle state", 0x0C0AFF76u, run_settle, 0 },
+    { "check ring", 0x0C0BF4F2u, run_ring, 0 },
+    { "new pose", 0x0C09EA66u, run_pose, 0 },
+    { "pose body", 0x0C09EAE2u, run_body_pose, 0 },
+    { "bend limbs", 0x0C09532Cu, run_limbs, 0 },
 };
+
+/* ---- states a random fight seldom comes to ---- */
+
+enum { PLAY = 4, ARBITRATE = 5, REQUEST = 6, ACTION = 7, PICK = 11, RESULTS = 0x0C1B9F00 };
+
+static void flip(retail_rig *rig, uint32_t at, uint32_t bits, uint32_t *seed)
+{
+    uint32_t value = sh4_read(&rig->cpu, at, 4);
+    for (uint32_t bit = 1; bit; bit <<= 1)
+        if ((bits & bit) && !shadow_random(seed, 3)) value ^= bit;
+    sh4_write(&rig->cpu, at, value, 4);
+}
+
+static uint32_t some_motion(retail_rig *rig, uint32_t f, uint32_t *seed)
+{
+    sh4_runner *cpu = &rig->cpu;
+    if (shadow_random(seed, 3))
+        return sh4_read(cpu, sh4_read(cpu, f + F_STANCES, 4) + 2u * shadow_random(seed, 0x7E), 2);
+    return sh4_read(cpu, f + F_MOTION, 2);
+}
+
+static void set_float(retail_rig *rig, uint32_t at, float value)
+{
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    sh4_write(&rig->cpu, at, bits, 4);
+}
+
+static float some_float(uint32_t *seed, float low, float high)
+{
+    return low + (high - low) * (float)shadow_random(seed, 0x7FFF) / 32766.0f;
+}
+
+/* Any motion this pair's files have, at any of its frames. */
+static void start_any(retail_rig *rig, const uint32_t args[4], uint32_t *seed)
+{
+    sh4_runner *cpu = &rig->cpu;
+    const uint32_t entry = RIG_PACK + 12u * shadow_random(seed, 0xC00);
+    const uint32_t motion = (entry - RIG_PACK) / 12u + 1u;
+    const uint32_t call[2] = { args[0], motion };
+    if (sh4_read(cpu, entry, 4) && sh4_read(cpu, entry, 4) < rig->pack_size)
+        sh4_call(cpu, 0x0C0AD178u, call, 2, 2000000u);
+    sh4_write(cpu, args[0] + F_LAST_FRAME, shadow_random(seed, 2) ? 0xFFFFu : 0u, 2);
+}
+
+static void shake(retail_rig *rig, unsigned index, const uint32_t args[4], uint32_t *seed)
+{
+    static const uint8_t steps[0x1E] = {
+        2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 6, 8, 3, 4, 4, 4, 3, 1, 1, 1, 2, 3, 1, 1, 2, 1, 1, 1, 9, 9
+    };
+    sh4_runner *cpu = &rig->cpu;
+    const uint32_t f = args[0], other = args[1], where = shadow_random(seed, 16);
+    if (index == PLAY || index == PICK) start_any(rig, args, seed);
+    for (unsigned i = 0; i < 2u; ++i) {
+        const uint32_t who = args[i];
+        flip(rig, who + F_STATE, S_MIRRORED | S_HELPLESS | S_AIRBORNE | S_ENDED | S_LAST | S_RING_OUT
+                                 | 0x00220800u, seed);
+        flip(rig, who + F_FLAGS, 0xFAFFF7E8u, seed);
+        if (!shadow_random(seed, 3)) flip(rig, who + F_FLAGS2, 0x80100708u, seed);
+        if (!shadow_random(seed, 3)) flip(rig, who + F_HEADER, 0x10860800u, seed);
+        if (!shadow_random(seed, 4)) flip(rig, who + F_HEADER2, 0x400u, seed);
+        flip(rig, who + F_RANGE, 0xA8240000u, seed);
+        flip(rig, who + F_RING, 0x24u, seed);
+        flip(rig, who + F_CONTACTS, 0x1100u, seed);
+        if (!shadow_random(seed, 3)) sh4_write(cpu, who + F_RING_STATE, shadow_random(seed, 256), 1);
+        if (!shadow_random(seed, 3)) flip(rig, who + F_OVER_EDGE, 0x10101010u, seed);
+        if (!shadow_random(seed, 3)) sh4_write(cpu, who + F_HEALTH, shadow_random(seed, 40), 2);
+        if (!shadow_random(seed, 3)) sh4_write(cpu, who + F_STUN, shadow_random(seed, 30), 2);
+        if (!shadow_random(seed, 3)) sh4_write(cpu, who + F_DAMAGE, shadow_random(seed, 50), 1);
+        if (!shadow_random(seed, 4)) sh4_write(cpu, who + F_CHARACTER, shadow_random(seed, 13), 1);
+        if (!shadow_random(seed, 3)) sh4_write(cpu, who + F_COUNT, shadow_random(seed, 60), 2);
+        if (!shadow_random(seed, 3)) sh4_write(cpu, who + F_BEARING, shadow_random(seed, 0x7FFF) * 2, 2);
+        sh4_write(cpu, who + F_FRAME,
+                  shadow_random(seed, sh4_read(cpu, who + F_LENGTH, 2) + 3u), 2);
+        set_float(rig, who + 0x2258u, some_float(seed, -0.05f, 0.05f));
+        set_float(rig, who + 0x225Cu, some_float(seed, -0.05f, 0.05f));
+        set_float(rig, who + 0x2270u, some_float(seed, -1.0f, 2.0f));
+        if (!shadow_random(seed, 3)) {
+            set_float(rig, who + F_HIPS, some_float(seed, -7.0f, 7.0f));
+            set_float(rig, who + F_HIPS_Y, some_float(seed, -1.0f, 9.0f));
+            set_float(rig, who + F_HIPS_Z, some_float(seed, -7.0f, 7.0f));
+        }
+        if (!shadow_random(seed, 4)) {
+            set_float(rig, who + F_Y, some_float(seed, -1.0f, 3.0f));
+            set_float(rig, who + F_SPEED_Y, some_float(seed, -0.1f, 0.1f));
+        }
+        if (shadow_random(seed, 2)) continue;
+        const uint32_t kind = shadow_random(seed, 0x1E);
+        sh4_write(cpu, who + F_ACTION, kind << 24 | shadow_random(seed, 32) << 16
+                                           | some_motion(rig, who, seed), 4);
+        sh4_write(cpu, who + F_STEP, shadow_random(seed, steps[kind]), 1);
+    }
+    if (index == ARBITRATE) {
+        static const uint8_t kinds[] = { 0x16, 0x17, 0x0C, 0x1A, 0x1B, 0x0D, 0x0B, 0x01 };
+        for (unsigned i = 0; i < 2u; ++i) {
+            if (!shadow_random(seed, 4)) continue;
+            start_any(rig, args + i, seed);
+            sh4_write(cpu, args[i] + F_REQUEST, (uint32_t)kinds[shadow_random(seed, 8)] << 24
+                                                    | sh4_read(cpu, args[i] + F_MOTION, 2), 4);
+            sh4_write(cpu, args[i] + 0x1A3Eu, shadow_random(seed, 12), 2);
+        }
+    } else if (index == REQUEST) {
+        const uint32_t kind = shadow_random(seed, 0x1E);
+        sh4_write(cpu, f + F_REQUEST, kind << 24 | shadow_random(seed, 32) << 16
+                                          | (shadow_random(seed, 3) ? some_motion(rig, f, seed) : 0), 4);
+        sh4_write(cpu, f + 0x2244u, shadow_random(seed, 24), 2);
+        sh4_write(cpu, f + 0x2248u, shadow_random(seed, 3), 2);
+    } else if (index == ACTION) {
+        const uint32_t kind = shadow_random(seed, 3) ? shadow_random(seed, 0x1E) : 0x1Cu;
+        sh4_write(cpu, f + F_ACTION, kind << 24 | (shadow_random(seed, 2) ? 1u << shadow_random(seed, 8) : 0u) << 16
+                                         | shadow_random(seed, 2) << 9 | some_motion(rig, f, seed), 4);
+        sh4_write(cpu, f + F_STEP, shadow_random(seed, steps[kind]), 1);
+        sh4_write(cpu, other + 0x1414u, shadow_random(seed, 8) << 29, 4);
+        sh4_write(cpu, f + F_AIR_FRAMES, shadow_random(seed, 30), 2);
+        sh4_write(cpu, f + 0x1A67u, shadow_random(seed, 3) * 10u, 1);
+    }
+    if (index == PICK) {
+        sh4_write(cpu, f + F_HIT_FLAGS, shadow_random(seed, 2) << 31 | shadow_random(seed, 2) << 26
+                                            | shadow_random(seed, 0x1C), 4);
+        sh4_write(cpu, f + F_HIT_CLASS, shadow_random(seed, 7), 1);
+        sh4_write(cpu, f + F_HIT_ANGLE, shadow_random(seed, 0x7FFF) * 2u, 2);
+        sh4_write(cpu, f + F_RESULT, shadow_random(seed, 2), 4);
+        sh4_write(cpu, SH4_STACK_TOP, shadow_random(seed, 8) ? 0u : 0xFFFFFFFFu, 4);
+        sh4_write(cpu, SH4_STACK_TOP + 4u, RESULTS + 4u, 4);
+        static const uint16_t falls[] = { 0x1A2, 0x60F, 0x26E, 0x531, 0x75F, 0x39D, 0x39C, 0x123 };
+        sh4_write(cpu, RESULTS, falls[shadow_random(seed, 8)], 4);
+    }
+    if (!shadow_random(seed, 2)) { /* another stage's ring, on this one's ground */
+        sh4_write(cpu, 0x0C29B880u, where, 1);
+        sh4_write(cpu, rig_word(rig, 0x0C29BBA4u) + 0x3C4,
+                  0x0C119B78u - sh4_read(cpu, 0x0C119B78u + 2u * where, 2), 4);
+        flip(rig, 0x0C29BD5Cu, 0x6000u, seed);
+    }
+}
+
+static void force(shadow *s, uint32_t *seed)
+{
+    for (unsigned index = PLAY; index < s->count; ++index) {
+        const unsigned side = shadow_random(seed, 2);
+        const uint32_t args[4] = { RIG_FIGHTER(side), RIG_FIGHTER(!side),
+                                   shadow_random(seed, 7), RESULTS };
+        shadow_force(s, index, args, shake, seed);
+    }
+}
 
 int main(int argc, char **argv)
 {
@@ -78,7 +271,7 @@ int main(int argc, char **argv)
     shadow s = { 0 };
     if (rig_load(&rig, assets, pack)) return 1;
     if (shadow_open(&s, &rig, cases, sizeof cases / sizeof *cases)) return 1;
-    const int stopped = shadow_play(&rig, first, second, frames, seed);
+    const int stopped = shadow_play(&s, first, second, frames, seed, force);
     printf("%s %u-%u, %u frames\n", pack, first, second, rig.frame);
     const unsigned bad = shadow_report(&s);
     shadow_close(&s);

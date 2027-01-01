@@ -25,7 +25,7 @@ uint32_t motion_command(const vf3_retail *g, uint32_t motion, uint32_t command)
     for (uint32_t at = motion_header(g, motion) + 12u;;) {
         const uint32_t op = u8(g, at);
         if (op == command) return at;
-        if (op == 0u || op == 8u || op > 0x16u) return 0;
+        if (op == 0u || op == 8u || op > 0x15u) return 0;
         at += (uint32_t)s8(g, INSTALL_SIZES + op);
     }
 }

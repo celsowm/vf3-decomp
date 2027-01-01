@@ -39,6 +39,7 @@ void fight_float_end(fight_float last);
 /* fighter_math.c */
 float turn_sin(uint32_t angle);
 float turn_cos(uint32_t angle);
+void sine_cosine(uint32_t angle, float *sine, float *cosine); /* the processor's own */
 int32_t heading(vf3_retail *g, float x, float z); /* 0x0C069624 */
 void turn_pair(uint32_t angle, float *x, float *z); /* 0x0C09553C */
 float inverse_length(float square);
@@ -46,6 +47,7 @@ uint32_t ground_below(vf3_retail *g, float x, float z, float normal[3]); /* 0x0C
 typedef struct { float x, z, distance; int32_t angle; } wall_point;
 wall_point nearest_wall(vf3_retail *g, float x, float z); /* 0x0C06E8C4 */
 wall_point fighter_wall(vf3_retail *g, uint32_t f);       /* 0x0C06E8A2 */
+int ring_crossing(vf3_retail *g, float x, float z, float to_x, float to_z, float *at_x, float *at_z); /* 0x0C06E056 */
 float ring_floor(const vf3_retail *g);                    /* 0x0C0BF4B2 */
 
 /* fighter_motion.c: what plays */
@@ -79,11 +81,25 @@ void touch_ground(vf3_retail *g, uint32_t f, uint32_t *flags);   /* 0x0C0B10A8 *
 /* fighter_hit.c: what a hit does */
 void lose_health(vf3_retail *g, uint32_t f, uint32_t other, int32_t damage); /* 0x0C0B12AC */
 void count_damage(vf3_retail *g, uint32_t f, uint32_t other, int32_t damage, uint32_t hits); /* 0x0C0B1464 */
-uint32_t pick_reaction(vf3_retail *g, uint32_t attacker, uint32_t f, int hit); /* 0x0C074AFE */
+uint32_t pick_reaction(vf3_retail *g, uint32_t attacker, uint32_t f, uint32_t level,
+                       uint32_t motion, uint32_t *flags);     /* 0x0C074AFE */
 
 /* fighter_move.c: where the body goes */
+void time_landing(vf3_retail *g, uint32_t f);                 /* 0x0C0AF7DC */
+void face_other(vf3_retail *g, uint32_t f, uint32_t other);   /* 0x0C0AFB62 */
+void move_body(vf3_retail *g, uint32_t f);                    /* 0x0C0BF154 */
+void keep_trail(vf3_retail *g, uint32_t f);                   /* 0x0C0CC5E6 */
+void settle_state(vf3_retail *g, uint32_t f);                 /* 0x0C0AFF76 */
 int hit_wall(vf3_retail *g, uint32_t f);                      /* 0x0C0BFEE2 */
 int32_t edge_angle(vf3_retail *g, uint32_t f);                /* 0x0C0CA34C */
+
+/* fighter_ring.c */
+void check_ring(vf3_retail *g, uint32_t f);                   /* 0x0C0BF4F2 */
+
+/* fighter_pose.c */
+void pose_body(vf3_retail *g, uint32_t f, uint32_t points);   /* 0x0C09EAE2 */
+void new_pose(vf3_retail *g, uint32_t f);                     /* 0x0C09EA66 */
+void bend_limbs(vf3_retail *g, uint32_t f);                   /* 0x0C09532C */
 
 /* fighter_sound.c */
 void note_sound(vf3_retail *g, uint32_t request);             /* 0x0C0C9EFE */

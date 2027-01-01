@@ -288,7 +288,7 @@ static void mix_pose(vf3_retail *g, uint32_t f, float part)
 
 int32_t track_time(const vf3_retail *g, uint32_t f)
 {
-    const int32_t now = (int32_t)(u16(g, f + F_FRAME) << 8 | u16(g, f + F_FRACTION) >> 8);
+    const int32_t now = s16(g, f + F_FRAME) * 256 + (int32_t)(u16(g, f + F_FRACTION) >> 8);
     const int32_t end = (int32_t)u16(g, f + F_LENGTH) << 8;
     if (now > end) return end;
     return now < 0x100 ? 0x100 : now;

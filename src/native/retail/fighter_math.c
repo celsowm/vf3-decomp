@@ -6,6 +6,7 @@
 
 #include "terrain_probe.h"
 
+#include <fenv.h>
 #include <math.h>
 
 #pragma STDC FP_CONTRACT OFF
@@ -30,6 +31,19 @@ float turn_cos(uint32_t angle)
     angle &= 0xFFFFu;
     if (angle > 0x8000u) angle = 0x10000u - angle;
     return turn_sin(0x4000u - angle);
+}
+
+void sine_cosine(uint32_t angle, float *sine, float *cosine)
+{
+    /* volatile: compilers move arithmetic across a change of rounding */
+    const int mode = fegetround();
+    fesetround(FE_TONEAREST);
+    volatile double turned = (double)(angle & 0xFFFFu);
+    turned = turned * (3.14159265358979323846 / 32768.0);
+    volatile float s = (float)sin(turned), c = (float)cos(turned);
+    fesetround(mode);
+    *sine = s;
+    *cosine = c;
 }
 
 /* The direction of (x, z) from the table of slopes at 0x0C0EAF60; the original
@@ -119,6 +133,33 @@ wall_point fighter_wall(vf3_retail *g, uint32_t f)
 }
 
 /* Height at which each stage counts as out of the ring. */
+/* Where the way from one point to another leaves the ring; without a crossing
+ * it gives back the start. */
+int ring_crossing(vf3_retail *g, float x, float z, float to_x, float to_z, float *at_x, float *at_z)
+{
+    const float dz = z - to_z, dx = to_x - x, along = x * to_z - z * to_x;
+    uint32_t corner = u32(g, u32(g, G_VIEW) + 0x3C4u), edges = u32(g, corner);
+    float ax = f32(g, corner + 4u), az = f32(g, corner + 8u);
+    *at_x = x;
+    *at_z = z;
+    for (corner += 12u; edges; --edges, corner += 8u) {
+        const float bx = f32(g, corner), bz = f32(g, corner + 4u);
+        const float ez = az - bz, ex = bx - ax, edge = ax * bz - bx * az;
+        const float from = fmaf(ex, z, fmaf(ez, x, edge)), to = fmaf(ex, to_z, fmaf(ez, to_x, edge));
+        if (!(from * to > 0.0f)) {
+            const float a = fmaf(dx, az, fmaf(dz, ax, along)), b = fmaf(dx, bz, fmaf(dz, bx, along));
+            if (!(a * b > 0.0f)) {
+                *at_x = (dx * edge - along * ex) / (dz * ex - dx * ez);
+                *at_z = (dz * edge - along * ez) / (dx * ez - dz * ex);
+                return 1;
+            }
+        }
+        ax = bx;
+        az = bz;
+    }
+    return 0;
+}
+
 float ring_floor(const vf3_retail *g)
 {
     return f32(g, 0x0C10FCD4u + 4u * stage(g));

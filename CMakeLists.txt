@@ -640,12 +640,18 @@ add_executable(vf3test tests/mt_oracle.c)
 add_executable(vf3vm tests/mt_vm_interp.c src/native/mt_play.c)
 target_include_directories(vf3vm PRIVATE src/native)
 
+# The readable fight, on a block of memory laid out as the console's.
+file(GLOB VF3_RETAIL_SOURCES CONFIGURE_DEPENDS src/native/retail/*.c)
+add_library(vf3retailfight STATIC ${VF3_RETAIL_SOURCES})
+target_include_directories(vf3retailfight PUBLIC src/native src/native/retail)
+target_link_libraries(vf3retailfight PUBLIC vf3nativeview vf3nativegame)
+
 # The readable fight code against the original program, run from the user's own
 # disc files: retail_fight_test extract/gamedata
 add_executable(retail_fight_test
-    tests/retail_fight_test.c tests/retail_shadow.c tests/retail_rig.c tests/sh4_runner.c
-    src/native/move_task.c src/native/move_script.c)
+    tests/retail_fight_test.c tests/retail_shadow.c tests/retail_rig.c tests/sh4_runner.c)
 target_include_directories(retail_fight_test PRIVATE tests src/native src)
+target_link_libraries(retail_fight_test PRIVATE vf3retailfight)
 if(NOT MSVC)
     target_link_libraries(retail_fight_test PRIVATE m)
 endif()

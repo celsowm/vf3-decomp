@@ -307,10 +307,12 @@ static void float_op(sh4_runner *cpu, uint32_t op)
             }
             for (unsigned i = 0; i < 4; ++i) put(cpu, a + i, out[i]);
         } else if (!(n & 1u)) { /* fsca fpul,drn */
+            /* volatile: compilers move arithmetic across a change of rounding */
             const int mode = fegetround();
             fesetround(FE_TONEAREST);
-            const double angle = (double)(cpu->fpul & 0xFFFFu) * (3.14159265358979323846 / 32768.0);
-            const float sine = (float)sin(angle), cosine = (float)cos(angle);
+            volatile double angle = (double)(cpu->fpul & 0xFFFFu);
+            angle = angle * (3.14159265358979323846 / 32768.0);
+            volatile float sine = (float)sin(angle), cosine = (float)cos(angle);
             fesetround(mode);
             put(cpu, n, sine);
             put(cpu, n + 1u, cosine);

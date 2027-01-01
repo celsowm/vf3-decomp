@@ -140,9 +140,8 @@ static void show_face(script *s)
     const uint32_t which = arg8(s, 3u), table = u32(g, s->f + F_TABLE);
     uint32_t face = u16(g, table + 0x22u);
     if (which >= 10u && which <= 13u) {
-        /* the other three read the record itself, a slip of the original */
         if (u8(g, s->f + F_CHARACTER) != 3u || !(u32(g, 0x0C29B8FCu) & 0x10000000u))
-            face = u16(g, s->f + 0x2Au + 2u * (which - 10u));
+            face = u16(g, table + 0x2Au + 2u * (which - 10u));
     } else if (which == 8u) {
         face = u16(g, table + 0x28u);
     }
