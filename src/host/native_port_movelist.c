@@ -81,12 +81,13 @@ typedef struct {
 } canvas;
 
 /* The atlases are stored bottom up. */
-static void cell(SDL_Renderer *renderer, SDL_Texture *atlas, float u, float v, float w, float h,
+static void cell(SDL_Renderer *renderer, SDL_Texture *atlas, float side, float u, float v, float w, float h,
                  SDL_FRect at)
 {
-    float side = 0;
-    SDL_GetTextureSize(atlas, &side, NULL); /* pages are square */
-    const SDL_FRect source = {u, side - v - h, w, h};
+    float width = 0;
+    SDL_GetTextureSize(atlas, &width, NULL);
+    const float texels = width / side; /* more than one in an upscaled page */
+    const SDL_FRect source = {u * texels, (side - v - h) * texels, w * texels, h * texels};
     SDL_RenderTextureRotated(renderer, atlas, &source, &at, 0, NULL, SDL_FLIP_VERTICAL);
 }
 
@@ -96,7 +97,7 @@ static float write(const canvas *c, float x, float y, float limit, const char *t
     for (; *text && x + LETTER <= limit; ++text, x += LETTER) {
         const unsigned letter = (unsigned char)*text;
         if (letter > ' ' && letter < 0x7Fu)
-            cell(c->renderer, c->letters, (float)((letter & 15u) * 8u),
+            cell(c->renderer, c->letters, 256, (float)((letter & 15u) * 8u),
                  (float)(160u + ((letter >> 4) - 2u) * 16u), 8, 16,
                  (SDL_FRect){x, y, LETTER, LETTER_HEIGHT});
     }
@@ -110,7 +111,7 @@ static void ink(const canvas *c, Uint8 r, Uint8 g, Uint8 b)
 
 static float icon(const canvas *c, float x, float y, unsigned column, unsigned row)
 {
-    cell(c->renderer, c->icons, (float)(208u + column * 16u), (float)(376u + row * 16u), 16, 16,
+    cell(c->renderer, c->icons, 512, (float)(208u + column * 16u), (float)(376u + row * 16u), 16, 16,
          (SDL_FRect){x, y, ICON, ICON});
     return x + ICON;
 }

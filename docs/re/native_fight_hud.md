@@ -18,7 +18,9 @@ the guest memory layout.
 
 ST01 state 28 has HUD scale `(1.29, 1.25)`, offset `(0, 8)`, and row
 bias 1 at `0x0C10B7FC`. The host maps the resulting 640×480 coordinates to
-the centered 720×540 viewport. Life and clock inputs use the standalone
+the centered 720×540 viewport. On a wider window the port adds
+gauge intervals, so the gauges, names and stage number reach the screen's
+edges; the original has 25 on its 4:3 screen. Life and clock inputs use the standalone
 simulation's percentage health and tick counter.
 
 The attract frame verifies the assets even though it suppresses the combat

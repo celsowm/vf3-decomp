@@ -2,6 +2,7 @@
 #include "native_port_retail.h"
 #include "pvr_texture.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 
 enum { ATLAS_SIDE = 512, FONT_SIDE = 256, LIFE_SEGMENTS = 25 };
@@ -9,8 +10,122 @@ enum { ATLAS_SIDE = 512, FONT_SIDE = 256, LIFE_SEGMENTS = 25 };
 /* Hard pixels with smooth edges at any window size. */
 #define HUD_SCALE SDL_SCALEMODE_PIXELART
 
+#ifdef VF3_UPSCALED_HUD
+/* A column of the gauge cells that is one clean colour in the larger picture. */
+static int gauge_donor(const uint32_t *page, int side, int column, int row)
+{
+    const uint32_t c = page[row * side + column];
+    const unsigned red = c >> 16 & 255u, green = c >> 8 & 255u, blue = c & 255u;
+    if (SDL_min(red, SDL_min(green, blue)) > 180u) return 51;  /* the bright edge */
+    return green > 150u ? 110 : 92;
+}
+
+/* The larger picture (upscaled_hud/NAME beside the program) is opaque: where
+ * the game's page is clear it shows a plain colour.  Cut it with the game's
+ * own page, taking that colour out of the edges, and rebuild the gauge, whose
+ * one-pixel columns did not survive, from its clean columns.  Returns NULL
+ * without a usable picture; `page` is stored bottom up, like the result. */
+static SDL_Surface *load_upscaled(const char *name, const uint32_t *page, int side, bool gauge)
+{
+    char path[1024];
+    const char *base = SDL_GetBasePath();
+    SDL_snprintf(path, sizeof path, "%supscaled_hud/%s", base ? base : "", name);
+    SDL_Surface *png = SDL_LoadPNG(path);
+    SDL_Surface *big = png ? SDL_ConvertSurface(png, SDL_PIXELFORMAT_ARGB8888) : NULL;
+    SDL_DestroySurface(png);
+    if (!big || big->w != big->h || big->w < side || !SDL_FlipSurface(big, SDL_FLIP_VERTICAL)) {
+        fprintf(stderr, "vf3port: no upscaled %s, using the game's page\n", name);
+        SDL_DestroySurface(big);
+        return NULL;
+    }
+    const float step = (float)side / (float)big->w;
+    float back[3] = {0}, back_square = 0;
+    unsigned clear = 0;
+#define BIG(x, y) ((uint32_t *)((uint8_t *)big->pixels + (y) * big->pitch))[x]
+#define NEAR(x, y) (page[SDL_clamp(y, 0, side - 1) * side + SDL_clamp(x, 0, side - 1)] >> 31)
+    uint8_t *cover = malloc((size_t)big->w * (size_t)big->h); /* 0 clear, 1 edge, 2 solid */
+    if (!cover) {
+        SDL_DestroySurface(big);
+        return NULL;
+    }
+    for (int y = 0; y < big->h; ++y)
+        for (int x = 0; x < big->w; ++x) {
+            const int u = (int)(((float)x + 0.5f) * step), v = (int)(((float)y + 0.5f) * step);
+            unsigned solid = 0;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) solid += NEAR(u + dx, v + dy);
+            cover[y * big->w + x] = solid == 9u ? 2 : solid ? 1 : 0;
+            if (solid) continue;
+            for (int c = 0; c < 3; ++c) back[c] += (float)(BIG(x, y) >> (8 * c) & 255u);
+            ++clear;
+        }
+    for (int c = 0; clear && c < 3; ++c) {
+        back[c] /= (float)clear;
+        back_square += back[c] * back[c];
+    }
+    for (int y = 0; y < big->h; ++y)
+        for (int x = 0; x < big->w; ++x) {
+            const uint8_t kind = cover[y * big->w + x];
+            if (kind == 2 || back_square <= 0) continue;
+            float c[3], distance = 0, mix = 0;
+            for (int i = 0; i < 3; ++i) {
+                c[i] = (float)(BIG(x, y) >> (8 * i) & 255u);
+                mix += c[i] * back[i] / back_square;
+            }
+            mix = SDL_clamp(mix, 0.0f, 1.0f);
+            /* The art has black outlines, so an edge is that colour darkened. */
+            for (int i = 0; i < 3; ++i)
+                distance += SDL_fabsf(c[i] - mix * back[i]);
+            if (!kind)
+                BIG(x, y) = 0;
+            else if (distance < 60.0f)
+                BIG(x, y) = (uint32_t)(255.0f * (1.0f - mix)) << 24;
+        }
+    free(cover);
+    /* Cells 0x40D6 and 0x40D8: columns 8 to 111, between the caps. */
+    for (int y = 0; gauge && y < big->h; ++y) {
+        const int line = side - 1 - (int)(((float)y + 0.5f) * step);
+        if (line < 360 || line >= 408) continue;
+        uint32_t donors[3];
+        static const int columns[3] = {51, 92, 110};
+        const bool second = line >= 384;
+        for (int i = 0; i < 3; ++i) {
+            /* The second gauge is the first one mirrored. */
+            const float column = (float)(second ? 119 - columns[i] : columns[i]) + 0.5f;
+            int from = (int)(column / step);
+            if (!i) { /* the edge wanders a little: take its brightest column */
+                const int middle = (int)(((float)(side - 1 - (second ? 396 : 372)) + 0.5f) / step);
+                unsigned best = 0;
+                for (int x = (int)((column - 2.0f) / step); (float)x * step < column + 2.0f; ++x) {
+                    const uint32_t c = BIG(x, middle);
+                    const unsigned light = (c & 255u) + (c >> 16 & 255u);
+                    if (light > best) {
+                        best = light;
+                        from = x;
+                    }
+                }
+            }
+            donors[i] = BIG(from, y);
+        }
+        /* The colour runs into the caps a little. */
+        for (int x = (int)(7.0f / step) + 1; (float)x * step < 8.0f; ++x)
+            BIG(x, y) = BIG((int)(7.0f / step), y);
+        for (int x = (int)(112.0f / step); (float)x * step < 113.0f; ++x)
+            BIG(x, y) = BIG((int)(113.0f / step) + 1, y);
+        for (int x = (int)(8.0f / step) + 1; (float)x * step < 112.0f; ++x) {
+            const int column = (int)(((float)x + 0.5f) * step);
+            const int kind = gauge_donor(page, side, column, side - 1 - (second ? 396 : 372));
+            BIG(x, y) = donors[kind == 51 ? 0 : kind == 92 ? 1 : 2];
+        }
+    }
+#undef NEAR
+#undef BIG
+    return big;
+}
+#endif
+
 static SDL_Texture *load_atlas(SDL_Renderer *renderer, const void *data, size_t size,
-                               PolTextureDesc desc, SDL_ScaleMode scale)
+                               PolTextureDesc desc, SDL_ScaleMode scale, const char *upscaled)
 {
     const size_t count = (size_t)desc.width * desc.height;
     uint32_t *pixels = malloc(count * sizeof *pixels);
@@ -18,6 +133,22 @@ static SDL_Texture *load_atlas(SDL_Renderer *renderer, const void *data, size_t 
         return NULL;
     SDL_Texture *atlas = NULL;
     if (vf3_pvr_texture_decode(data, size, &desc, pixels, count) == 0) {
+#ifdef VF3_UPSCALED_HUD
+        SDL_Surface *big = upscaled ? load_upscaled(upscaled, pixels, desc.width,
+                                                    desc.width == ATLAS_SIDE) : NULL;
+        if (big) {
+            atlas = SDL_CreateTextureFromSurface(renderer, big);
+            SDL_DestroySurface(big);
+            free(pixels);
+            if (atlas) {
+                SDL_SetTextureBlendMode(atlas, SDL_BLENDMODE_BLEND);
+                SDL_SetTextureScaleMode(atlas, SDL_SCALEMODE_LINEAR);
+            }
+            return atlas;
+        }
+#else
+        (void)upscaled;
+#endif
         atlas = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
                                   SDL_TEXTUREACCESS_STATIC, desc.width, desc.height);
         if (atlas &&
@@ -39,20 +170,20 @@ SDL_Texture *vf3_port_hud_load(SDL_Renderer *renderer, const void *data, size_t 
     /* Texture 5 is CP_GM_J. Texture 3 starts at CP_ASC+0x48000. */
     const PolTextureDesc desc = { .width = side, .height = side, .raw_flags = 0x100,
                                   .data_offset = digits ? 0x48000u : 0 };
-    return load_atlas(renderer, data, size, desc, HUD_SCALE);
+    return load_atlas(renderer, data, size, desc, HUD_SCALE, digits ? "digits.png" : "messages.png");
 }
 
 SDL_Texture *vf3_port_letters_load(SDL_Renderer *renderer, const void *data, size_t size)
 {
     const PolTextureDesc desc = { .width = FONT_SIDE, .height = 2 * FONT_SIDE, .raw_flags = 0x100 };
-    return load_atlas(renderer, data, size, desc, SDL_SCALEMODE_LINEAR);
+    return load_atlas(renderer, data, size, desc, SDL_SCALEMODE_LINEAR, NULL);
 }
 
 SDL_Texture *vf3_port_title_credits_load(SDL_Renderer *renderer, const void *data, size_t size)
 {
     const PolTextureDesc desc = { .width = 1024, .height = 64, .raw_flags = 0x100,
                                   .data_offset = 0x28000u };
-    return load_atlas(renderer, data, size, desc, SDL_SCALEMODE_LINEAR);
+    return load_atlas(renderer, data, size, desc, SDL_SCALEMODE_LINEAR, NULL);
 }
 
 static bool title_sprite(SDL_Renderer *renderer, SDL_Texture *atlas, float scale, float origin,
@@ -92,8 +223,12 @@ bool vf3_port_title_overlay(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Text
         title_sprite(renderer, wordmark, scale, left,
             (SDL_FRect){454.079956f, 367.999969f, 165.119934f, 88.75f},
             (SDL_FRect){0.03125f, 0.46875f, 0.5f, -0.2802734375f});
+#ifdef VF3_UPSCALED_HUD
+    const bool atlas_restored = true, wordmark_restored = true; /* always linear */
+#else
     const bool atlas_restored = SDL_SetTextureScaleMode(atlas, HUD_SCALE);
     const bool wordmark_restored = SDL_SetTextureScaleMode(wordmark, HUD_SCALE);
+#endif
     return ok && atlas_restored && wordmark_restored;
 }
 
@@ -101,12 +236,19 @@ typedef struct {
     SDL_Renderer *renderer;
     SDL_Texture *atlas;
     float left, sx, sy, top;
-    float side;
+    float side; /* where the cells count their lines from */
+    float page; /* the width of the game's page */
 } hud_view;
 
 static void tile(const hud_view *hud, float x, float y, SDL_FRect cell)
 {
-    const SDL_FRect source = {cell.x, hud->side - cell.y - cell.h, cell.w, cell.h};
+    SDL_FRect source = {cell.x, hud->side - cell.y - cell.h, cell.w, cell.h};
+    float texels = 0;
+    SDL_GetTextureSize(hud->atlas, &texels, NULL);
+    texels /= hud->page;
+    if (texels > 1.0f) /* an upscaled page; half a texel keeps its neighbours out */
+        source = (SDL_FRect){source.x * texels + 0.5f, source.y * texels + 0.5f,
+                             source.w * texels - 1.0f, source.h * texels - 1.0f};
     /* Whole pixels: the gauge is a row of tiles, and edges that fall between
      * two pixels would let the stage show through the seams. */
     const float x0 = SDL_roundf(hud->left + x * hud->sx);
@@ -118,15 +260,16 @@ static void tile(const hud_view *hud, float x, float y, SDL_FRect cell)
 }
 
 /* 0x8C080CDC passes two 26-cell cursors to 0x8C0C2260. The edge tile
- * faces the center and its neighbors are eight logical pixels apart. */
-static void life(const hud_view *hud, int health, int limit, bool right)
+ * faces the center and its neighbors are eight logical pixels apart.  The game
+ * has 25 on its 4:3 screen; a wider one gets more of them. */
+static void life(const hud_view *hud, int segments, int health, int limit, bool right)
 {
     const int current = SDL_clamp(health, 0, limit);
-    const int units = SDL_max(current != 0, 8 * LIFE_SEGMENTS * current / limit);
+    const int units = SDL_max(current != 0, 8 * segments * current / limit);
     const int direction = right ? 8 : -8;
     const int edge = right ? 280 : 208;
     const int cell_y = right ? 384 : 360;
-    for (int i = 0; i < LIFE_SEGMENTS; ++i) {
+    for (int i = 0; i < segments; ++i) {
         const int remaining = units - 8 * i;
         const int column = remaining < -1 ? 11 : remaining == -1 ? 10 :
                            remaining == 9 ? 12 : remaining > 9 ? 13 : remaining + 1;
@@ -134,7 +277,7 @@ static void life(const hud_view *hud, int health, int limit, bool right)
              (SDL_FRect){(float)((right ? 14 - column : column) * 8),
                          (float)cell_y, 8, 24});
     }
-    tile(hud, (float)(edge + LIFE_SEGMENTS * direction), 32.0f,
+    tile(hud, (float)(edge + segments * direction), 32.0f,
          (SDL_FRect){right ? 112.0f : 0.0f, (float)cell_y, 8, 24});
 }
 
@@ -191,22 +334,23 @@ static void match_result(const hud_view *hud, bool won)
 }
 
 static void status(const hud_view *hud, SDL_Texture *font, const vf3_native_fight *fight,
-                   const SDL_FRect names[2], unsigned seconds)
+                   const SDL_FRect names[2], unsigned seconds, int segments)
 {
-    life(hud, fight->player.health, fight->health_limit, false);
-    life(hud, fight->cpu.health, fight->health_limit, true);
+    const float wider = 8.0f * (float)(segments - LIFE_SEGMENTS);
+    life(hud, segments, fight->player.health, fight->health_limit, false);
+    life(hud, segments, fight->cpu.health, fight->health_limit, true);
     tile(hud, 216, 16, (SDL_FRect){120, 360, 64, 40}); /* 0x4126, 0x8C080BB6 */
     hud_view timer = *hud;
     timer.atlas = font;
-    timer.side = FONT_SIDE;
+    timer.side = timer.page = FONT_SIDE;
     seconds = SDL_min(seconds, 99u);
     /* 0x8C080C16 submits cursors 0x1b8 and 0x1bc under font 0x4003. */
     tile(&timer, 224, 24, (SDL_FRect){16.0f * (seconds / 10u), 40, 16, 24});
     tile(&timer, 240, 24, (SDL_FRect){16.0f * (seconds % 10u), 40, 16, 24});
     if (names[0].w > 0)
-        tile(hud, 16, 56, names[0]);
+        tile(hud, 16.0f - wider, 56, names[0]);
     if (names[1].w > 0)
-        tile(hud, 432, 56, names[1]);
+        tile(hud, 432.0f + wider, 56, names[1]);
     rounds(hud, fight->player.rounds, fight->rounds_to_win, false);
     rounds(hud, fight->cpu.rounds, fight->rounds_to_win, true);
     if (fight->phase == VF3_NATIVE_ROUND_END)
@@ -285,22 +429,25 @@ void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *atlas, SDL_Texture *font, SD
      * 640x480 display within the SDL viewport, as for the fight camera. */
     const float scale = (float)height / 480.0f;
     const hud_view hud = {r, atlas, ((float)width - 640.0f * scale) * 0.5f,
-                          1.29f * scale, 1.25f * scale, 8.0f * scale, ATLAS_SIDE};
+                          1.29f * scale, 1.25f * scale, 8.0f * scale, ATLAS_SIDE, ATLAS_SIDE};
     hud_view letters = hud, digits = hud;
     letters.atlas = page;
-    letters.side = FONT_SIDE;
+    letters.side = letters.page = FONT_SIDE;
     digits.atlas = font;
-    digits.side = FONT_SIDE;
+    digits.side = digits.page = FONT_SIDE;
 
-    status(&hud, font, fight, names, (fight->timer_frames + fps - 1u) / fps);
+    /* What a wide screen adds at each side goes to the gauges. */
+    const int segments = LIFE_SEGMENTS + (int)SDL_max(hud.left / hud.sx / 8.0f, 0.0f);
+    const float wider = 8.0f * (float)(segments - LIFE_SEGMENTS);
+    status(&hud, font, fight, names, (fight->timer_frames + fps - 1u) / fps, segments);
     if (names[0].w <= 0)
-        text(&letters, 16, 56, labels[0]);
+        text(&letters, 16.0f - wider, 56, labels[0]);
     if (names[1].w <= 0)
-        text(&letters, 480.0f - 8.0f * (float)SDL_strlen(labels[1]), 56, labels[1]);
+        text(&letters, 480.0f + wider - 8.0f * (float)SDL_strlen(labels[1]), 56, labels[1]);
     if (arcade && arcade->screen == VF3_ARCADE_FIGHTING) {
         /* 0x8C080E60: on the side without a player. */
-        tile(&hud, 384, 344, say_stage);
-        tile(&digits, 456, 344, (SDL_FRect){16.0f * (float)(arcade->fight % 10u), 0, 16, 16});
+        tile(&hud, 384.0f + wider, 344, say_stage);
+        tile(&digits, 456.0f + wider, 344, (SDL_FRect){16.0f * (float)(arcade->fight % 10u), 0, 16, 16});
     }
     if (fight->phase == VF3_NATIVE_FIGHT && fight->ready_frames &&
         fight->ready_frames <= VF3_PORT_SAY_ROUND) {

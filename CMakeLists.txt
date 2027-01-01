@@ -5,6 +5,7 @@ set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
 option(VF3_NATIVE_PORT "Build the playable native game (vf3port)" OFF)
+option(VF3_UPSCALED_HUD "Download larger pictures of the HUD's letters and gauges for vf3port" OFF)
 # Always needed: vf3nativeview links SDL3 whatever the options.
 find_package(SDL3 3.4 CONFIG QUIET)
 if (NOT SDL3_FOUND)
@@ -453,6 +454,20 @@ if (VF3_NATIVE_PORT)
         src/host/native_port_hud.c src/host/native_port_sprites.c
         src/host/native_port_title_card.c src/host/native_port_menu.c src/host/native_port_select.c)
     target_link_libraries(vf3port PRIVATE vf3retailfight vf3nativeview vf3assetpack vf3dtpkplayer)
+    if (VF3_UPSCALED_HUD)
+        # Two pages of https://imgur.com/a/e9Q68i3.  The game's own pages stay in
+        # use where there is none, and cut these out of their background.
+        foreach (picture "messages MmfeSmo 8a57f605752cd6a6c5ccf7415bf57dbcfa55cfef5e141d7db4f5480b4fc88492"
+                         "digits MYplCHk 2dc932c9b92a23989bb18f13093e932e9da6257fa48509791c36e95771090279")
+            separate_arguments(picture)
+            list(GET picture 0 name)
+            list(GET picture 1 id)
+            list(GET picture 2 hash)
+            file(DOWNLOAD "https://i.imgur.com/${id}.png" "${CMAKE_BINARY_DIR}/upscaled_hud/${name}.png"
+                 EXPECTED_HASH SHA256=${hash} TLS_VERIFY ON)
+        endforeach()
+        target_compile_definitions(vf3port PRIVATE VF3_UPSCALED_HUD)
+    endif()
 
     add_executable(vf3motionpairaudit tools/native_motion_pair_audit.c src/host/native_port_assets.c)
     target_include_directories(vf3motionpairaudit PRIVATE src/host)

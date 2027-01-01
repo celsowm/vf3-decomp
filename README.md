@@ -25,6 +25,12 @@ opening's hair and cloth tracks for whoever has them.
 
 On macOS and Linux, SDL 3.4 or newer (the shared library is enough) is found
 automatically: configure with `-DVF3_NATIVE_PORT=ON` and build.
+Configure with `-DVF3_UPSCALED_HUD=ON` for larger pictures of the fight's
+messages, timer and life gauges. CMake downloads two images of
+<https://imgur.com/a/e9Q68i3> into the build directory and checks their hashes;
+without them the game's own pages are used. Small text and the Round and
+Continue digits stay original. Keep `upscaled_hud/` beside the program.
+
 To play from another directory, keep `vf3port.exe`, `vf3_assets.vfa`, and any
 `vf3_assets.vfa.*` sidecars together.
 On Windows, `vf3port` uses the D3D11 compute rasterizer when SDL provides a
