@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "native_port_retail.h"
 #include "voice_sample.h"
 
 typedef enum {
@@ -166,7 +167,8 @@ static void fighter_cues(vf3_port_audio *audio, const vf3_native_fighter *fighte
     }
 }
 
-void vf3_port_audio_tick(vf3_port_audio *audio, const vf3_native_fight *fight)
+/* Title music and the change to and from it.  True at the title. */
+static bool title_tick(vf3_port_audio *audio, const vf3_native_fight *fight)
 {
     const bool title = fight->phase == VF3_NATIVE_TITLE;
     if (audio->title_music != title) {
@@ -179,11 +181,38 @@ void vf3_port_audio_tick(vf3_port_audio *audio, const vf3_native_fight *fight)
         if (title && audio->opening)
             dtpk_player_reset(audio->opening);
     }
-    if (title) {
-        audio->music_target = 0.56f;
-        return;
+    if (title) vf3_port_sound_close(&audio->match);
+    audio->music_target = title || fight->phase == VF3_NATIVE_FIGHT ? 0.56f : 0.20f;
+    return title;
+}
+
+void vf3_port_audio_match_tick(vf3_port_audio *audio, const vf3_native_fight *fight,
+                               const uint32_t *sounds, unsigned count)
+{
+    vf3_port_sound *match = &audio->match;
+    if (title_tick(audio, fight) || !match->effects) return;
+    audio->music_target = 0.56f;
+    for (unsigned i = 0; i < count; ++i) vf3_port_sound_play(match, sounds[i]);
+    if (fight->phase == VF3_NATIVE_FIGHT) {
+        if (fight->ready_frames == VF3_PORT_SAY_ROUND)
+            vf3_port_sound_play(match, VF3_SAY_ROUND_1 + SDL_min(fight->round_number, 7u) - 1u);
+        else if (fight->ready_frames == VF3_PORT_SAY_READY)
+            vf3_port_sound_play(match, VF3_SAY_READY);
+        else if (fight->ready_frames == 1u)
+            vf3_port_sound_play(match, VF3_SAY_GO);
+    } else if (fight->phase == VF3_NATIVE_ROUND_END && !fight->phase_frames) {
+        const int health = fight->round_winner > 0 ? fight->player.health : fight->cpu.health;
+        vf3_port_sound_play(match,
+            fight->round_result == VF3_NATIVE_RESULT_RING_OUT ? VF3_SAY_RING_OUT :
+            !fight->timer_frames ? VF3_SAY_TIME_UP :
+            !fight->round_winner ? VF3_SAY_DOUBLE_KO :
+            health == fight->health_limit ? VF3_SAY_EXCELLENT : VF3_SAY_KO);
     }
-    audio->music_target = fight->phase == VF3_NATIVE_FIGHT ? 0.56f : 0.20f;
+}
+
+void vf3_port_audio_tick(vf3_port_audio *audio, const vf3_native_fight *fight)
+{
+    if (title_tick(audio, fight)) return;
     if (fight->round_started) {
         SDL_zeroa(audio->voices);
         play(audio, ROUND_START, 0.5f, 0.48f);
@@ -211,6 +240,11 @@ void vf3_port_audio_mix(vf3_port_audio *audio, float *stereo, size_t frames)
             frames -= count;
             stereo += count * 2;
         }
+        return;
+    }
+    if (!audio->title_music && audio->match.effects) {
+        audio->music_gain = audio->music_target;
+        vf3_port_sound_mix(&audio->match, stereo, frames, audio->music_gain);
         return;
     }
     const vf3_port_audio_clip *music = &audio->clips[audio->title_music ? TITLE_MUSIC : MUSIC];
@@ -268,6 +302,7 @@ bool vf3_port_audio_played_frames(const vf3_port_audio *audio, uint64_t *frames)
 void vf3_port_audio_close(vf3_port_audio *audio)
 {
     if (audio->stream) SDL_DestroyAudioStream(audio->stream);
+    vf3_port_sound_close(&audio->match);
     dtpk_player_destroy(audio->opening);
     for (unsigned i = 0; i < VF3_PORT_AUDIO_CLIPS; ++i)
         SDL_free(audio->clips[i].samples);

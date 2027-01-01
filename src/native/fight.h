@@ -285,6 +285,7 @@ typedef struct {
     unsigned rematch_down;
     vf3_native_contact_event player_contact, cpu_contact;
     int round_started;
+    unsigned ready_frames;   /* until the round's "Go"; only played matches have it */
     int round_winner;        /* 1 player, -1 CPU, 0 none; set when a round ends */
     /* Optional preview pause after a strike. Zero disables each outcome. */
     unsigned preview_hitstop_hit_ticks, preview_hitstop_block_ticks;

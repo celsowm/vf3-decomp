@@ -8,6 +8,9 @@
 #include "retail/retail_fight.h"
 #include "retail/retail_opponent.h"
 
+/* The start of a round: its number, "Ready" and "Go" at the end. */
+enum { VF3_PORT_READY_FRAMES = 108, VF3_PORT_SAY_ROUND = 80, VF3_PORT_SAY_READY = 43 };
+
 typedef struct {
     vf3_retail_fight *core;  /* NULL: the preview plays */
     vf3_retail_file program;
@@ -16,6 +19,8 @@ typedef struct {
     uint8_t kinds[2], costumes[2], difficulty;
     int8_t rank;             /* the fight of the ladder, from 1 */
     bool decided;
+    uint32_t sounds[16];     /* asked for in the last frame */
+    unsigned sound_count;
 } vf3_port_retail;
 
 typedef struct {

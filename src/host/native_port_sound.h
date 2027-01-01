@@ -1,26 +1,35 @@
-/* The sound of a match the original engine runs: the game's own AICA driver
- * (SNDDRV.BIN on the ARM7 model) with the match's sound banks.  The engine's
- * tick writes its requests straight into the driver's ring in sound RAM, so
- * one driver exists at a time and it runs on the engine's thread. */
+/* The sounds of the real fight: the game numbers them, and its tables name
+ * the bank and the track.  Music, effects, voices and the announcer all come
+ * from the disc's banks in the asset archive. */
 #ifndef VF3_NATIVE_PORT_SOUND_H
 #define VF3_NATIVE_PORT_SOUND_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
-enum { VF3_PORT_SOUND_FIELD_FRAMES = 735 }; /* 44.1 kHz stereo over 1/60 s */
+#include "asset_pack.h"
+#include "dtpk_player.h"
 
-/* Boots the driver, loads the banks of this stage and pair of fighters as the
- * game's tables give them and starts the stage's music.  gamedata is the
- * directory with the disc's files.  False, with a message on stderr, when a
- * file is missing or the driver does not take the banks. */
-bool vf3_port_sound_open(const char *gamedata, uint8_t stage, uint8_t player, uint8_t opponent);
+/* What the announcer says, by the game's numbers. */
+enum {
+    VF3_SAY_ROUND_1 = 0x23, VF3_SAY_DOUBLE_KO = 0x2d, VF3_SAY_EXCELLENT = 0x2e,
+    VF3_SAY_READY = 0x34, VF3_SAY_GO = 0x31, VF3_SAY_KO = 0x32,
+    VF3_SAY_RING_OUT = 0x38, VF3_SAY_TIME_UP = 0x39
+};
 
-/* Where the game's next request goes, in the game's own address form; the
- * engine keeps it at 0x0C19E218. */
-uint32_t vf3_port_sound_ring(void);
+typedef struct {
+    DtpkEffects *effects;
+    DtpkPlayer *music;
+    const uint8_t *program; /* borrowed: 1ST_READ.BIN */
+    size_t program_size;
+} vf3_port_sound;
 
-/* One field of the driver's output. */
-void vf3_port_sound_render(int16_t pcm[VF3_PORT_SOUND_FIELD_FRAMES * 2]);
+/* Load a match's banks and start its music.  False leaves it closed. */
+bool vf3_port_sound_match(vf3_port_sound *sound, vf3_asset_pack *pack, const void *program,
+                          size_t program_size, uint8_t stage, const uint8_t kinds[2]);
+void vf3_port_sound_play(vf3_port_sound *sound, uint32_t number);
+void vf3_port_sound_mix(vf3_port_sound *sound, float *stereo, size_t frames, float music_gain);
+void vf3_port_sound_close(vf3_port_sound *sound);
 
 #endif

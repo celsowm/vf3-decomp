@@ -65,6 +65,13 @@ int dtpk_track_open(const Dtpk *pack, uint16_t command, uint8_t variant,
  * 0 at the end of the track, or -1 for invalid data. */
 int dtpk_track_next(DtpkTrackReader *reader, DtpkEvent *event);
 
+/* Open a direct-stream track, the form of the sound effects and voices: a few
+ * packets read with dtpk_event_next.  Key-ons have status 0xD0 and name an
+ * articulation of the effect program.  Returns as dtpk_track_open, with -2
+ * for a pattern-list track. */
+int dtpk_effect_open(const Dtpk *pack, uint16_t command, uint8_t variant,
+                     DtpkEventReader *reader);
+
 typedef enum dtpk_sample_format {
     DTPK_PCM16, DTPK_PCM8, DTPK_ADPCM, DTPK_ADPCM_STREAM
 } DtpkSampleFormat;
@@ -92,6 +99,10 @@ typedef struct dtpk_note {
  * references a waveform in a separate bank. */
 int dtpk_note_get(const Dtpk *pack, uint8_t bank, uint8_t program,
                   uint8_t key, uint8_t velocity, unsigned layer, DtpkNote *note);
+
+/* The same for the effect program, which has no bank or program number. */
+int dtpk_effect_note_get(const Dtpk *pack, uint8_t key, uint8_t velocity,
+                         unsigned layer, DtpkNote *note);
 
 /* Get the 32-byte channel settings from a selectable package setup.
  * Returns 1 for a configured channel, 0 for an unused channel, or -1 for

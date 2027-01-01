@@ -117,6 +117,16 @@ $env:SDL_AUDIODRIVER = 'dummy'
 .\build\vf3nativeaudiotest.exe
 ```
 
+## Effects and voices
+
+Their tracks in raw slot 3 are direct streams: a header byte with bit 7 set
+and then event packets whose 0xD0 family carries three argument bytes (key,
+velocity, and 0x80 for "no delay"). The key picks an articulation of the one
+program in raw slot 4, which has the form of slot 1's programs in mode 2.
+`dtpk_effects_play` in `src/media/dtpk_player.c` plays them. The game numbers
+its sounds; the word at `0x0C1025F0 + 4 * number` holds the command, high byte
+first, and the variant (`src/media/stage_music.c`).
+
 ## Open items
 - Sample rate not embedded visibly; play at ~22.05 kHz nominal
   (or AICA's 44.1k × FNS/OCT from the bank header).

@@ -8,10 +8,20 @@
 enum { NORMAL_DIFFICULTY = 2, HIPS = 11, LEFT_FOOT = 14, RIGHT_FOOT = 17, HEAD = 1, WAIST = 10 };
 #define IN_THE_AIR 0x20000000u
 
+static void keep_sound(void *user, uint32_t number)
+{
+    vf3_port_retail *retail = user;
+    for (unsigned i = 0; i < retail->sound_count; ++i)
+        if (retail->sounds[i] == number) return;
+    if (retail->sound_count < sizeof retail->sounds / sizeof retail->sounds[0])
+        retail->sounds[retail->sound_count++] = number;
+}
+
 bool vf3_port_retail_open(vf3_port_retail *retail, const void *program, size_t size)
 {
     *retail = (vf3_port_retail){ .program = { program, size }, .difficulty = NORMAL_DIFFICULTY };
     if (program && size) retail->core = vf3_retail_fight_create();
+    if (retail->core) vf3_retail_fight_sounds(retail->core, keep_sound, retail);
     return retail->core != NULL;
 }
 
@@ -68,6 +78,8 @@ static void begin_round(vf3_port_retail *retail, vf3_native_fight *fight)
     vf3_retail_fight_round(retail->core, retail->kinds, retail->costumes, fight->timer_frames);
     vf3_retail_opponent_start(&retail->cpu, retail->core, 1, retail->difficulty, retail->rank);
     retail->decided = false;
+    retail->sound_count = 0;
+    fight->ready_frames = VF3_PORT_READY_FRAMES;
     look(retail);
     memcpy(retail->before, retail->now, sizeof retail->before);
     publish(retail, fight);
@@ -98,10 +110,13 @@ void vf3_port_retail_step(vf3_port_retail *retail, vf3_native_fight *fight, uint
     memcpy(retail->before, retail->now, sizeof retail->before);
     vf3_retail_fight_rafts(core, terrain->platforms);
     vf3_retail_fight_camera(core, camera_yaw);
-    const uint8_t pads[] = {
-        vf3_port_retail_pad(input),
-        opponent_input ? vf3_port_retail_pad(*opponent_input) : vf3_retail_opponent_pad(&retail->cpu, core)
-    };
+    uint8_t pads[2] = {0};
+    if (!fight->ready_frames) {
+        pads[0] = vf3_port_retail_pad(input);
+        pads[1] = opponent_input ? vf3_port_retail_pad(*opponent_input)
+                                 : vf3_retail_opponent_pad(&retail->cpu, core);
+    }
+    retail->sound_count = 0;
     vf3_retail_fight_step(core, pads);
     look(retail);
 

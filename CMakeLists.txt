@@ -445,6 +445,7 @@ if (VF3_NATIVE_PORT)
     target_include_directories(vf3dtpkplayer PUBLIC src/media PRIVATE src)
     target_link_libraries(vf3dtpkplayer PRIVATE vf3nativegame)
     add_executable(vf3port src/host/native_port_sdl3.c src/host/native_port_audio.c
+        src/host/native_port_sound.c
         src/host/native_port_assets.c src/host/native_port_title_assets.c src/host/native_port_title_scene.c
         src/host/native_port_input.c src/host/native_port_moves.c src/host/native_port_options.c
         src/host/native_port_presentation.c
@@ -459,7 +460,8 @@ if (VF3_NATIVE_PORT)
     add_executable(vf3nativeinputtest tests/native_port_input_replay.c src/host/native_port_input.c)
     target_include_directories(vf3nativeinputtest PRIVATE src/host)
     target_link_libraries(vf3nativeinputtest PRIVATE vf3nativeview)
-    add_executable(vf3nativeaudiotest tests/native_port_audio_replay.c src/host/native_port_audio.c)
+    add_executable(vf3nativeaudiotest tests/native_port_audio_replay.c src/host/native_port_audio.c
+        src/host/native_port_sound.c)
     target_include_directories(vf3nativeaudiotest PRIVATE src/host)
     target_link_libraries(vf3nativeaudiotest PRIVATE vf3nativeview vf3assetpack vf3dtpkplayer)
     add_executable(vf3nativeattachmentpreview tools/native_attachment_preview.c)

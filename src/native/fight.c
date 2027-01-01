@@ -256,6 +256,10 @@ void vf3_native_fight_step_played(vf3_native_fight *fight, uint32_t input,
     } else if (fight->phase == VF3_NATIVE_ROUND_END) {
         step_round_end(fight, start_pressed ? VF3_NATIVE_START : 0u);
     } else if (fight->phase == VF3_NATIVE_FIGHT) {
+        if (fight->ready_frames) {
+            --fight->ready_frames;
+            return;
+        }
         if (fight->timer_frames) --fight->timer_frames;
         fight->player.health = round->health[0];
         fight->cpu.health = round->health[1];

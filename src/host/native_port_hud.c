@@ -1,4 +1,5 @@
 #include "native_port_hud.h"
+#include "native_port_retail.h"
 #include "pvr_texture.h"
 
 #include <stdlib.h>
@@ -300,6 +301,14 @@ void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *hud, SDL_Texture *hud_font,
         color(r, 12, 24, 34, 215);
         fill(r, 0, 502, width, 38);
         SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+    }
+    if (fight->phase == VF3_NATIVE_FIGHT && fight->ready_frames &&
+        fight->ready_frames <= VF3_PORT_SAY_ROUND) {
+        char line[16];
+        SDL_snprintf(line, sizeof line, fight->ready_frames > VF3_PORT_SAY_READY ? "ROUND %u" : "READY",
+                     fight->round_number);
+        color(r, 255, 222, 153, 255);
+        centred(r, width, 220, 5, line);
     }
     if (fight->phase == VF3_NATIVE_ROUND_END) {
         color(r, 242, 238, 218, 255);

@@ -151,18 +151,15 @@ static int raw_section(const Dtpk *pack, unsigned slot, const uint8_t **data,
     return -1;
 }
 
-int dtpk_track_open(const Dtpk *pack, uint16_t command, uint8_t variant,
-                    DtpkTrackReader *reader)
+/* Find a track's header in raw slot 3. */
+static int find_track(const Dtpk *pack, uint16_t command, uint8_t variant,
+                      const uint8_t **table, uint32_t *table_size, size_t *track)
 {
-    if (!reader)
-        return -1;
-    memset(reader, 0, sizeof *reader);
-
-    const uint8_t *data;
-    uint32_t size;
-    const int section = raw_section(pack, 3, &data, &size);
+    const int section = raw_section(pack, 3, table, table_size);
     if (section)
         return section;
+    const uint8_t *data = *table;
+    const uint32_t size = *table_size;
     if (!size || size < 4u + 4u * (data[0] + 1u))
         return -1;
 
@@ -183,7 +180,44 @@ int dtpk_track_open(const Dtpk *pack, uint16_t command, uint8_t variant,
     const size_t header = rd32(data + variants + 4u + 4u * variant);
     if (!header)
         return -2;
-    if (header >= size || size - header < 8u)
+    if (header >= size || size - header < 2u)
+        return -1;
+    *track = header;
+    return 0;
+}
+
+int dtpk_effect_open(const Dtpk *pack, uint16_t command, uint8_t variant,
+                     DtpkEventReader *reader)
+{
+    const uint8_t *data;
+    uint32_t size;
+    size_t header;
+    if (!reader)
+        return -1;
+    memset(reader, 0, sizeof *reader);
+    const int found = find_track(pack, command, variant, &data, &size, &header);
+    if (found)
+        return found;
+    if (!(data[header] & 0x80u))
+        return -2;
+    *reader = (DtpkEventReader){ .data = data, .size = size, .cursor = header + 1u,
+                                 .extended = 1 };
+    return 0;
+}
+
+int dtpk_track_open(const Dtpk *pack, uint16_t command, uint8_t variant,
+                    DtpkTrackReader *reader)
+{
+    const uint8_t *data;
+    uint32_t size;
+    size_t header;
+    if (!reader)
+        return -1;
+    memset(reader, 0, sizeof *reader);
+    const int found = find_track(pack, command, variant, &data, &size, &header);
+    if (found)
+        return found;
+    if (size - header < 8u)
         return -1;
     if (data[header] & 0x80u)
         return -2;
@@ -284,24 +318,10 @@ int dtpk_channel_setup(const Dtpk *pack, uint8_t setup, unsigned channel,
     return 0;
 }
 
-int dtpk_note_get(const Dtpk *pack, uint8_t bank, uint8_t program,
-                  uint8_t key, uint8_t velocity, unsigned layer, DtpkNote *note)
+static int program_note(const Dtpk *pack, const uint8_t *data, uint32_t size,
+                        uint8_t key, uint8_t velocity, unsigned layer, DtpkNote *note)
 {
-    const uint8_t *data;
-    uint32_t size, offset;
-    if (!note || key > 127u || velocity > 127u || layer >= 4u ||
-        raw_section(pack, 1, &data, &size))
-        return -1;
-    int result = program_offset(data, size, bank, &offset);
-    if (result <= 0)
-        return result;
-    data += offset;
-    size -= offset;
-    result = program_offset(data, size, program, &offset);
-    if (result <= 0)
-        return result;
-    data += offset;
-    size -= offset;
+    uint32_t offset;
     if (size < 16u)
         return -1;
     const unsigned mode = data[0];
@@ -362,6 +382,36 @@ int dtpk_note_get(const Dtpk *pack, uint8_t bank, uint8_t program,
         return -1;
     *note = voice;
     return 1;
+}
+
+int dtpk_note_get(const Dtpk *pack, uint8_t bank, uint8_t program,
+                  uint8_t key, uint8_t velocity, unsigned layer, DtpkNote *note)
+{
+    const uint8_t *data;
+    uint32_t size, offset;
+    if (!note || key > 127u || velocity > 127u || layer >= 4u ||
+        raw_section(pack, 1, &data, &size))
+        return -1;
+    int result = program_offset(data, size, bank, &offset);
+    if (result <= 0)
+        return result;
+    data += offset;
+    size -= offset;
+    result = program_offset(data, size, program, &offset);
+    if (result <= 0)
+        return result;
+    return program_note(pack, data + offset, size - offset, key, velocity, layer, note);
+}
+
+int dtpk_effect_note_get(const Dtpk *pack, uint8_t key, uint8_t velocity,
+                         unsigned layer, DtpkNote *note)
+{
+    const uint8_t *data;
+    uint32_t size;
+    if (!note || key > 127u || velocity > 127u || layer >= 4u ||
+        raw_section(pack, 4, &data, &size))
+        return -1;
+    return program_note(pack, data, size, key, velocity, layer, note);
 }
 
 int dtpk_velocity(const Dtpk *pack, unsigned curve, uint8_t velocity)

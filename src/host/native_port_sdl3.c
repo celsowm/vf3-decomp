@@ -1010,9 +1010,19 @@ static void log_fight(const vf3_port_retail *retail, uint64_t tick)
     }
 }
 
+static void audio_tick(vf3_port_audio *audio, const vf3_native_fight *fight,
+                       const vf3_port_retail *retail)
+{
+    if (retail->core)
+        vf3_port_audio_match_tick(audio, fight, retail->sounds, retail->sound_count);
+    else
+        vf3_port_audio_tick(audio, fight);
+}
+
 static bool begin_retail_match(vf3_port_retail *retail, vf3_native_fight *fight,
     const vf3_stage_heightmap *terrain, const fight_actor_assets actors[2],
-    const loaded_asset *mothead, const loaded_asset *pack, int8_t rank)
+    const loaded_asset *mothead, const loaded_asset *pack, int8_t rank,
+    vf3_asset_pack *archive, vf3_port_audio *audio)
 {
     const vf3_port_retail_match match = {
         .mothead = { mothead->data, mothead->size }, .pack = { pack->data, pack->size },
@@ -1020,8 +1030,11 @@ static bool begin_retail_match(vf3_port_retail *retail, vf3_native_fight *fight,
         .kinds = { actors[0].desc->kind, actors[1].desc->kind },
         .costumes = { actors[0].desc->costume, actors[1].desc->costume }
     };
-    if (vf3_port_retail_begin(retail, &match, fight))
+    if (vf3_port_retail_begin(retail, &match, fight)) {
+        vf3_port_sound_match(&audio->match, archive, retail->program.data, retail->program.size,
+                             terrain->stage, match.kinds);
         return true;
+    }
     fprintf(stderr, "vf3port: cannot start %s against %s\n", actors[0].desc->label,
             actors[1].desc->label);
     return false;
@@ -1346,7 +1359,7 @@ int main(int argc, char **argv)
             goto done_sdl;
         }
     }
-    vf3_port_audio_tick(&audio, &fight);
+    audio_tick(&audio, &fight, &retail);
     const uint64_t opening_music_frames = title && opening.pair_count && !title_capture
         ? vf3_port_audio_opening_duration(&audio) : 0;
     if (opening_music_frames)
@@ -1391,7 +1404,7 @@ int main(int argc, char **argv)
     }
     if (retail.core && fight.phase != VF3_NATIVE_TITLE &&
         !begin_retail_match(&retail, &fight, &terrain, fight_actors, &fight_assets[ASSET_FIGHT_MOTHEAD],
-                            &fight_motion, 1))
+                            &fight_motion, 1, &pack, &audio))
         goto done_sdl;
     if (physics_input_path && !(physics_input = fopen(physics_input_path, "r"))) {
         fprintf(stderr, "vf3port: cannot open physics input %s\n", physics_input_path);
@@ -1558,7 +1571,7 @@ int main(int argc, char **argv)
                 menu = (vf3_port_menu){.mode = VF3_PORT_NORMAL, .active = true};
                 opening_ticks = 0;
                 SDL_SetWindowTitle(window, "VF3tb Native C Port | Main Menu");
-                vf3_port_audio_tick(&audio, &fight);
+                audio_tick(&audio, &fight, &retail);
                 ++fight_ticks;
                 tick_accumulator -= clock_frequency;
                 continue;
@@ -1821,7 +1834,7 @@ int main(int argc, char **argv)
                 fprintf(stderr, "vf3port: cannot write physics trace %s\n", physics_path);
                 goto done_sdl;
             }
-            vf3_port_audio_tick(&audio, &fight);
+            audio_tick(&audio, &fight, &retail);
             tick_accumulator -= clock_frequency;
         }
         /* Set up the match the selection or the ladder asked for. */
@@ -1945,7 +1958,7 @@ int main(int argc, char **argv)
                 };
                 if (!begin_retail_match(&retail, &fight, &terrain, fight_actors,
                         &fight_assets[ASSET_FIGHT_MOTHEAD], &roster_motion,
-                        arcade.screen != VF3_ARCADE_OFF ? (int8_t)arcade.fight : 1))
+                        arcade.screen != VF3_ARCADE_OFF ? (int8_t)arcade.fight : 1, &pack, &audio))
                     goto done_sdl;
                 vf3_port_retail_camera(&retail, &camera, &terrain, gaze, true, &effects);
             } else if (vf3_native_motion_player_step(&motion_players[0],
@@ -1963,7 +1976,7 @@ int main(int argc, char **argv)
             previous_camera = camera;
             previous_player = fight.player;
             previous_cpu = fight.cpu;
-            vf3_port_audio_tick(&audio, &fight);
+            audio_tick(&audio, &fight, &retail);
             tick_accumulator %= clock_frequency;
         }
         const bool opening_active = fight.phase == VF3_NATIVE_TITLE && opening.pair_count &&

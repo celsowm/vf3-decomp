@@ -42,9 +42,14 @@ static int signed_byte(unsigned value)
     return value < 128u ? (int)value : (int)value - 256;
 }
 
+static void write_chip(vf3_aica_mixer *mixer, unsigned slot, unsigned reg, unsigned value)
+{
+    vf3_aica_mixer_write(mixer, slot * VF3_AICA_SLOT_STRIDE + reg, value, 2);
+}
+
 static void write_slot(DtpkPlayer *p, unsigned slot, unsigned reg, unsigned value)
 {
-    vf3_aica_mixer_write(&p->mixer, slot * VF3_AICA_SLOT_STRIDE + reg, value, 2);
+    write_chip(&p->mixer, slot, reg, value);
 }
 
 static unsigned gain_scale(unsigned gain, unsigned factor)
@@ -101,6 +106,47 @@ static unsigned note_lfo(const TrackChannel *channel, const PlayingNote *note)
     return lfo;
 }
 
+typedef struct {
+    unsigned address; /* of the waveform in sound RAM */
+    unsigned pitch, lfo, dsp, pan, send, attenuation;
+} VoiceSettings;
+
+static void start_voice(vf3_aica_mixer *mixer, unsigned slot, const DtpkNote *note,
+                        const VoiceSettings *voice)
+{
+    const uint8_t *tone = note->tone;
+    write_chip(mixer, slot, 0x04, voice->address & 0xffffu);
+    write_chip(mixer, slot, 0x08, note->wave.loop_start);
+    write_chip(mixer, slot, 0x0c, note->wave.end);
+    write_chip(mixer, slot, 0x10, word(tone + 0x0c));
+    write_chip(mixer, slot, 0x14, word(tone + 0x0e));
+    write_chip(mixer, slot, 0x18, voice->pitch);
+    write_chip(mixer, slot, 0x1c, voice->lfo);
+    write_chip(mixer, slot, 0x20, voice->dsp);
+    write_chip(mixer, slot, 0x24, voice->pan | (voice->send << 8));
+    unsigned filter = 0x20;
+    if (word(tone + 0x10) & 0x7ffu) {
+        for (unsigned i = 0; i < 5; ++i)
+            write_chip(mixer, slot, 0x2c + 4u * i, (word(tone + 0x10 + 2u * i) & 0x7ffu) << 2);
+        write_chip(mixer, slot, 0x40, ((tone[0x11] << 5) | (tone[0x13] >> 3)) & 0x3ffu);
+        write_chip(mixer, slot, 0x44, ((tone[0x15] << 5) | (tone[0x17] >> 3)) & 0x3ffu);
+        filter = tone[0x19] >> 3;
+    }
+    write_chip(mixer, slot, 0x28, filter | (voice->attenuation << 8));
+    write_chip(mixer, slot, 0, (voice->address >> 16) | ((unsigned)note->wave.format << 7) |
+                               ((unsigned)note->wave.loop << 9) | 0xc000u);
+}
+
+/* The mixer's voices start with every slot off and the chip at full volume. */
+static void reset_chip(vf3_aica_mixer *mixer, vf3_aica_model *model, uint8_t *ram)
+{
+    vf3_aica_init(model, ram);
+    vf3_aica_mixer_init(mixer, model);
+    /* Driver reset executes key-off on every slot before the first note. */
+    write_chip(mixer, 0, 0, 0x8000u);
+    vf3_aica_mixer_write(mixer, 0x2800u, 15u, 2);
+}
+
 static void release_note(DtpkPlayer *p, unsigned slot)
 {
     write_slot(p, slot, 0, (vf3_aica_read(&p->model, slot * VF3_AICA_SLOT_STRIDE, 2)
@@ -143,33 +189,18 @@ static void play_note(DtpkPlayer *p, unsigned channel, uint8_t key, uint8_t velo
             continue;
         const unsigned slot = allocate_slot(p);
         const uint8_t *tone = note.tone;
-        const unsigned address = (unsigned)(note.wave.data - p->ram);
-        const unsigned sample_control = (address >> 16) | ((unsigned)note.wave.format << 7) |
-                                        ((unsigned)note.wave.loop << 9);
         const int pitch = (note.fixed_pitch ? 0 : (int)key - 60) * 256 +
                           signed_byte(tone[10]) * 256 + signed_byte(tone[11]) * 4;
-        const unsigned pan = (tone[6] & 0x80u ? c->settings[11] : tone[6]) & 31u;
-        const unsigned send = (tone[7] & 0x80u ? c->settings[9] : tone[7]) & 15u;
         p->notes[slot] = (PlayingNote){ tone, note.group, channel, key, pitch };
-        write_slot(p, slot, 0x04, address & 0xffffu);
-        write_slot(p, slot, 0x08, note.wave.loop_start);
-        write_slot(p, slot, 0x0c, note.wave.end);
-        write_slot(p, slot, 0x10, word(tone + 0x0c));
-        write_slot(p, slot, 0x14, word(tone + 0x0e));
-        write_slot(p, slot, 0x18, note_pitch(c, &p->notes[slot]));
-        write_slot(p, slot, 0x1c, note_lfo(c, &p->notes[slot]));
-        write_slot(p, slot, 0x20, tone[0x1e] & 0x80u ? c->settings[8] : tone[0x1f]);
-        write_slot(p, slot, 0x24, pan | (send << 8));
-        unsigned filter = 0x20;
-        if (word(tone + 0x10) & 0x7ffu) {
-            for (unsigned i = 0; i < 5; ++i)
-                write_slot(p, slot, 0x2c + 4u * i, (word(tone + 0x10 + 2u * i) & 0x7ffu) << 2);
-            write_slot(p, slot, 0x40, ((tone[0x11] << 5) | (tone[0x13] >> 3)) & 0x3ffu);
-            write_slot(p, slot, 0x44, ((tone[0x15] << 5) | (tone[0x17] >> 3)) & 0x3ffu);
-            filter = tone[0x19] >> 3;
-        }
-        write_slot(p, slot, 0x28, filter | (note_attenuation(p, c, &note, velocity) << 8));
-        write_slot(p, slot, 0, sample_control | 0xc000u);
+        const VoiceSettings voice = {
+            .address = (unsigned)(note.wave.data - p->ram),
+            .pitch = note_pitch(c, &p->notes[slot]), .lfo = note_lfo(c, &p->notes[slot]),
+            .dsp = tone[0x1e] & 0x80u ? c->settings[8] : tone[0x1f],
+            .pan = (tone[6] & 0x80u ? c->settings[11] : tone[6]) & 31u,
+            .send = (tone[7] & 0x80u ? c->settings[9] : tone[7]) & 15u,
+            .attenuation = note_attenuation(p, c, &note, velocity)
+        };
+        start_voice(&p->mixer, slot, &note, &voice);
     }
 }
 
@@ -265,11 +296,7 @@ void dtpk_player_reset(DtpkPlayer *p)
     p->finished = 0;
     memcpy(p->channels, p->initial, sizeof p->channels);
     memset(p->notes, 0, sizeof p->notes);
-    vf3_aica_init(&p->model, p->ram);
-    vf3_aica_mixer_init(&p->mixer, &p->model);
-    /* Driver reset executes key-off on every slot before the first note. */
-    write_slot(p, 0, 0, 0x8000u);
-    vf3_aica_mixer_write(&p->mixer, 0x2800u, 15u, 2);
+    reset_chip(&p->mixer, &p->model, p->ram);
 }
 
 uint64_t dtpk_player_duration_frames(const DtpkPlayer *p)
@@ -309,4 +336,119 @@ void dtpk_player_render(DtpkPlayer *p, int16_t *stereo, size_t frames)
         }
         vf3_aica_mixer_sample(&p->mixer, &stereo[2 * i + 1], &stereo[2 * i]);
     }
+}
+
+struct dtpk_effects {
+    Dtpk banks[DTPK_EFFECT_BANKS];
+    unsigned next_slot;
+    vf3_aica_model model;
+    vf3_aica_mixer mixer;
+    uint8_t ram[VF3_AICA_RAM_SIZE];
+};
+
+/* Equal shares: a bank changes without moving the others. */
+enum { EFFECT_SHARE = VF3_AICA_RAM_SIZE / DTPK_EFFECT_BANKS };
+
+DtpkEffects *dtpk_effects_create(void)
+{
+    DtpkEffects *e = calloc(1, sizeof *e);
+    if (e)
+        dtpk_effects_stop(e);
+    return e;
+}
+
+void dtpk_effects_destroy(DtpkEffects *e)
+{
+    free(e);
+}
+
+void dtpk_effects_stop(DtpkEffects *e)
+{
+    reset_chip(&e->mixer, &e->model, e->ram);
+}
+
+int dtpk_effects_bank(DtpkEffects *e, unsigned place, const void *data, uint32_t size)
+{
+    if (place >= DTPK_EFFECT_BANKS || (data && size > EFFECT_SHARE))
+        return -1;
+    dtpk_effects_stop(e);
+    memset(&e->banks[place], 0, sizeof e->banks[place]);
+    if (!data)
+        return 0;
+    uint8_t *ram = e->ram + place * EFFECT_SHARE;
+    memcpy(ram, data, size);
+    if (!dtpk_parse(ram, size, &e->banks[place]))
+        return 0;
+    memset(&e->banks[place], 0, sizeof e->banks[place]);
+    return -1;
+}
+
+/* A free slot, or the next one in turn. */
+static unsigned effect_slot(DtpkEffects *e)
+{
+    unsigned slot = e->next_slot;
+    for (unsigned n = 0; n < VF3_AICA_SLOT_COUNT; ++n) {
+        const unsigned candidate = (e->next_slot + n) % VF3_AICA_SLOT_COUNT;
+        if (!vf3_aica_mixer_channel_state(&e->mixer, candidate)->enabled) {
+            slot = candidate;
+            break;
+        }
+    }
+    e->next_slot = (slot + 1u) % VF3_AICA_SLOT_COUNT;
+    return slot;
+}
+
+static unsigned play_effect_note(DtpkEffects *e, const Dtpk *pack, uint8_t key, uint8_t velocity)
+{
+    unsigned started = 0;
+    for (unsigned layer = 0; layer < 4; ++layer) {
+        DtpkNote note;
+        if (dtpk_effect_note_get(pack, key, velocity, layer, &note) != 1)
+            continue;
+        const uint8_t *tone = note.tone;
+        const int response = dtpk_velocity(pack, note.group[6], velocity);
+        const unsigned level = response < 0 ? 0 : gain_scale((unsigned)response, tone[8] >> 1);
+        const VoiceSettings voice = {
+            .address = (unsigned)(note.wave.data - e->ram),
+            .pitch = aica_pitch(signed_byte(tone[10]) * 256 + signed_byte(tone[11]) * 4),
+            .lfo = word(tone + 0x30) & 0x7fffu,
+            .pan = tone[6] & 31u, .send = tone[7] & 15u,
+            .attenuation = level ? (255u - level) >> 1 : 255
+        };
+        start_voice(&e->mixer, effect_slot(e), &note, &voice);
+        ++started;
+    }
+    return started;
+}
+
+unsigned dtpk_effects_play(DtpkEffects *e, uint16_t command, uint8_t variant)
+{
+    for (unsigned place = 0; place < DTPK_EFFECT_BANKS; ++place) {
+        DtpkEventReader reader;
+        if (!e->banks[place].data || dtpk_effect_open(&e->banks[place], command, variant, &reader))
+            continue;
+        /* These tracks are a handful of key-ons without delays. */
+        unsigned started = 0;
+        DtpkEvent event;
+        for (unsigned n = 0; n < 32 && dtpk_event_next(&reader, &event) == 1; ++n)
+            if (event.status >> 4 == 0xd)
+                started += play_effect_note(e, &e->banks[place], event.arguments[0] & 127u,
+                                            event.arguments[1] & 127u);
+        return started;
+    }
+    return 0;
+}
+
+unsigned dtpk_effects_playing(DtpkEffects *e)
+{
+    unsigned count = 0;
+    for (unsigned slot = 0; slot < VF3_AICA_SLOT_COUNT; ++slot)
+        count += vf3_aica_mixer_channel_state(&e->mixer, slot)->enabled != 0;
+    return count;
+}
+
+void dtpk_effects_render(DtpkEffects *e, int16_t *stereo, size_t frames)
+{
+    for (size_t i = 0; i < frames; ++i)
+        vf3_aica_mixer_sample(&e->mixer, &stereo[2 * i + 1], &stereo[2 * i]);
 }

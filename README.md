@@ -64,9 +64,9 @@ game's own rules, in readable C (`src/native/retail`): commands, motions,
 hits, guards, falls, throws, ring edges and the CPU opponent. It reads the
 tables of the user's disc and answers like the original, frame by frame;
 `retail_fight_test` and `retail_whole_fight_test` compare both. The combat
-camera follows the fighters over the stage mesh. Effects are synthesized,
-voices use candidate samples from the fighters' packages, and music plays when
-the archive includes `FIGHT_MUSIC.WAV`.
+camera follows the fighters over the stage mesh. The stage's music, the
+effects, the fighters' voices and the announcer play from the disc's own sound
+banks, by the game's own numbers; reverb is not rendered.
 `vf3music extract/gamedata` lists each fighter's stage track, and
 `vf3music extract/gamedata lion lion.wav` exports one from the disc's files.
 
