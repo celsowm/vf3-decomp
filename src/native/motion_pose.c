@@ -522,6 +522,9 @@ static const vf3_native_fight_clip akira_clips[VF3_NATIVE_POSE_COUNT] = {
     [VF3_NATIVE_POSE_COUNTER_STAGGER] = {0x0a3, VF3_NATIVE_COUNTER_STAGGER_CYCLE, 0},
     [VF3_NATIVE_POSE_COUNTER_FALL] = {0x60f, VF3_NATIVE_COUNTER_FALL_CYCLE, 0},
     [VF3_NATIVE_POSE_COUNTER_LOW_FALL] = {0x1a3, VF3_NATIVE_COUNTER_LOW_FALL_CYCLE, 0},
+    /* One of the six win motions the retail game draws at random (0x8c0a93f8,
+     * rows at 0x8c102d7c): the one whose MOTHEAD stream closes the eyes. */
+    [VF3_NATIVE_POSE_WIN]          = {0x8e2, 0, 0},
 };
 
 static const vf3_native_fight_clip wolf_clips[VF3_NATIVE_POSE_COUNT] = {
@@ -541,6 +544,7 @@ static const vf3_native_fight_clip wolf_clips[VF3_NATIVE_POSE_COUNT] = {
     [VF3_NATIVE_POSE_COUNTER_STAGGER] = {0x0a3, VF3_NATIVE_COUNTER_STAGGER_CYCLE, 0},
     [VF3_NATIVE_POSE_COUNTER_FALL] = {0x60f, VF3_NATIVE_COUNTER_FALL_CYCLE, 0},
     [VF3_NATIVE_POSE_COUNTER_LOW_FALL] = {0x1a3, VF3_NATIVE_COUNTER_LOW_FALL_CYCLE, 0},
+    [VF3_NATIVE_POSE_WIN]          = {0x9fb, 0, 0},
 };
 
 int vf3_native_motion_bank_load(vf3_native_motion_bank *bank, const MtFile *file,
@@ -707,6 +711,7 @@ static float animation_frame(const vf3_native_fighter *fighter,
     case VF3_NATIVE_POSE_COUNTER_STAGGER:
     case VF3_NATIVE_POSE_COUNTER_FALL:
     case VF3_NATIVE_POSE_COUNTER_LOW_FALL:
+    case VF3_NATIVE_POSE_WIN:
         return fminf((float)cycle, 1.0f + (float)frame);
     case VF3_NATIVE_POSE_RETREAT:
         return (float)(cycle - frame % (cycle - 1u));
@@ -817,6 +822,8 @@ int vf3_native_motion_player_step(vf3_native_motion_player *player,
         clip = VF3_NATIVE_POSE_ADVANCE;
     else if (clip == VF3_NATIVE_POSE_RECOVERY)
         clip = VF3_NATIVE_POSE_IDLE;
+    else if (clip == VF3_NATIVE_POSE_WIN && bank->streams[clip].cycle < 2u)
+        clip = VF3_NATIVE_POSE_IDLE;  /* fighters whose win motion is not chosen yet */
     const vf3_native_move_motion *custom = fighter->active_preview_motion;
     const vf3_native_motion_stream *stream = custom ? &custom->stream : &bank->streams[clip];
     if (stream->cycle < 2u)

@@ -82,6 +82,22 @@ the neutral face unless a MOTHEAD event authors another one; it no longer
 inserts the old 95/141-tick, 240-tick preview sequence. Authored
 nondefault expressions take priority, including slot 14 during knockout.
 
+The retail image has no blink timer. Its writes to actor `+0x2232` are the
+opening director (`0x8c06829a`), the MOTHEAD handler (`0x8c0aeb32`), and
+code that installs or offsets the default face (`0x8c0998c2`, `0x8c099976`,
+`0x8c099d9e`, `0x8c099df4`, `0x8c0a986a`, `0x8c0a9884`, `0x8c0ae786`).
+Only the first two read the eyelid entries of the costume descriptor. This
+comes from a scan of PC-relative loads of `0x2232`; a computed offset would
+escape it.
+
+Fights therefore close the eyes only where a motion's MOTHEAD stream says
+so. Akira's and Wolf's pair package has such events in win motions: the
+routine at `0x8c0a93f8` draws one of six rows (`0x8c102d7c` onwards) and
+reads the motion id by fighter kind. Akira's `0x8e2` closes at frames 44-50
+and reopens at 87-93; Wolf's `0x9fb` closes at 4-10 and reopens at 64-70.
+The native fight plays these two as `VF3_NATIVE_POSE_WIN`. The other five
+rows are not played yet.
+
 The Dreamcast comparison replays the tracking math over 24 updates
 from Akira and Wolf in Flycast state 47. It compares all four displayed
 halfwords per update with a one-unit tolerance. The standalone

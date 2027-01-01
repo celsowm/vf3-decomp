@@ -128,7 +128,8 @@ static bool load_preview_bank(vf3_native_motion_bank *bank, const MtFile *motion
         [VF3_NATIVE_POSE_LAUNCHED] = {0x60f, VF3_NATIVE_COUNTER_FALL_CYCLE, 0},
         [VF3_NATIVE_POSE_COUNTER_STAGGER] = {0x0a3, VF3_NATIVE_COUNTER_STAGGER_CYCLE, 0},
         [VF3_NATIVE_POSE_COUNTER_FALL] = {0x60f, VF3_NATIVE_COUNTER_FALL_CYCLE, 0},
-        [VF3_NATIVE_POSE_COUNTER_LOW_FALL] = {0x1a3, VF3_NATIVE_COUNTER_LOW_FALL_CYCLE, 0}
+        [VF3_NATIVE_POSE_COUNTER_LOW_FALL] = {0x1a3, VF3_NATIVE_COUNTER_LOW_FALL_CYCLE, 0},
+        [VF3_NATIVE_POSE_WIN] = {desc->kind == 0 ? 0x8e2 : desc->kind == 7 ? 0x9fb : 0, 0, 0}
     };
     /* Not every pair package holds every clip: a missing one is replaced by
      * another kick, or by the idle stance. */

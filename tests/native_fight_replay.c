@@ -90,6 +90,12 @@ static void check_hit_guard_and_match(void)
     CHECK(fight.phase == VF3_NATIVE_ROUND_END && fight.player.rounds == 1 &&
           fight.cpu.health == 0,
           "knockout did not award the first round");
+    for (unsigned i = 0; i < 90; ++i)
+        vf3_native_fight_step(&fight, 0);
+    CHECK(fight.round_winner == 1 && fight.player.action == VF3_NATIVE_IDLE &&
+          fight.player.pose == VF3_NATIVE_POSE_WIN && fight.player.pose_frame > 30 &&
+          fight.cpu.pose == VF3_NATIVE_POSE_KNOCKOUT,
+          "winner did not finish the punch and hold the win pose");
     fight.phase_frames = 179;
     vf3_native_fight_step(&fight, 0);
     CHECK(fight.phase == VF3_NATIVE_FIGHT && fight.round_number == 2,

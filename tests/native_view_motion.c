@@ -90,8 +90,28 @@ int check_fight_faces(const char *archive)
         fighter.pose_frame = 16;
         if (vf3_native_motion_player_step(&player, &bank, &fighter) != 0 || player.face_slot != 14)
             goto done;
+        /* The win pose closes the eyes on the motion frames MOTHEAD says, a
+         * stage every two frames. */
+        player = (vf3_native_motion_player){0};
+        fighter.pose = VF3_NATIVE_POSE_WIN;
+        static const struct { uint16_t frame; uint8_t slot; } lids[][9] = {
+            {{1, 1}, {44, 4}, {46, 5}, {48, 6}, {50, 7}, {87, 6}, {89, 5}, {91, 4}, {93, 1}},
+            {{1, 1}, {4, 4}, {6, 5}, {8, 6}, {10, 7}, {64, 6}, {66, 5}, {68, 4}, {70, 1}}};
+        unsigned next = 0;
+        uint8_t slot = 1;
+        for (unsigned tick = 0; tick < 200; ++tick) {
+            fighter.pose_frame = tick;
+            if (vf3_native_motion_player_step(&player, &bank, &fighter) != 0)
+                goto done;
+            while (next < 9 && lids[i][next].frame <= player.face_frame)
+                slot = lids[i][next++].slot;
+            if (vf3_native_fight_face_slot(&player, tick, i, true) != slot)
+                goto done;
+        }
+        if (next != 9)
+            goto done;
     }
-    puts("Akira and Wolf: MOTHEAD selects knockout face slot 14 at frame 1; idle faces stay authored without a synthetic blink timer.");
+    puts("Akira and Wolf: MOTHEAD selects knockout face slot 14 at frame 1; the eyes close only where the win pose says.");
     result = 0;
 done:
     if (result)

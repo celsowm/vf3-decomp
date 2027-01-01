@@ -20,6 +20,8 @@ static void end_round(vf3_native_fight *fight, vf3_native_round_result result,
                       int winner)
 {
     fight->round_result = result;
+    fight->round_winner = winner > 0 ? 1 : winner < 0 ? -1 : 0;
+    if (winner) (winner > 0 ? &fight->player : &fight->cpu)->guarding = 0;
     fight->phase = VF3_NATIVE_ROUND_END;
     fight->phase_frames = 0;
     fight->player.stride_x = fight->player.stride_depth = 0.0f;
@@ -101,6 +103,18 @@ void vf3_native_fight_init(vf3_native_fight *fight)
     fight->cpu.fighter_kind = 7;
     fight->preview_units_per_ring_unit = 1.0f;
     begin_match(fight);
+}
+
+/* After a round both stand still, except that the winner finishes what they
+ * were doing and then holds the win pose. */
+static void pose_after_round(vf3_native_fight *fight)
+{
+    vf3_native_fighter *fighters[] = {&fight->player, &fight->cpu};
+    for (int side = 0; side < 2; ++side) {
+        const int won = fight->round_winner == (side ? -1 : 1);
+        if (won) vf3_fight_advance_action(fighters[side]);
+        vf3_fight_update_pose(fighters[side], won ? VF3_NATIVE_POSE_WIN : VF3_NATIVE_POSE_IDLE, 1);
+    }
 }
 
 static void step_round_end(vf3_native_fight *fight, uint32_t input)
@@ -213,15 +227,11 @@ static void step_fight(vf3_native_fight *fight, uint32_t input, const uint32_t *
     vf3_fight_install_queued_reaction(&fight->cpu);
     if (fight->phase == VF3_NATIVE_MATCH_END) {
         if (start_pressed) begin_match(fight);
-        else {
-            vf3_fight_update_pose(&fight->player, VF3_NATIVE_POSE_IDLE, 1);
-            vf3_fight_update_pose(&fight->cpu, VF3_NATIVE_POSE_IDLE, 1);
-        }
+        else pose_after_round(fight);
         return;
     }
     if (fight->phase == VF3_NATIVE_ROUND_END) {
-        vf3_fight_update_pose(&fight->player, VF3_NATIVE_POSE_IDLE, 1);
-        vf3_fight_update_pose(&fight->cpu, VF3_NATIVE_POSE_IDLE, 1);
+        pose_after_round(fight);
         step_round_end(fight, start_pressed ? VF3_NATIVE_START : 0u);
         return;
     }
