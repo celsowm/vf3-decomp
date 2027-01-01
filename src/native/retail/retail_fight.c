@@ -1,0 +1,275 @@
+/* Sets up the game's memory and runs the fight's tasks in the game's order. */
+#include "retail_fight.h"
+
+#include "fighter_core.h"
+#include "move_task.h"
+
+#include <stdlib.h>
+
+enum {
+    PROGRAM = 0x0C010000, PROGRAM_SIZE = 0x1F0000,
+    MOTHEAD = 0x0C300000, PACK = 0x0C400000, GROUND = 0x0CBCE800,
+    TASK_BLOCKS = 0x0C250000,  /* free memory for the tasks around the fighters */
+    FIRST_BLOCK = 0x0C29BB9C, LAST_BLOCK = 0x0C29BBFC,
+    OUTLINES = 0x0C119B78,     /* halves: how far before this each stage's walls are */
+    STAGE_RECORDS = 0x0C110B88, /* 0x40 bytes each, the flags first */
+    WIN_ROWS = 0x0C102E34,     /* six rows, a motion for each character */
+    GRAVITY = 0x3B32674F,      /* per frame, a float */
+    PHASE_FIGHT = 0x00800000,  /* pads are read and the clock runs */
+    PHASE_OVER = 0x00400000,
+    MODE_VERSUS = 0x00200000,
+    HAND = 0x20C8, HAND_SIZE = 0xB4, HAND_TARGET = 52, HAND_NOW = 104,
+    HAND_PHASE = 0x9C, HAND_STEP = 0xA0
+};
+
+struct vf3_retail_fight {
+    vf3_retail g;
+    size_t mothead_size;
+    vf3_move_env input;
+    int winner;
+    unsigned choice;
+    bool celebrated;
+};
+
+vf3_retail *vf3_retail_fight_memory(vf3_retail_fight *fight) { return &fight->g; }
+uint32_t vf3_retail_fighter(unsigned side) { return side ? FIGHTER_B : FIGHTER_A; }
+
+vf3_retail_fight *vf3_retail_fight_create(void)
+{
+    vf3_retail_fight *fight = calloc(1, sizeof *fight);
+    if (!fight) return NULL;
+    fight->g.ram = calloc(1, VF3_RAM_SIZE);
+    fight->winner = -1;
+    if (fight->g.ram) return fight;
+    free(fight);
+    return NULL;
+}
+
+void vf3_retail_fight_destroy(vf3_retail_fight *fight)
+{
+    if (!fight) return;
+    free(fight->g.ram);
+    free(fight);
+}
+
+void vf3_retail_fight_sounds(vf3_retail_fight *fight,
+                             void (*sound)(void *user, uint32_t request), void *user)
+{
+    fight->g.sound = sound;
+    fight->g.user = user;
+}
+
+static bool load(vf3_retail *g, uint32_t address, uint32_t end, const vf3_retail_file *file)
+{
+    if (!file->data || !file->size || file->size > end - address) return false;
+    memcpy(ram_at(g, address), file->data, file->size);
+    return true;
+}
+
+static uint32_t wall_angle(void *user, const uint8_t *self)
+{
+    vf3_retail_fight *fight = user;
+    const uint32_t f = VF3_RAM_BASE + (uint32_t)(self - fight->g.ram);
+    return (uint32_t)fighter_wall(&fight->g, f).angle;
+}
+
+bool vf3_retail_fight_load(vf3_retail_fight *fight, const vf3_retail_files *files)
+{
+    vf3_retail *g = &fight->g;
+    memset(g->ram, 0, VF3_RAM_SIZE);
+    if (!load(g, PROGRAM, PROGRAM + PROGRAM_SIZE, &files->program)
+        || !load(g, MOTHEAD, PACK, &files->mothead)
+        || !load(g, PACK, GROUND, &files->pack)
+        || !load(g, GROUND, VF3_RAM_BASE + VF3_RAM_SIZE, &files->ground) || files->ground.size < 8u)
+        return false;
+    fight->mothead_size = files->mothead.size;
+    w32(g, 0x0C29BEB4u, GROUND + u32(g, GROUND));
+    w32(g, 0x0C1B9610u, GROUND + u32(g, GROUND + 4u));
+    uint32_t block = TASK_BLOCKS;
+    for (uint32_t at = FIRST_BLOCK; at <= LAST_BLOCK; at += 4u) {
+        if (at == 0x0C29BBDCu) continue;
+        w32(g, at, block);
+        block += 0x8000u;
+    }
+    w32(g, G_PLAYER_A, FIGHTER_A);
+    w32(g, G_PLAYER_B, FIGHTER_B);
+    w32(g, G_MOTHEAD, MOTHEAD);
+    w32(g, G_PACK, PACK);
+    w32(g, 0x0C29BA30u, 1); /* everything is loaded */
+    w32(g, G_MODE, MODE_VERSUS);
+    w32(g, G_GRAVITY, GRAVITY);
+    w32(g, 0x0C29BD74u, 1);
+
+    const uint32_t stage = files->stage & 15u, record = STAGE_RECORDS + 0x40u * stage;
+    w8(g, G_STAGE, stage);
+    w32(g, u32(g, G_VIEW) + 0x3C4u, OUTLINES - u16(g, OUTLINES + 2u * stage));
+    w32(g, 0x0C29C160u, record);
+    w32(g, G_STAGE_FLAGS, u32(g, record));
+    return true;
+}
+
+/* 0x0C0C7E1C without the loading it starts. */
+static void place(vf3_retail *g, unsigned side, uint32_t character, uint32_t costume)
+{
+    const uint32_t f = vf3_retail_fighter(side);
+    const float x = side ? 1.0f : -1.0f;
+    memset(ram_at(g, f), 0, FIGHTER_SIZE);
+    w32(g, f, 1);
+    w8(g, f + F_SIDE, side);
+    wf(g, f + F_X, x);
+    wf(g, f + F_HIPS, x);
+    const float height = ground_height(g, x, -0.0f);
+    wf(g, f + F_Y, height);
+    wf(g, f + F_HIPS_Y, height);
+    w16(g, f + F_ANGLE, side ? 0xC000u : 0x4000u);
+    w8(g, f + F_COSTUME, costume);
+    w8(g, f + F_CHARACTER, character);
+    w32(g, f + 0x1BB8u, 0x80000000u >> character);
+    w16(g, f + 0xFFAu, VF3_RETAIL_HEALTH);
+    w16(g, f + F_HEALTH, VF3_RETAIL_HEALTH);
+    w8(g, f + 0x23A6u, character);
+    w32(g, f + F_RING, 4);                /* stands inside the ring */
+    w32(g, f + F_MARKS, 0x10000000u);     /* forget the input history */
+}
+
+void vf3_retail_fight_round(vf3_retail_fight *fight, const uint8_t kinds[2],
+                            const uint8_t costumes[2], unsigned ticks)
+{
+    vf3_retail *g = &fight->g;
+    const fight_float last = fight_float_begin();
+    fight->winner = -1;
+    fight->celebrated = false;
+    memset(&fight->input, 0, sizeof fight->input);
+    w32(g, G_PHASE, PHASE_FIGHT);
+    w32(g, G_EVENTS, 0);
+    w32(g, G_PAUSE, 0);
+    w32(g, 0x0C29BB64u, 0); /* nobody speaks */
+    w32(g, G_CLOCK, ticks);
+    place(g, 0, kinds[0], costumes[0]);
+    place(g, 1, kinds[1], costumes[1]);
+    create_fighter(g, FIGHTER_A);
+    create_fighter(g, FIGHTER_B);
+    begin_contact(g, u32(g, 0x0C29BBA0u));
+    fight_float_end(last);
+}
+
+void vf3_retail_fight_camera(vf3_retail_fight *fight, uint16_t yaw)
+{
+    w16(&fight->g, u32(&fight->g, G_VIEW) + F_ANGLE, yaw);
+}
+
+static void read_pad(vf3_retail_fight *fight, uint32_t f, uint32_t other, uint32_t pad)
+{
+    vf3_retail *g = &fight->g;
+    vf3_move_env *env = &fight->input;
+    w8(g, f + F_PAD, pad);
+    env->image = ram_at(g, PROGRAM);
+    env->image_size = PROGRAM_SIZE;
+    env->motion = ram_at(g, MOTHEAD);
+    env->motion_size = fight->mothead_size;
+    env->self = ram_at(g, f);
+    env->other = ram_at(g, other);
+    env->game_flags = u32(g, G_PHASE);
+    env->stage_flags = u32(g, G_STAGE_FLAGS);
+    env->clock = u32(g, G_CLOCK);
+    env->course = (uint16_t)u16(g, 0x0C11E50Eu);
+    env->wall_angle = wall_angle;
+    env->user = fight;
+    vf3_move_task(env, (uint16_t)u16(g, u32(g, G_VIEW) + F_ANGLE));
+}
+
+/* The drawing code moves the fingers; 0x0C0B1C92's path does it here. */
+static void move_hands(vf3_retail *g, uint32_t f)
+{
+    for (uint32_t hand = f + HAND; hand < f + HAND + 2u * HAND_SIZE; hand += HAND_SIZE) {
+        float phase = f32(g, hand + HAND_PHASE);
+        int16_t from[VF3_NATIVE_HAND_TURN_COUNT], to[VF3_NATIVE_HAND_TURN_COUNT];
+        int16_t now[VF3_NATIVE_HAND_TURN_COUNT];
+        if (!(phase < 1.0f)) continue;
+        for (uint32_t i = 0; i < VF3_NATIVE_HAND_TURN_COUNT; ++i) {
+            from[i] = (int16_t)s16(g, hand + 2u * i);
+            to[i] = (int16_t)s16(g, hand + HAND_TARGET + 2u * i);
+        }
+        if (!vf3_native_hand_turns_step(&phase, f32(g, hand + HAND_STEP), from, to, now)) continue;
+        wf(g, hand + HAND_PHASE, phase);
+        for (uint32_t i = 0; i < VF3_NATIVE_HAND_TURN_COUNT; ++i)
+            w16(g, hand + HAND_NOW + 2u * i, (uint16_t)now[i]);
+    }
+}
+
+/* 0x0C0A93F8 draws one of six motions for the winner. */
+static void celebrate(vf3_retail_fight *fight)
+{
+    vf3_retail *g = &fight->g;
+    if (fight->winner < 0 || fight->celebrated) return;
+    const uint32_t f = vf3_retail_fighter((unsigned)fight->winner);
+    if (u8(g, f + F_ACTION_KIND) != 1u) return;
+    const uint32_t row = u32(g, WIN_ROWS + 4u * (fight->choice % 6u));
+    w32(g, f + F_NEXT_REQUEST, u16(g, row + 2u * u8(g, f + F_CHARACTER)));
+    fight->celebrated = true;
+}
+
+void vf3_retail_fight_decide(vf3_retail_fight *fight, int winner, unsigned choice)
+{
+    w32(&fight->g, G_PHASE, PHASE_OVER);
+    fight->winner = winner;
+    fight->choice = choice;
+    fight->celebrated = false;
+}
+
+void vf3_retail_fight_step(vf3_retail_fight *fight, const uint8_t pads[2])
+{
+    vf3_retail *g = &fight->g;
+    const fight_float last = fight_float_begin();
+    const bool runs = (u32(g, G_PHASE) & PHASE_FIGHT) != 0;
+    w8(g, 0x0C29B881u, 0); /* the sounds of this frame */
+    read_pad(fight, FIGHTER_A, FIGHTER_B, runs ? pads[0] : 0u);
+    read_pad(fight, FIGHTER_B, FIGHTER_A, runs ? pads[1] : 0u);
+    celebrate(fight);
+    run_fighter(g, FIGHTER_A);
+    run_fighter(g, FIGHTER_B);
+    run_contact(g, u32(g, 0x0C29BBA0u));
+    run_pair(g);
+    move_hands(g, FIGHTER_A);
+    move_hands(g, FIGHTER_B);
+    if (runs) w32(g, G_CLOCK, u32(g, G_CLOCK) - 1u);
+    fight_float_end(last);
+}
+
+static uint8_t face_slot(const vf3_retail *g, uint32_t f)
+{
+    const uint32_t face = u16(g, f + 0x2232u), table = u32(g, f + F_TABLE);
+    if (face == u16(g, table + 0x28u)) return 14;
+    for (uint32_t i = 0; i < 4u; ++i)
+        if (face == u16(g, table + 0x2Au + 2u * i)) return (uint8_t)(4u + i);
+    return 1;
+}
+
+void vf3_retail_fight_view(const vf3_retail_fight *fight, unsigned side, vf3_retail_view *view)
+{
+    const vf3_retail *g = &fight->g;
+    const uint32_t f = vf3_retail_fighter(side);
+    for (uint32_t i = 0; i < VF3_RETAIL_JOINTS; ++i)
+        for (uint32_t j = 0; j < 16u; ++j) view->joints[i][j] = f32(g, f + 0x180u + 64u * i + 4u * j);
+    for (uint32_t i = 0; i < 2u; ++i) {
+        const uint32_t hand = f + HAND + i * HAND_SIZE;
+        view->hands[i] = (vf3_native_hand_blend){ .phase = 1.0f };
+        for (uint32_t j = 0; j < VF3_NATIVE_HAND_TURN_COUNT; ++j)
+            view->hands[i].current[j] = (int16_t)s16(g, hand + HAND_NOW + 2u * j);
+    }
+    for (uint32_t i = 0; i < 3u; ++i) view->position[i] = f32(g, f + F_X + 4u * i);
+    view->state = u32(g, f);
+    view->flags = u32(g, f + F_FLAGS);
+    view->flags2 = u32(g, f + F_FLAGS2);
+    view->traits = u32(g, f + 0x18C4u);
+    view->face_angle = (int16_t)s16(g, f + F_FACE_ANGLE);
+    view->angle = (uint16_t)u16(g, f + F_BODY_ANGLE);
+    view->motion = (uint16_t)u16(g, f + F_MOTION);
+    view->frame = (uint16_t)u16(g, f + F_FRAME);
+    view->length = (uint16_t)u16(g, f + F_LENGTH);
+    view->action = (uint8_t)u8(g, f + F_ACTION_KIND);
+    view->face = face_slot(g, f);
+    view->health = s16(g, f + F_HEALTH);
+    view->down = (view->state & S_KO) != 0 || view->health <= 0;
+    view->out = (view->state & S_RING_OUT) != 0;
+}

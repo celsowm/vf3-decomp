@@ -1,0 +1,78 @@
+/* The game's own fight, in readable C: commands, motions, hits and throws.
+ *
+ * It runs on the files of the user's disc.  Load them once per pair of
+ * fighters and stage, start a round, then step it once per 1/60 second with a
+ * pad byte for each side.  Every routine behind it is compared with the
+ * original program by retail_fight_test. */
+#ifndef VF3_NATIVE_RETAIL_FIGHT_H
+#define VF3_NATIVE_RETAIL_FIGHT_H
+
+#include "matrix.h"
+#include "retail_ram.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+
+/* The pad byte.  Left and right are the screen's; the fight turns them into
+ * forward and back. */
+enum {
+    VF3_PAD_PUNCH = 0x01, VF3_PAD_KICK = 0x02, VF3_PAD_GUARD = 0x04, VF3_PAD_ESCAPE = 0x08,
+    VF3_PAD_DOWN = 0x10, VF3_PAD_UP = 0x20, VF3_PAD_RIGHT = 0x40, VF3_PAD_LEFT = 0x80
+};
+
+enum { VF3_RETAIL_JOINTS = 18, VF3_RETAIL_HEALTH = 200 };
+
+typedef struct {
+    const void *data;
+    size_t size;
+} vf3_retail_file;
+
+typedef struct {
+    vf3_retail_file program; /* 1ST_READ.BIN */
+    vf3_retail_file mothead; /* MOTHEAD.BIN */
+    vf3_retail_file pack;    /* MTaaabbb.BIN of the pair */
+    vf3_retail_file ground;  /* STxx.CLI */
+    uint8_t stage;           /* its number */
+} vf3_retail_files;
+
+/* One fighter as the picture needs it. */
+typedef struct {
+    float joints[VF3_RETAIL_JOINTS][16]; /* in the world */
+    vf3_native_hand_blend hands[2];
+    float position[3];
+    uint32_t state, flags, flags2, traits;
+    int16_t face_angle;
+    uint16_t angle;
+    uint16_t motion, frame, length;
+    uint8_t action, face; /* the head's slot for the face */
+    int health;
+    bool down, out; /* lost by health, by leaving the ring */
+} vf3_retail_view;
+
+typedef struct vf3_retail_fight vf3_retail_fight;
+
+vf3_retail_fight *vf3_retail_fight_create(void);
+void vf3_retail_fight_destroy(vf3_retail_fight *fight);
+/* Copies the files.  False when one is missing or too large. */
+bool vf3_retail_fight_load(vf3_retail_fight *fight, const vf3_retail_files *files);
+void vf3_retail_fight_sounds(vf3_retail_fight *fight,
+                             void (*sound)(void *user, uint32_t request), void *user);
+
+/* Both fighters by their number in the game, 0 (Akira) to 12, and their
+ * costumes, which are that number or one of 13 to 25. */
+void vf3_retail_fight_round(vf3_retail_fight *fight, const uint8_t kinds[2],
+                            const uint8_t costumes[2], unsigned ticks);
+/* Where the camera looks, which decides the sides of the screen. */
+void vf3_retail_fight_camera(vf3_retail_fight *fight, uint16_t yaw);
+void vf3_retail_fight_step(vf3_retail_fight *fight, const uint8_t pads[2]);
+/* The round is decided: pads are no longer read, the clock stops, and the
+ * winner (0 or 1; -1 for nobody) celebrates as soon as they stand. */
+void vf3_retail_fight_decide(vf3_retail_fight *fight, int winner, unsigned choice);
+
+void vf3_retail_fight_view(const vf3_retail_fight *fight, unsigned side, vf3_retail_view *view);
+
+/* The memory and a fighter's record in it, for the CPU player and the tests. */
+vf3_retail *vf3_retail_fight_memory(vf3_retail_fight *fight);
+uint32_t vf3_retail_fighter(unsigned side);
+
+#endif

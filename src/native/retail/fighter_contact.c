@@ -659,7 +659,7 @@ static float on_deck(vf3_retail *g, float x, float z, float height)
 }
 
 /* 0x0C06951A */
-static float ground_height(vf3_retail *g, float x, float z)
+static float grid_height(vf3_retail *g, float x, float z)
 {
     const uint32_t where = stage(g), grid = u32(g, 0x0C1B9610u);
     if (where == 2u || where == 7u) {
@@ -680,11 +680,11 @@ static float ground_height(vf3_retail *g, float x, float z)
 static float highest_ground(vf3_retail *g, float x, float z, float step_x, float step_z)
 {
     x += 0x1.a36e2ep-14f;
-    float best = ground_height(g, x, -z);
+    float best = grid_height(g, x, -z);
     for (unsigned i = 0; i < 4u; ++i) {
         x += step_x;
         z += step_z;
-        const float height = ground_height(g, x, -z);
+        const float height = grid_height(g, x, -z);
         if (height > best) best = height;
     }
     return best + 0x1.999998p-4f;

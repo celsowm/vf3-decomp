@@ -655,3 +655,12 @@ target_link_libraries(retail_fight_test PRIVATE vf3retailfight)
 if(NOT MSVC)
     target_link_libraries(retail_fight_test PRIVATE m)
 endif()
+
+# Whole fights by each of the two, with the same pads.
+add_executable(retail_whole_fight_test
+    tests/retail_whole_fight_test.c tests/retail_shadow.c tests/retail_rig.c tests/sh4_runner.c)
+target_include_directories(retail_whole_fight_test PRIVATE tests src/native src)
+target_link_libraries(retail_whole_fight_test PRIVATE vf3retailfight)
+if(NOT MSVC)
+    target_link_libraries(retail_whole_fight_test PRIVATE m)
+endif()

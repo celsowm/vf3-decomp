@@ -43,6 +43,7 @@ void sine_cosine(uint32_t angle, float *sine, float *cosine); /* the processor's
 int32_t heading(vf3_retail *g, float x, float z); /* 0x0C069624 */
 void turn_pair(uint32_t angle, float *x, float *z); /* 0x0C09553C */
 float inverse_length(float square);
+float ground_height(vf3_retail *g, float x, float z); /* 0x0C068E0E */
 uint32_t ground_below(vf3_retail *g, float x, float z, float normal[3]); /* 0x0C06911C */
 typedef struct { float x, z, distance; int32_t angle; } wall_point;
 wall_point nearest_wall(vf3_retail *g, float x, float z); /* 0x0C06E8C4 */
