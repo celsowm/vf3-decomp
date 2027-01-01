@@ -11,6 +11,7 @@ static const struct { uint32_t start, size; } areas[] = {
     { 0x0C1FD000u, 0x2B000u }, /* fighters and their pose tracks */
     { 0x0C250000u, 0x50000u }, /* the other tasks, the game's globals */
     { 0x0C2A0000u, 0x1000u },
+    { 0x0C2B6000u, 0x2000u },  /* trails */
 };
 enum { AREAS = sizeof areas / sizeof *areas, NOTES = 6 };
 

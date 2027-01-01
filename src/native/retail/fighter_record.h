@@ -42,6 +42,7 @@ enum {
     F_TOUCHED = 0x131C,      /* 28 words: which of the other's points each one meets */
     F_BODY_ANGLE = 0x1394,
     F_RECOIL = 0x1398,
+    F_ROOMS = 0x14E4,        /* three reaches of a throw */
     F_PUSH_X = 0x139C, F_PUSH_Y = 0x13A0, F_PUSH_Z = 0x13A4,
     F_SHOVE_X = 0x13A8, F_SHOVE_Y = 0x13AC, F_SHOVE_Z = 0x13B0, /* one contact's push */
     F_SHOVED_X = 0x1488, F_SHOVED_Y = 0x148C, F_SHOVED_Z = 0x1490, /* their sum */

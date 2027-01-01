@@ -48,6 +48,8 @@ typedef struct { float x, z, distance; int32_t angle; } wall_point;
 wall_point nearest_wall(vf3_retail *g, float x, float z); /* 0x0C06E8C4 */
 wall_point fighter_wall(vf3_retail *g, uint32_t f);       /* 0x0C06E8A2 */
 int ring_crossing(vf3_retail *g, float x, float z, float to_x, float to_z, float *at_x, float *at_z); /* 0x0C06E056 */
+int ring_edge(vf3_retail *g, float x, float z, float to_x, float to_z, float *at_x, float *at_z,
+              int32_t *way);
 float ring_floor(const vf3_retail *g);                    /* 0x0C0BF4B2 */
 
 /* fighter_motion.c: what plays */
@@ -66,6 +68,7 @@ void play_motion(vf3_retail *g, uint32_t f, uint32_t other);          /* 0x0C0AE
 
 /* fighter_track.c: the animation's channels and the blend between motions */
 void load_track(vf3_retail *g, uint32_t f, uint32_t motion);  /* 0x0C09D5BE */
+void keep_stances(vf3_retail *g, uint32_t f);                 /* 0x0C09F070 */
 void begin_blend(vf3_retail *g, uint32_t f);                  /* 0x0C09F1AC */
 int32_t track_time(const vf3_retail *g, uint32_t f);          /* 0x0C09EFE6 */
 void sample_pose(vf3_retail *g, uint32_t f, int32_t time);    /* 0x0C09EE18 */
@@ -101,6 +104,9 @@ void pose_body(vf3_retail *g, uint32_t f, uint32_t points);   /* 0x0C09EAE2 */
 void new_pose(vf3_retail *g, uint32_t f);                     /* 0x0C09EA66 */
 void bend_limbs(vf3_retail *g, uint32_t f);                   /* 0x0C09532C */
 
+/* Turns the vector at one address by the matrix at another. */
+void turn_by(const vf3_retail *g, uint32_t part, uint32_t vector, float out[3]);
+
 /* fighter_contact.c: the two bodies, the ground and the walls */
 void touch_bodies(vf3_retail *g, uint32_t pair, uint32_t a, uint32_t b); /* 0x0C073AAC */
 void part_bodies(vf3_retail *g, uint32_t pair, uint32_t a, uint32_t b);  /* 0x0C07413E */
@@ -113,6 +119,15 @@ void run_contact(vf3_retail *g, uint32_t pair);               /* 0x0C0738EA */
 
 /* fighter_strike.c */
 void strike(vf3_retail *g, uint32_t attacker, uint32_t f);    /* 0x0C0750BE */
+
+void strike_held(vf3_retail *g, uint32_t attacker, uint32_t f); /* 0x0C0B1134 */
+
+/* fighter_pair.c: what the two know of each other */
+void run_pair(vf3_retail *g);                                 /* 0x0C0AFEF4 */
+
+/* fighter_frame.c */
+void create_fighter(vf3_retail *g, uint32_t f);               /* 0x0C0A95B4 */
+void run_fighter(vf3_retail *g, uint32_t f);                  /* 0x0C0A99A6 */
 
 /* fighter_sound.c */
 void note_sound(vf3_retail *g, uint32_t request);             /* 0x0C0C9EFE */

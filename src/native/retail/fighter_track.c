@@ -103,6 +103,20 @@ static void read_track(vf3_retail *g, uint32_t f, uint32_t out, int32_t time)
     for (unsigned i = 21; i < CHANNELS; i += 3u) negate(g, ch(out, i));
 }
 
+/* 0x0C09F070: the basic stances, ready for a blend that needs them at once. */
+void keep_stances(vf3_retail *g, uint32_t f)
+{
+    const uint32_t around = motion_command(g, stance(g, f, 24), 1);
+    const uint32_t back = motion_command(g, stance(g, f, 28), 1);
+    const uint32_t kept[] = { stance(g, f, 2), u16(g, around + 1u), u16(g, back + 1u),
+                              stance(g, f, 82), stance(g, f, 0) };
+    uint32_t out = u32(g, f + TRACK) + 0x244u;
+    for (unsigned i = 0; i < 5u; ++i, out += 4u * CHANNELS) {
+        load_track(g, f, kept[i]);
+        read_track(g, f, out, 0x100);
+    }
+}
+
 static float bounded(float turn)
 {
     if (turn > 655360.0f) return 655360.0f;

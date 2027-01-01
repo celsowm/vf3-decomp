@@ -122,6 +122,16 @@ static point seen_from(const matrix *a, point p)
     return at(&back, p.x, p.y, p.z);
 }
 
+void turn_by(const vf3_retail *g, uint32_t part, uint32_t vector, float out[3])
+{
+    matrix a;
+    float turned[4];
+    const float in[4] = { f32(g, vector), f32(g, vector + 4u), f32(g, vector + 8u), 0.0f };
+    for (uint32_t i = 0; i < 16u; ++i) a.m[i] = f32(g, part + 4u * i);
+    times(&a, in, turned);
+    memcpy(out, turned, 3u * sizeof *out);
+}
+
 static point read_point(const vf3_retail *g, uint32_t from)
 {
     return (point){ f32(g, from), f32(g, from + 4u), f32(g, from + 8u) };

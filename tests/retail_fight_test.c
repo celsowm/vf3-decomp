@@ -95,6 +95,12 @@ CASE(run_begin, { /* and the task goes on with the next step */
     if (!(u32(g, G_PAUSE) & 0x80001u)) w32(g, r[4] + 12u, 0x0C0738D8u);
 })
 CASE(run_contacts, run_contact(g, r[4]))
+CASE(run_frame, run_fighter(g, r[4]))
+CASE(run_pairs, run_pair(g))
+CASE(run_create, { /* and the task goes on with its frame */
+    create_fighter(g, r[4]);
+    w32(g, r[4] + 12u, 0x0C0A99A6u);
+})
 ANSWER(run_wall, hit_wall(g, r[4]))
 
 /* Attacker, fighter, level, where the motion goes; on the stack -1 when that
@@ -139,17 +145,20 @@ static const shadow_case cases[] = {
     { "touch ground", 0x0C0CAB30u, run_ground, 0 },
     { "reach ground", 0x0C0C6EACu, run_reach, 0 },
     { "touch walls", 0x0C0CAFECu, run_walls, 0 },
+    { "fighter's frame", 0x0C0A99A6u, run_frame, 0 },
+    { "create fighter", 0x0C0A95B4u, run_create, 0 },
     { "strike", 0x0C0750BEu, run_strike, 0 },
     { "touch bodies", 0x0C073AACu, run_bodies, 0 },
     { "part bodies", 0x0C07413Eu, run_part, 0 },
     { "exchange strikes", 0x0C074E1Cu, run_exchange, 0 },
     { "begin contact", 0x0C073850u, run_begin, 0 },
     { "contact", 0x0C0738EAu, run_contacts, 0 },
+    { "pair", 0x0C0AFEF4u, run_pairs, 0 },
 };
 
 /* ---- states a random fight seldom comes to ---- */
 
-enum { PLAY = 4, ARBITRATE = 5, REQUEST = 6, ACTION = 7, PICK = 11, STRIKE = 24, PAIRS = 25,
+enum { PLAY = 4, ARBITRATE = 5, REQUEST = 6, ACTION = 7, PICK = 11, STRIKE = 26, PAIRS = 27,
        RESULTS = 0x0C1B9F00 };
 
 static void flip(retail_rig *rig, uint32_t at, uint32_t bits, uint32_t *seed)

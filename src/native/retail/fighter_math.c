@@ -137,6 +137,14 @@ wall_point fighter_wall(vf3_retail *g, uint32_t f)
  * it gives back the start. */
 int ring_crossing(vf3_retail *g, float x, float z, float to_x, float to_z, float *at_x, float *at_z)
 {
+    int32_t way;
+    return ring_edge(g, x, z, to_x, to_z, at_x, at_z, &way);
+}
+
+/* The same, and which way that edge runs. */
+int ring_edge(vf3_retail *g, float x, float z, float to_x, float to_z, float *at_x, float *at_z,
+              int32_t *way)
+{
     const float dz = z - to_z, dx = to_x - x, along = x * to_z - z * to_x;
     uint32_t corner = u32(g, u32(g, G_VIEW) + 0x3C4u), edges = u32(g, corner);
     float ax = f32(g, corner + 4u), az = f32(g, corner + 8u);
@@ -151,6 +159,7 @@ int ring_crossing(vf3_retail *g, float x, float z, float to_x, float to_z, float
             if (!(a * b > 0.0f)) {
                 *at_x = (dx * edge - along * ex) / (dz * ex - dx * ez);
                 *at_z = (dz * edge - along * ez) / (dx * ez - dz * ex);
+                *way = (int16_t)heading(g, ax - bx, ez);
                 return 1;
             }
         }

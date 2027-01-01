@@ -342,7 +342,7 @@ static void count_combination(vf3_retail *g, const blow *b)
 }
 
 /* A fighter that is held takes the blow as part of the throw. */
-static void strike_held(vf3_retail *g, uint32_t attacker, uint32_t f) /* 0x0C0B1134 */
+void strike_held(vf3_retail *g, uint32_t attacker, uint32_t f)
 {
     const uint32_t action = u32(g, f + F_ACTION), motion = action & 0xFFFFu;
     const uint32_t throw = motion_command(g, motion, 5);
