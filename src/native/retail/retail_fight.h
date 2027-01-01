@@ -9,6 +9,7 @@
 
 #include "matrix.h"
 #include "retail_ram.h"
+#include "terrain_height.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -39,7 +40,7 @@ typedef struct {
 typedef struct {
     float joints[VF3_RETAIL_JOINTS][16]; /* in the world */
     vf3_native_hand_blend hands[2];
-    float position[3];
+    float position[3], ground;
     uint32_t state, flags, flags2, traits;
     int16_t face_angle;
     uint16_t angle;
@@ -65,6 +66,9 @@ void vf3_retail_fight_round(vf3_retail_fight *fight, const uint8_t kinds[2],
 /* Where the camera looks, which decides the sides of the screen. */
 void vf3_retail_fight_camera(vf3_retail_fight *fight, uint16_t yaw);
 void vf3_retail_fight_step(vf3_retail_fight *fight, const uint8_t pads[2]);
+/* Stage 11's rafts as they lie now; NULL for still ground. */
+void vf3_retail_fight_rafts(vf3_retail_fight *fight,
+                            const vf3_st0b_platform rafts[VF3_ST0B_PLATFORM_COUNT]);
 /* The round is decided: pads are no longer read, the clock stops, and the
  * winner (0 or 1; -1 for nobody) celebrates as soon as they stand. */
 void vf3_retail_fight_decide(vf3_retail_fight *fight, int winner, unsigned choice);

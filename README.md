@@ -20,8 +20,8 @@ The Release preset builds the game and packs its VFA assets under `build/play/`.
 When using MSYS2 from PowerShell, use `cmake --build --preset play` for rebuilds,
 too. The build preset puts `C:\msys64\ucrt64\bin` on the child `PATH` so the
 compiler can load its runtime DLLs.
-When the matching local captures are available, it also builds the opening
-animation tracks.
+Local emulator captures are never needed; `-DVF3_TITLE_CAPTURES=ON` adds the
+opening's hair and cloth tracks for whoever has them.
 
 On macOS and Linux, SDL 3.4 or newer (the shared library is enough) is found
 automatically: configure with `-DVF3_NATIVE_PORT=ON` and build.
@@ -49,10 +49,9 @@ Confirm any of the 12 fighters to start the Normal Mode ladder: nine fights,
 eight opponents drawn by lot and then Dural, each on that opponent's stage,
 three rounds of 30 seconds to win a match. A lost match offers to continue. The
 draw, costumes, stages and CPU level follow the retail rules; the screens
-between matches are the port's own, without ending movies or name entry. Each
-match is a fight preview, with shared combat rules and fighter-specific models,
-idle and punch clips. X or the controller's East
-button goes back one screen and returns to the menu from a completed match.
+between matches are the port's own, without ending movies or name entry. X or
+the controller's East button goes back one screen and returns to the menu from
+a completed match.
 
 Up and Down cycle through the six main menu entries. The five entries beside
 Normal Mode report that their mode is unavailable.
@@ -60,39 +59,25 @@ Normal Mode report that their mode is unavailable.
 The logo fade uses the 128-field retail sequence. The stand-alone preview
 still needs the idle demonstration fight and the remaining soundtrack cues.
 
-The standalone runtime plays the fight preview on
-ST01, ST02, ST04 through ST09, or ST0C through ST0F. The combat camera follows both fighters
-over the stage mesh. Motion clips from
-`MTAKIWOL.BIN` feed the recovered pose solver, which builds all 18 attachment
-matrices. Standing punches and kicks use the retail motion IDs, active
-windows, and base damage, and attacks move the fighter as their clips do.
-Guard, most hit reactions, and animation transitions still use preview
-behavior. Effects are synthesized, voices use candidate samples from the
-fighters' packages, and music plays when the archive includes `FIGHT_MUSIC.WAV`.
+Fights run on ST01, ST02, ST04 through ST09, and ST0B through ST0F with the
+game's own rules, in readable C (`src/native/retail`): commands, motions,
+hits, guards, falls, throws, ring edges and the CPU opponent. It reads the
+tables of the user's disc and answers like the original, frame by frame;
+`retail_fight_test` and `retail_whole_fight_test` compare both. The combat
+camera follows the fighters over the stage mesh. Effects are synthesized,
+voices use candidate samples from the fighters' packages, and music plays when
+the archive includes `FIGHT_MUSIC.WAV`.
 `vf3music extract/gamedata` lists each fighter's stage track, and
 `vf3music extract/gamedata lion lion.wav` exports one from the disc's files.
 
-### Behavior that needs `1ST_READ.BIN`
+### `1ST_READ.BIN`
 
-Some recovered behavior reads tables from the game executable, which is not
-packed into the VFA. `vf3port` uses the path in `VF3_RETAIL_CPU`, or looks for
-`extract/gamedata/1ST_READ.BIN` from the current directory and then from the
-repository it was built in. Without it the preview behavior stays.
+The fight reads its tables from the game executable, which is not packed into
+the VFA. `vf3port` looks for `extract/gamedata/1ST_READ.BIN` from the current
+directory and then from the repository it was built in. Without it a much
+simpler preview fight plays; `VF3_PREVIEW_FIGHT=1` asks for that one.
 
-- Akira and Wolf: dash (tap forward or back twice) and their recorded standing
-  catch. The retail catch range applies to every fighter.
-- Body push-apart between the fighters.
-- Pai: punch, punch, punch, back+kick, with the recorded hit reactions.
-
-### Retail CPU opponent (experimental)
-
-With `1ST_READ.BIN` present, the opponent is driven by the retail CPU AI,
-rewritten in readable C (`src/native/cpu_ai*.c`); without it, by a preview AI.
-Scripted `--frames` runs use it only when `VF3_RETAIL_CPU` is set.
-
-In the preview fight it is not yet faithful: the port has only a few of the
-moves it asks for and no jump or crouch. [CPU AI notes](docs/re/cpu_ai_recon.md)
-list what is verified and what is missing.
+`VF3_FIGHT_LOG=1` prints every motion as it starts, by its number in the game.
 
 The minimum playable target is a full one-player-versus-CPU best-of-three
 match, with working movement, attacks, guard, hit reactions, extracted fighter
@@ -120,10 +105,11 @@ include the original portrait and strip commands, with images read from the VFA.
 The animation transitions and the separate idle demonstration fight remain in
 development.
 
-Keyboard controls: arrows move, Z punches, X kicks, V throws, C guards, Enter
+Keyboard controls: arrows move (up jumps, down crouches), Z punches, X kicks,
+C guards, B escapes, V is punch and guard together, Enter
 advances between rounds or starts a rematch, and R restarts a match. Gamepad
-controls use the D-pad/stick, South punch, East kick, West guard, Right
-Shoulder throw, Start to advance, and North to rematch.
+controls use the D-pad/stick, South punch, East kick, West guard, Left
+Shoulder escape, Right Shoulder punch and guard, Start to advance, and North to rematch.
 
 To create the archive separately from the build, run:
 

@@ -15,9 +15,10 @@ enum {
     STAGE_RECORDS = 0x0C110B88, /* 0x40 bytes each, the flags first */
     WIN_ROWS = 0x0C102E34,     /* six rows, a motion for each character */
     GRAVITY = 0x3B32674F,      /* per frame, a float */
-    PHASE_FIGHT = 0x00800000,  /* pads are read and the clock runs */
-    PHASE_OVER = 0x00400000,
-    MODE_VERSUS = 0x00200000,
+    PHASE_FIGHT = 0x00400000,
+    PHASE_OVER = 0x00200000,
+    MODE_NORMAL = 0x01000000,
+    RAFT_TASK = 0x0C29BBC8, RAFT_OBJECT = 0x94, RAFTS = 0xD4, RAFT_SIZE = 0xB0,
     HAND = 0x20C8, HAND_SIZE = 0xB4, HAND_TARGET = 52, HAND_NOW = 104,
     HAND_PHASE = 0x9C, HAND_STEP = 0xA0
 };
@@ -96,7 +97,7 @@ bool vf3_retail_fight_load(vf3_retail_fight *fight, const vf3_retail_files *file
     w32(g, G_MOTHEAD, MOTHEAD);
     w32(g, G_PACK, PACK);
     w32(g, 0x0C29BA30u, 1); /* everything is loaded */
-    w32(g, G_MODE, MODE_VERSUS);
+    w32(g, G_MODE, MODE_NORMAL);
     w32(g, G_GRAVITY, GRAVITY);
     w32(g, 0x0C29BD74u, 1);
 
@@ -156,6 +157,20 @@ void vf3_retail_fight_round(vf3_retail_fight *fight, const uint8_t kinds[2],
 void vf3_retail_fight_camera(vf3_retail_fight *fight, uint16_t yaw)
 {
     w16(&fight->g, u32(&fight->g, G_VIEW) + F_ANGLE, yaw);
+}
+
+void vf3_retail_fight_rafts(vf3_retail_fight *fight,
+                            const vf3_st0b_platform rafts[VF3_ST0B_PLATFORM_COUNT])
+{
+    vf3_retail *g = &fight->g;
+    const uint32_t task = u32(g, RAFT_TASK);
+    w32(g, task + RAFT_OBJECT, rafts ? task : 0u);
+    for (uint32_t i = 0; rafts && i < VF3_ST0B_PLATFORM_COUNT; ++i) {
+        const uint32_t raft = task + RAFTS + RAFT_SIZE * i;
+        for (uint32_t j = 0; j < 16u; ++j) wf(g, raft + 4u * j, rafts[i].matrix[j]);
+        for (uint32_t j = 0; j < 2u; ++j) wf(g, raft + 0x98u + 4u * j, rafts[i].size_xz[j]);
+        for (uint32_t j = 0; j < 3u; ++j) wf(g, raft + 0xA0u + 4u * j, rafts[i].origin[j]);
+    }
 }
 
 static void read_pad(vf3_retail_fight *fight, uint32_t f, uint32_t other, uint32_t pad)
@@ -258,6 +273,7 @@ void vf3_retail_fight_view(const vf3_retail_fight *fight, unsigned side, vf3_ret
             view->hands[i].current[j] = (int16_t)s16(g, hand + HAND_NOW + 2u * j);
     }
     for (uint32_t i = 0; i < 3u; ++i) view->position[i] = f32(g, f + F_X + 4u * i);
+    view->ground = f32(g, f + F_GROUND);
     view->state = u32(g, f);
     view->flags = u32(g, f + F_FLAGS);
     view->flags2 = u32(g, f + F_FLAGS2);

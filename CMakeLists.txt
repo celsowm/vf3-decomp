@@ -407,6 +407,8 @@ add_executable(vf3nativeposekind tests/native_pose_kind_replay.c)
 target_link_libraries(vf3nativeposekind PRIVATE vf3nativeview)
 
 option(VF3_ASSET_BUNDLE "Pack extracted game data for the native C port" ON)
+# Emulator captures are never needed to build (AGENTS.md).
+option(VF3_TITLE_CAPTURES "Add the opening's hair and cloth tracks from local emulator captures" OFF)
 if (VF3_ASSET_BUNDLE)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     set(VF3_EXTRACTED_ASSETS "${CMAKE_SOURCE_DIR}/extract/gamedata")
@@ -446,9 +448,10 @@ if (VF3_NATIVE_PORT)
         src/host/native_port_assets.c src/host/native_port_title_assets.c src/host/native_port_title_scene.c
         src/host/native_port_input.c src/host/native_port_moves.c src/host/native_port_options.c
         src/host/native_port_presentation.c
+        src/host/native_port_retail.c
         src/host/native_port_hud.c src/host/native_port_sprites.c
         src/host/native_port_title_card.c src/host/native_port_menu.c src/host/native_port_select.c)
-    target_link_libraries(vf3port PRIVATE vf3nativeview vf3assetpack vf3dtpkplayer)
+    target_link_libraries(vf3port PRIVATE vf3retailfight vf3nativeview vf3assetpack vf3dtpkplayer)
 
     add_executable(vf3motionpairaudit tools/native_motion_pair_audit.c src/host/native_port_assets.c)
     target_include_directories(vf3motionpairaudit PRIVATE src/host)
@@ -470,7 +473,7 @@ if (VF3_NATIVE_PORT)
         add_dependencies(vf3nativemotionpreview vf3_asset_bundle)
         file(GLOB VF3_TITLE_HEAD_CAPTURE CONFIGURE_DEPENDS
             "${CMAKE_SOURCE_DIR}/extract/analysis/intro_all_head_parts/reference_title_hair.bin")
-        if (VF3_TITLE_HEAD_CAPTURE)
+        if (VF3_TITLE_CAPTURES AND VF3_TITLE_HEAD_CAPTURE)
             file(GLOB VF3_TITLE_HEAD_ASSETS CONFIGURE_DEPENDS
                 "${VF3_EXTRACTED_ASSETS}/MKAO_*.POL" "${VF3_EXTRACTED_ASSETS}/ROB_*.POL")
             set(VF3_TITLE_HEAD_OUTPUTS "${VF3_ASSET_ARCHIVE}.title-head")

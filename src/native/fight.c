@@ -239,6 +239,38 @@ static void step_fight(vf3_native_fight *fight, uint32_t input, const uint32_t *
     step_active_round(fight, input, opponent_input, contact, context);
 }
 
+void vf3_native_fight_step_played(vf3_native_fight *fight, uint32_t input,
+                                  const vf3_native_played_round *round)
+{
+    const int start_pressed = (input & VF3_NATIVE_START) && !fight->start_down;
+    const int rematch_pressed = (input & VF3_NATIVE_REMATCH) && !fight->rematch_down;
+    fight->start_down = !!(input & VF3_NATIVE_START);
+    fight->rematch_down = !!(input & VF3_NATIVE_REMATCH);
+    fight->player_contact = fight->cpu_contact = (vf3_native_contact_event){0};
+    fight->round_started = 0;
+    fight->hitstop_tick = false;
+    fight->hitstop_remaining = 0;
+    if (rematch_pressed || (start_pressed &&
+            (fight->phase == VF3_NATIVE_TITLE || fight->phase == VF3_NATIVE_MATCH_END))) {
+        begin_match(fight);
+    } else if (fight->phase == VF3_NATIVE_ROUND_END) {
+        step_round_end(fight, start_pressed ? VF3_NATIVE_START : 0u);
+    } else if (fight->phase == VF3_NATIVE_FIGHT) {
+        if (fight->timer_frames) --fight->timer_frames;
+        fight->player.health = round->health[0];
+        fight->cpu.health = round->health[1];
+        const int lead = round->health[0] - round->health[1];
+        const bool lost = round->down[0] || round->out[0], won = round->down[1] || round->out[1];
+        if (lost && won)
+            end_round(fight, VF3_NATIVE_RESULT_DRAW, 0);
+        else if (lost || won)
+            end_round(fight, round->out[lost ? 0 : 1] ? VF3_NATIVE_RESULT_RING_OUT
+                                                      : VF3_NATIVE_RESULT_KNOCKOUT, lost ? -1 : 1);
+        else if (!fight->timer_frames)
+            end_round(fight, lead ? VF3_NATIVE_RESULT_TIMEOUT : VF3_NATIVE_RESULT_DRAW, lead);
+    }
+}
+
 void vf3_native_fight_step_with_contact(vf3_native_fight *fight, uint32_t input,
                                        vf3_native_contact_test contact, void *context)
 {

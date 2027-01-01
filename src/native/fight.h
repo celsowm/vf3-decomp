@@ -347,6 +347,16 @@ typedef int (*vf3_native_contact_test)(void *context,
 void vf3_native_fight_step_with_contact(vf3_native_fight *fight, uint32_t input,
                                       vf3_native_contact_test contact,
                                       void *context);
+/* A round played elsewhere (retail/retail_fight.h): this keeps only the match,
+ * that is the clock, who lost the round and how, and the screens around it.
+ * Play one frame first and pass what came of it.  When round_started is set
+ * afterwards, a new round has to begin. */
+typedef struct {
+    int health[2];
+    bool down[2], out[2]; /* the player, then the opponent */
+} vf3_native_played_round;
+void vf3_native_fight_step_played(vf3_native_fight *fight, uint32_t input,
+                                  const vf3_native_played_round *round);
 /* Both masks use opponent-relative movement. Player one owns match controls. */
 void vf3_native_fight_step_pair(vf3_native_fight *fight, uint32_t input,
                                uint32_t opponent_input,

@@ -10,8 +10,8 @@ enum {
     GROUND = 0x0CBCE800, /* ST08.CLI: the ring's outline grid and heights */
     OUTLINES = 0x0C119B78, /* halves: how far before this each stage's walls are */
     STAGE_RECORDS = 0x0C110B88, /* 0x40 bytes each, the flags first */
-    PHASE_FIGHT = 0x00800000, /* phase 8: pads are read, the clock runs */
-    MODE_VERSUS = 0x00200000
+    PHASE_FIGHT = 0x00400000,
+    MODE_NORMAL = 0x01000000
 };
 
 static int skip(sh4_runner *cpu, void *user)
@@ -157,7 +157,7 @@ int rig_load(retail_rig *rig, const char *assets, const char *pack)
     sh4_write(cpu, 0x0C29B9F4u, RIG_MOTHEAD, 4);
     sh4_write(cpu, 0x0C29B9F8u, RIG_PACK, 4);
     sh4_write(cpu, 0x0C29BA30u, 1, 4);          /* everything is loaded */
-    sh4_write(cpu, 0x0C29B864u, MODE_VERSUS, 4);
+    sh4_write(cpu, 0x0C29B864u, MODE_NORMAL, 4);
     sh4_write(cpu, 0x0C29B868u, PHASE_FIGHT, 4);
     sh4_write(cpu, 0x0C29BCC4u, 0x3B32674Fu, 4); /* gravity per frame */
     sh4_write(cpu, 0x0C29BD74u, 1, 4);

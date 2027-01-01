@@ -28,6 +28,7 @@
 #include "native_port_sound.h"
 #include "native_port_title.h"
 #include "native_port_input.h"
+#include "native_port_retail.h"
 #include "native_port_options.h"
 #include "native_port_presentation.h"
 #include "native_port_title_card.h"
@@ -534,6 +535,31 @@ static int load_fight_assets(vf3_asset_pack *pack, loaded_asset *loaded, uint8_t
     return 0;
 }
 
+/* The actor shadow is a small, soft contact patch on the stage plane. */
+static void draw_contact_shadow(SDL_Renderer *renderer, const vf3_stage_camera *camera,
+    const float root[3])
+{
+    const vf3_stage_projection point = vf3_stage_project(camera, root[0], root[1], root[2]);
+    SDL_Vertex vertices[13] = {0};
+    int triangles[36];
+    vertices[0].position = (SDL_FPoint){ point.x, point.y };
+    vertices[0].color = (SDL_FColor){ 0.02f, 0.03f, 0.04f, 0.38f };
+    for (int i = 0; i < 12; ++i) {
+        const float angle = (float)i * (6.283185307f / 12.0f);
+        const vf3_stage_projection edge = vf3_stage_project(camera,
+            root[0] + 0.18f * SDL_cosf(angle), root[1],
+            root[2] + 0.14f * SDL_sinf(angle));
+        vertices[i + 1].position = (SDL_FPoint){ edge.x, edge.y };
+        triangles[i * 3] = 0;
+        triangles[i * 3 + 1] = i + 1;
+        triangles[i * 3 + 2] = (i + 1) % 12 + 1;
+    }
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(renderer, NULL, vertices, SDL_arraysize(vertices), triangles,
+                       SDL_arraysize(triangles));
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+}
+
 static vf3_stage_projection project_fighter(SDL_Renderer *renderer,
     const vf3_stage_heightmap *terrain, vf3_stage_camera camera, const vf3_native_fighter *fighter,
     float round_end_frames, float pose_height, const float pose_root[16])
@@ -546,28 +572,8 @@ static vf3_stage_projection project_fighter(SDL_Renderer *renderer,
         const float fall_frames = SDL_min(round_end_frames, 30.0f);
         root[1] -= 0.015f * fall_frames * fall_frames;
     }
-    vf3_stage_projection point = vf3_stage_project(&camera, root[0], root[1], root[2]);
-    if (!outside) {
-        /* The actor shadow is a small, soft contact patch on the stage plane. */
-        SDL_Vertex vertices[13] = {0};
-        int triangles[36];
-        vertices[0].position = (SDL_FPoint){ point.x, point.y };
-        vertices[0].color = (SDL_FColor){ 0.02f, 0.03f, 0.04f, 0.38f };
-        for (int i = 0; i < 12; ++i) {
-            const float angle = (float)i * (6.283185307f / 12.0f);
-            const vf3_stage_projection edge = vf3_stage_project(&camera,
-                root[0] + 0.18f * SDL_cosf(angle), root[1],
-                root[2] + 0.14f * SDL_sinf(angle));
-            vertices[i + 1].position = (SDL_FPoint){ edge.x, edge.y };
-            triangles[i * 3] = 0;
-            triangles[i * 3 + 1] = i + 1;
-            triangles[i * 3 + 2] = (i + 1) % 12 + 1;
-        }
-        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-        SDL_RenderGeometry(renderer, NULL, vertices, SDL_arraysize(vertices),
-                           triangles, SDL_arraysize(triangles));
-        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
-    }
+    if (!outside)
+        draw_contact_shadow(renderer, &camera, root);
     /* Retail submits terrain and fighter attachments in the same world
      * units under the scene matrix at 0x0C2A5F60. */
     return vf3_stage_project(&camera,
@@ -663,7 +669,7 @@ static int fight_pose_contact(void *context, const vf3_native_fighter *attacker,
     if (attacker->action == VF3_NATIVE_ACTION_KICK) {
         /* Retail samples the terrain at the attacker's attachment 10 X/Z. */
         geometry->defender_clearance = defend_attachment[1] -
-            vf3_stage_height(contact->terrain, attack_attachment[0], attack_attachment[2]);
+            vf3_stage_height(contact->terrain, attack_attachment[0], -attack_attachment[2]);
     }
     return 1;
 }
@@ -992,6 +998,35 @@ static void stage_effects_init(stage_effects *fx, uint8_t stage,
     }
 }
 
+/* VF3_FIGHT_LOG: every motion as it starts, by its number in the game. */
+static void log_fight(const vf3_port_retail *retail, uint64_t tick)
+{
+    for (unsigned side = 0; side < 2; ++side) {
+        const vf3_retail_view *now = &retail->now[side], *before = &retail->before[side];
+        if (now->motion != before->motion || now->frame < before->frame)
+            fprintf(stderr, "vf3port: tick %llu side %u motion %03x (%u frames) health %d/%d\n",
+                    (unsigned long long)tick, side, (unsigned)now->motion, (unsigned)now->length,
+                    retail->now[0].health, retail->now[1].health);
+    }
+}
+
+static bool begin_retail_match(vf3_port_retail *retail, vf3_native_fight *fight,
+    const vf3_stage_heightmap *terrain, const fight_actor_assets actors[2],
+    const loaded_asset *mothead, const loaded_asset *pack, int8_t rank)
+{
+    const vf3_port_retail_match match = {
+        .mothead = { mothead->data, mothead->size }, .pack = { pack->data, pack->size },
+        .terrain = terrain, .rank = rank,
+        .kinds = { actors[0].desc->kind, actors[1].desc->kind },
+        .costumes = { actors[0].desc->costume, actors[1].desc->costume }
+    };
+    if (vf3_port_retail_begin(retail, &match, fight))
+        return true;
+    fprintf(stderr, "vf3port: cannot start %s against %s\n", actors[0].desc->label,
+            actors[1].desc->label);
+    return false;
+}
+
 int main(int argc, char **argv)
 {
     vf3_asset_pack pack;
@@ -1044,6 +1079,7 @@ int main(int argc, char **argv)
     uint8_t catch_kinds[2] = {0};
     vf3_retail_cpu retail_cpu;
     vf3_fight_push body_push = {0};
+    vf3_port_retail retail = {0};
     uint32_t retail_cpu_input = 0;
 
     const char *assets = NULL, *capture = NULL, *trace_path = NULL;
@@ -1322,9 +1358,25 @@ int main(int argc, char **argv)
     char image_buffer[1024];
     const char *image_path = retail_cpu_named ? retail_cpu_path
         : repository_file("extract/gamedata/1ST_READ.BIN", image_buffer, sizeof image_buffer);
+    if (mothead == 0)
+        throw_image = SDL_LoadFile(image_path, &throw_image_size);
+    /* The game's own fight, unless a trace or a hand-made move file asks for
+     * the preview. */
+    if (throw_image && !moves_path && !physics_path && !hitstop_hit && !hitstop_block &&
+        !platform_response && !retail_cpu_named && !SDL_getenv("VF3_PREVIEW_FIGHT") &&
+        !vf3_port_retail_open(&retail, throw_image, throw_image_size)) {
+        fprintf(stderr, "vf3port: cannot allocate the fight\n");
+        goto done_sdl;
+    }
+    if (retail.core) {
+        fight.health_limit = VF3_RETAIL_HEALTH;
+        fight.player.health = fight.cpu.health = fight.health_limit;
+    } else if (!throw_image) {
+        fprintf(stderr, "vf3port: no %s, the fight is a preview\n", image_path);
+    }
     /* In the game the opponent is the retail CPU AI.  Scripted runs keep the
      * preview CPU unless the variable names it. */
-    if (retail_cpu_named || (interactive && !moves_path)) {
+    if (!retail.core && (retail_cpu_named || (interactive && !moves_path))) {
         size_t image_size = 0;
         retail_cpu_image = SDL_LoadFile(image_path, &image_size);
         if (retail_cpu_image) {
@@ -1337,10 +1389,10 @@ int main(int argc, char **argv)
             fprintf(stderr, "vf3port: no %s, the opponent is the preview CPU\n", image_path);
         }
     }
-    if (mothead == 0)
-        throw_image = SDL_LoadFile(image_path, &throw_image_size);
-    if (!throw_image)
-        fprintf(stderr, "vf3port: no %s, throws use the hand contact preview\n", image_path);
+    if (retail.core && fight.phase != VF3_NATIVE_TITLE &&
+        !begin_retail_match(&retail, &fight, &terrain, fight_actors, &fight_assets[ASSET_FIGHT_MOTHEAD],
+                            &fight_motion, 1))
+        goto done_sdl;
     if (physics_input_path && !(physics_input = fopen(physics_input_path, "r"))) {
         fprintf(stderr, "vf3port: cannot open physics input %s\n", physics_input_path);
         goto done_sdl;
@@ -1378,6 +1430,7 @@ int main(int argc, char **argv)
                 SDL_GetRendererName(renderer), vsync, mode ? mode->refresh_rate : 0.0f,
                 gpu_raster ? "gpu" : "cpu");
     }
+    const bool fight_log = SDL_getenv("VF3_FIGHT_LOG") != NULL;
     const uint64_t clock_frequency = SDL_GetPerformanceFrequency();
     if (!clock_frequency) {
         fprintf(stderr, "vf3port: SDL performance clock is unavailable\n");
@@ -1513,7 +1566,7 @@ int main(int argc, char **argv)
             previous_player = fight.player;
             previous_cpu = fight.cpu;
             previous_camera = camera;
-            if (throw_image && fight.phase == VF3_NATIVE_FIGHT) {
+            if (throw_image && !retail.core && fight.phase == VF3_NATIVE_FIGHT) {
                 vf3_native_fighter *fighters[2] = {&fight.player, &fight.cpu};
                 for (unsigned i = 0; i < 2; ++i) {
                     if (!moves_path && (catch_data != fight_motions.data ||
@@ -1588,6 +1641,12 @@ int main(int argc, char **argv)
                 } else {
                     ++opening_ticks;
                 }
+            } else if (retail.core) {
+                vf3_port_retail_step(&retail, &fight, tick_input,
+                                     has_opponent_input ? &opponent_input : NULL, &terrain,
+                                     (uint16_t)camera.filter.yaw);
+                if (fight_log)
+                    log_fight(&retail, fight_ticks);
             } else if (has_opponent_input) {
                 vf3_native_fight_step_pair(&fight, tick_input, opponent_input,
                                            fight_pose_contact, &contact);
@@ -1645,7 +1704,7 @@ int main(int argc, char **argv)
                     vf3_retail_motion_init(&retail_motions[i], retail_motions[i].mothead,
                         retail_motions[i].mothead_size, &fight_motions, i);
             }
-            if (fight.phase != VF3_NATIVE_TITLE)
+            if (fight.phase != VF3_NATIVE_TITLE && !retail.core)
                 follow_retail_motions(retail_motions, &fight, fight_actors);
             if (fight.phase != VF3_NATIVE_TITLE && !fight.hitstop_tick)
                 ++animated_stage_fields;
@@ -1670,7 +1729,16 @@ int main(int argc, char **argv)
                                               platform_offsets, anchors, anchor_count);
                 terrain.platforms = reactive_platforms;
             }
-            if (!fight.hitstop_tick && (fight.phase != VF3_NATIVE_TITLE || !opening.pair_count)) {
+            if (retail.core && fight.phase != VF3_NATIVE_TITLE) {
+                const bool rafts = stage == 0x0b && !platform_frames;
+                const vf3_port_retail_effects effects = {
+                    .loads = rafts ? platform_loads : NULL, .load_count = &platform_load_count,
+                    .dust = desert_update ? &fx.desert_dust : NULL,
+                    .leaves = stage == 5 ? st05_anchors : NULL
+                };
+                vf3_port_retail_camera(&retail, &camera, &terrain, gaze, fight.round_started != 0,
+                                       &effects);
+            } else if (!fight.hitstop_tick && (fight.phase != VF3_NATIVE_TITLE || !opening.pair_count)) {
                 if (vf3_native_motion_player_step(&motion_players[0],
                         fight_actors[0].bank, &fight.player) != 0 ||
                     vf3_native_motion_player_step(&motion_players[1],
@@ -1869,7 +1937,18 @@ int main(int argc, char **argv)
                 vf3_retail_cpu_new_round(&retail_cpu);
                 retail_cpu_input = 0;
             }
-            if (vf3_native_motion_player_step(&motion_players[0],
+            if (retail.core) {
+                const vf3_port_retail_effects effects = {
+                    .load_count = &platform_load_count,
+                    .dust = stage == 0x0d ? &fx.desert_dust : NULL,
+                    .leaves = stage == 5 ? st05_anchors : NULL
+                };
+                if (!begin_retail_match(&retail, &fight, &terrain, fight_actors,
+                        &fight_assets[ASSET_FIGHT_MOTHEAD], &roster_motion,
+                        arcade.screen != VF3_ARCADE_OFF ? (int8_t)arcade.fight : 1))
+                    goto done_sdl;
+                vf3_port_retail_camera(&retail, &camera, &terrain, gaze, true, &effects);
+            } else if (vf3_native_motion_player_step(&motion_players[0],
                     fight_actors[0].bank, &fight.player) != 0 ||
                 vf3_native_motion_player_step(&motion_players[1],
                     fight_actors[1].bank, &fight.cpu) != 0 ||
@@ -2102,7 +2181,34 @@ int main(int argc, char **argv)
                 }
             }
         }
-        if (draw_fighters) {
+        if (draw_fighters && retail.core) {
+            fighter_raster.camera = &render_camera;
+            fighter_raster.actor_scale = 1.0f;
+            for (unsigned actor = 0; actor < 2; ++actor) {
+                const fight_actor_assets *assets = &fight_actors[actor];
+                const vf3_retail_view *shown = &retail.now[actor];
+                const vf3_native_fighter fighter = { .fighter_kind = assets->desc->kind,
+                                                     .facing = 1, .action = VF3_NATIVE_IDLE };
+                float joints[VF3_RETAIL_JOINTS][VF3_NATIVE_ATTACHMENT_MATRIX_FLOATS];
+                vf3_port_retail_pose(&retail, actor, render_alpha, joints);
+                if (!shown->out) {
+                    const float below[3] = { joints[11][12], shown->ground, joints[11][14] };
+                    draw_contact_shadow(renderer, &render_camera, below);
+                }
+                const vf3_stage_projection root = vf3_stage_project(&render_camera,
+                    joints[0][12], joints[0][13], joints[0][14]);
+                fighter_raster.actor_depth = root.depth;
+                if (!vf3_port_costume_draw(renderer, assets->view, assets->desc->costume, &fighter,
+                        joints, root, shown->face, gaze[actor], true) ||
+                    !vf3_port_draw_fight_headwear(renderer, &assets->view->head, assets->desc->costume,
+                                                  &fighter, joints, root) ||
+                    !vf3_port_costume_draw_hands(renderer, &assets->view->body, &fighter, joints, root,
+                                                 shown->hands)) {
+                    fprintf(stderr, "vf3port: cannot assemble %s\n", assets->desc->label);
+                    goto done_sdl;
+                }
+            }
+        } else if (draw_fighters) {
             const float fall = fight.phase == VF3_NATIVE_FIGHT ? 0.0f :
                 (fight.phase == VF3_NATIVE_MATCH_END ? 30.0f : fight.phase_frames + render_alpha);
             float player_matrices[VF3_NATIVE_ATTACHMENT_COUNT]
@@ -2237,6 +2343,7 @@ present_frame:
     result = 0;
 done_sdl:
     vf3_port_costume_free(&arcade_costume_view);
+    vf3_port_retail_close(&retail);
     SDL_free(retail_cpu_image);
     SDL_free(throw_image);
     if (physics_input)
