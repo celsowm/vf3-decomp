@@ -9,6 +9,8 @@ is tied to a motion by its command; frames and damage then confirm it.
     python tools/move_names_check.py --fighter Akira     # every entry
     python tools/move_names_check.py --fighter Akira --missing
 
+    python tools/move_names_check.py --write src/native/retail/move_names.c
+
 Verdicts
     sure      command, and execution + active frames, agree
     command   the command agrees, the frames do not (or one side has none)
@@ -152,19 +154,86 @@ def match_all(rows, disc):
             for row, found in zip(rows, first)]
 
 
+HEADER = """/* English names of the moves, by the motion they start.
+ *
+ * The disc has no move names.  These are the community's, from the command
+ * lists of virtuafighter.com; tools/move_names_check.py tied each one to the
+ * motion with the same command and wrote this file.  Where the motion's frames
+ * also agree the name is sure; the others are marked. */
+#include "move_list.h"
+
+typedef struct {
+    uint16_t motion;
+    const char *name;
+} named;
+
+/* The command agrees, the frames do not. */
+#define UNSURE(name) name
+
+"""
+
+LOOKUP = """
+const char *vf3_move_name(unsigned fighter, uint16_t motion)
+{
+    if (fighter >= sizeof fighters / sizeof fighters[0]) return NULL;
+    size_t low = 0, high = fighters[fighter].count;
+    const named *moves = fighters[fighter].moves;
+    while (low < high) {
+        const size_t middle = (low + high) / 2u;
+        if (moves[middle].motion == motion) return moves[middle].name;
+        if (moves[middle].motion < motion) low = middle + 1u;
+        else high = middle;
+    }
+    return NULL;
+}
+"""
+
+
+def write_names(path, found):
+    """found: {fighter: [(row, verdict, motion)]}"""
+    out, table = [HEADER], []
+    for fighter, rows in sorted(found.items()):
+        best = {}
+        for row, verdict, motion in rows:
+            if verdict not in ("sure", "command"):
+                continue
+            # One motion can have several entries: the plainest command wins.
+            rank = (verdict != "sure", len(row["command"]), int(row["id"]))
+            if motion not in best or rank < best[motion][0]:
+                # "(near)" and "(far)" only differ in the damage.
+                text = re.sub(r" *\((near|far)\)", "", row["name"])
+                best[motion] = rank, verdict, text
+        name = move_list.NAMES[fighter].lower().replace("-", "_")
+        out.append("static const named %s[] = {\n" % name)
+        for motion, (_, verdict, text) in sorted(best.items()):
+            text = json.dumps(" ".join(text.split()), ensure_ascii=True)
+            out.append("    {0x%03X, %s},\n" %
+                       (motion, text if verdict == "sure" else
+                        "UNSURE(%s)" % text))
+        out.append("};\n\n")
+        table.append("    [%d] = {%s, sizeof %s / sizeof %s[0]},\n" %
+                     (fighter, name, name, name))
+    out.append("static const struct {\n    const named *moves;\n"
+               "    size_t count;\n} fighters[] = {\n" + "".join(table) +
+               "};\n" + LOOKUP)
+    path.write_text("".join(out), encoding="utf-8", newline="\n")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--fighter")
     ap.add_argument("--missing", action="store_true",
                     help="only what did not match, on both sides")
     ap.add_argument("--names", type=Path, default=NAMES)
+    ap.add_argument("--write", type=Path,
+                    help="save the C table of names (all fighters)")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     lower = [n.strip("?").lower() for n in move_list.NAMES]
     if args.fighter and args.fighter.lower() not in lower:
         ap.error("unknown fighter " + args.fighter)
     image, data = move_list.Image(), move_list.MoveData()
-    total, read = collections.Counter(), 0
+    total, read, everything = collections.Counter(), 0, {}
     for fighter, name in enumerate(lower):
         path = args.names / (name + ".json")
         if args.fighter and args.fighter.lower() != name:
@@ -176,6 +245,7 @@ def main():
         rows = json.loads(path.read_text(encoding="utf-8"))["moves"]
         disc = motions(image, data, fighter)
         found = match_all(rows, disc)
+        everything[fighter] = found
         count = collections.Counter(verdict for _, verdict, _ in found)
         total += count
         named = {m for _, _, m in found if m is not None}
@@ -206,6 +276,8 @@ def main():
     if read > 1:
         print("%-12s %s" % ("total", ", ".join("%d %s" % (total[v], v)
                                                for v in VERDICTS)))
+    if args.write and read:
+        write_names(args.write, everything)
     return 0 if read else 1
 
 

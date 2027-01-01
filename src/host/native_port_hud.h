@@ -7,6 +7,8 @@
 
 SDL_Texture *vf3_port_hud_load(SDL_Renderer *renderer, const void *data, size_t size,
                               bool digits);
+/* The first page of CP_ASC.BIN, with the 8 x 16 letters. */
+SDL_Texture *vf3_port_letters_load(SDL_Renderer *renderer, const void *data, size_t size);
 SDL_Texture *vf3_port_title_credits_load(SDL_Renderer *renderer, const void *data, size_t size);
 bool vf3_port_title_overlay(SDL_Renderer *renderer, SDL_Texture *atlas, SDL_Texture *wordmark,
                             SDL_Texture *credits, uint64_t tick, int width, int height);

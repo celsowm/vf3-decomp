@@ -25,6 +25,7 @@
 #include "pose_data.h"
 #include "pvr_texture.h"
 #include "native_port_audio.h"
+#include "native_port_movelist.h"
 #include "native_port_sound.h"
 #include "native_port_title.h"
 #include "native_port_input.h"
@@ -1070,6 +1071,8 @@ int main(int argc, char **argv)
     SDL_Texture *title_sky[2] = {NULL};
     SDL_Texture *hud = NULL;
     SDL_Texture *hud_font = NULL;
+    SDL_Texture *letters = NULL;
+    vf3_port_movelist movelist = {0};
     SDL_Texture *title_credits = NULL;
     vf3_port_sprites title_sprites = {0};
     vf3_port_title_card title_card = {0};
@@ -1244,7 +1247,9 @@ int main(int argc, char **argv)
     hud = vf3_port_hud_load(renderer, fight_assets[ASSET_HUD].data, fight_assets[ASSET_HUD].size, false);
     hud_font = vf3_port_hud_load(renderer, fight_assets[ASSET_HUD_FONT].data,
                                  fight_assets[ASSET_HUD_FONT].size, true);
-    if (!hud || !hud_font) {
+    letters = vf3_port_letters_load(renderer, fight_assets[ASSET_HUD_FONT].data,
+                                    fight_assets[ASSET_HUD_FONT].size);
+    if (!hud || !hud_font || !letters) {
         fprintf(stderr, "vf3port: cannot load the fight HUD atlas: %s\n", SDL_GetError());
         goto done_sdl;
     }
@@ -1526,6 +1531,21 @@ int main(int argc, char **argv)
             previous_input = tick_input;
             launch_buttons &= tick_input;
             tick_input &= ~launch_buttons;
+            if (movelist.open) {
+                vf3_port_movelist_step(&movelist, tick_input, pressed);
+                if (!movelist.open) launch_buttons = tick_input;
+                ++fight_ticks;
+                tick_accumulator -= clock_frequency;
+                continue;
+            }
+            if ((pressed & VF3_NATIVE_MOVE_LIST) && retail.core && fight.phase != VF3_NATIVE_TITLE &&
+                (arcade.screen == VF3_ARCADE_OFF || arcade.screen == VF3_ARCADE_FIGHTING)) {
+                movelist.program = retail.program.data;
+                movelist.program_size = retail.program.size;
+                movelist.mothead = fight_assets[ASSET_FIGHT_MOTHEAD].data;
+                movelist.mothead_size = fight_assets[ASSET_FIGHT_MOTHEAD].size;
+                vf3_port_movelist_open(&movelist, fight.player.fighter_kind);
+            }
             bool to_menu = false;
             if (arcade.screen != VF3_ARCADE_OFF) {
                 if (arcade.screen == VF3_ARCADE_CONTINUE && (pressed & VF3_NATIVE_KICK)) {
@@ -2304,8 +2324,11 @@ int main(int argc, char **argv)
             const char *const hud_labels[] = {
                 fight_actors[0].desc->label, fight_actors[1].desc->label
             };
-            vf3_port_draw_ui(renderer, hud, hud_font, &fight, hud_names, hud_labels,
-                             FPS, WIDTH, HEIGHT, title, &arcade);
+            if (movelist.open)
+                vf3_port_movelist_draw(&movelist, renderer, hud, letters, WIDTH, HEIGHT);
+            else
+                vf3_port_draw_ui(renderer, hud, hud_font, &fight, hud_names, hud_labels,
+                                 FPS, WIDTH, HEIGHT, title, &arcade);
         }
 present_frame:
         if (final_frame) {
@@ -2379,6 +2402,7 @@ done_sdl:
     vf3_fighter_view_free(&title_arena);
     if (hud) SDL_DestroyTexture(hud);
     if (hud_font) SDL_DestroyTexture(hud_font);
+    if (letters) SDL_DestroyTexture(letters);
     if (title_credits) SDL_DestroyTexture(title_credits);
     vf3_port_sprites_free(&title_sprites);
     vf3_port_title_card_free(&title_card);

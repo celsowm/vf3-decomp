@@ -315,7 +315,8 @@ enum {
     VF3_NATIVE_REMATCH    = 1u << 8,
     VF3_NATIVE_THROW      = 1u << 9,
     VF3_NATIVE_ESCAPE     = 1u << 10,
-    VF3_NATIVE_INPUT_MASK = (VF3_NATIVE_ESCAPE << 1) - 1u
+    VF3_NATIVE_MOVE_LIST  = 1u << 11,
+    VF3_NATIVE_INPUT_MASK = (VF3_NATIVE_MOVE_LIST << 1) - 1u
 };
 
 /* A preview sequence lists exact direction masks, oldest first. LEFT and

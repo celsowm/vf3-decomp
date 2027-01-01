@@ -449,7 +449,7 @@ if (VF3_NATIVE_PORT)
         src/host/native_port_assets.c src/host/native_port_title_assets.c src/host/native_port_title_scene.c
         src/host/native_port_input.c src/host/native_port_moves.c src/host/native_port_options.c
         src/host/native_port_presentation.c
-        src/host/native_port_retail.c
+        src/host/native_port_retail.c src/host/native_port_movelist.c
         src/host/native_port_hud.c src/host/native_port_sprites.c
         src/host/native_port_title_card.c src/host/native_port_menu.c src/host/native_port_select.c)
     target_link_libraries(vf3port PRIVATE vf3retailfight vf3nativeview vf3assetpack vf3dtpkplayer)
@@ -650,6 +650,10 @@ file(GLOB VF3_RETAIL_SOURCES CONFIGURE_DEPENDS src/native/retail/*.c)
 add_library(vf3retailfight STATIC ${VF3_RETAIL_SOURCES})
 target_include_directories(vf3retailfight PUBLIC src/native src/native/retail)
 target_link_libraries(vf3retailfight PUBLIC vf3nativeview vf3nativegame)
+
+# The disc's move list and the names kept for it: move_list_test extract/gamedata
+add_executable(move_list_test tests/move_list_test.c)
+target_link_libraries(move_list_test PRIVATE vf3retailfight)
 
 # The readable fight code against the original program, run from the user's own
 # disc files: retail_fight_test extract/gamedata

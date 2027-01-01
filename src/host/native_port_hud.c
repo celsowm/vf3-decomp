@@ -39,6 +39,12 @@ SDL_Texture *vf3_port_hud_load(SDL_Renderer *renderer, const void *data, size_t 
     return load_atlas(renderer, data, size, desc, SDL_SCALEMODE_NEAREST);
 }
 
+SDL_Texture *vf3_port_letters_load(SDL_Renderer *renderer, const void *data, size_t size)
+{
+    const PolTextureDesc desc = { .width = FONT_SIDE, .height = FONT_SIDE, .raw_flags = 0x100 };
+    return load_atlas(renderer, data, size, desc, SDL_SCALEMODE_LINEAR);
+}
+
 SDL_Texture *vf3_port_title_credits_load(SDL_Renderer *renderer, const void *data, size_t size)
 {
     const PolTextureDesc desc = { .width = 1024, .height = 64, .raw_flags = 0x100,
@@ -327,7 +333,7 @@ void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *hud, SDL_Texture *hud_font,
             text(r, 396, 298, 2, "X OR B FOR MAIN MENU");
     } else {
         color(r, 221, 219, 202, 255);
-        text(r, 144, 514, 2, "ARROWS MOVE   Z PUNCH   X KICK   C GUARD   V THROW   R RESTART");
+        text(r, 42, 514, 2, "ARROWS MOVE  Z PUNCH  X KICK  C GUARD  B ESCAPE  V THROW  L MOVES  R RESTART");
     }
     if (arcade && arcade->screen == VF3_ARCADE_FIGHTING) {
         char line[24];

@@ -77,6 +77,13 @@ the VFA. `vf3port` looks for `extract/gamedata/1ST_READ.BIN` from the current
 directory and then from the repository it was built in. Without it a much
 simpler preview fight plays; `VF3_PREVIEW_FIGHT=1` asks for that one.
 
+During a fight, L or Tab (Back on a pad) opens the move list: every attack and
+throw of the 13 fighters, with the command, frames and damage read from the
+disc (`src/native/retail/move_list.c`). The disc has no move names; the ones
+shown are the community's, from virtuafighter.com, tied to the motions by
+`tools/move_names_check.py` and kept in `move_names.c`. `move_list_test` checks
+them against the disc.
+
 `VF3_FIGHT_LOG=1` prints every motion as it starts, by its number in the game.
 
 The minimum playable target is a full one-player-versus-CPU best-of-three
