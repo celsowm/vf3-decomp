@@ -1,5 +1,6 @@
 /* The readable fight code against the game's own 1ST_READ.BIN.
  *   retail_fight_test ASSETS [PACK FIRST SECOND [FRAMES [SEED]]] */
+#include "retail/fighter_core.h"
 #include "move_task.h"
 #include "retail_shadow.h"
 
@@ -34,8 +35,35 @@ static uint32_t run_move_task(shadow *s, uint8_t *ram, const sh4_runner *cpu)
     return 0;
 }
 
+/* The fight code works on the whole memory, as the game does. */
+static vf3_retail game(uint8_t *ram)
+{
+    return (vf3_retail){ .ram = ram };
+}
+
+#define CASE(name, call) \
+    static uint32_t name(shadow *s, uint8_t *ram, const sh4_runner *cpu) \
+    { \
+        vf3_retail memory = game(ram), *g = &memory; \
+        const uint32_t *r = cpu->r; \
+        (void)s; \
+        (void)r; \
+        const fight_float last = fight_float_begin(); \
+        call; \
+        fight_float_end(last); \
+        return 0; \
+    }
+CASE(run_install, install_motion(g, r[4], r[5], r[6] & 0xFFFFu))
+CASE(run_sample, sample_pose(g, r[4], (int32_t)r[5]))
+CASE(run_swap, swap_motion(g, r[4], r[5], r[6] == 1u))
+CASE(run_play, play_motion(g, r[4], r[5]))
+
 static const shadow_case cases[] = {
     { "move task", 0x0C076BFAu, run_move_task, 0 },
+    { "install motion", 0x0C0AD390u, run_install, 0 },
+    { "sample pose", 0x0C09EE18u, run_sample, 0 },
+    { "swap motion", 0x0C0AD1AAu, run_swap, 0 },
+    { "play motion", 0x0C0AE0ECu, run_play, 0 },
 };
 
 int main(int argc, char **argv)

@@ -92,6 +92,14 @@ static void place(retail_rig *rig, unsigned side, unsigned character)
     sh4_write(cpu, f + 0x1B88, 0x10000000u, 4); /* forget the input history */
 }
 
+/* 0x0C09F1AC tests a word of its stack that it has not always written.  Here
+ * it is never the zero that means a quick start. */
+static void settle_blend(sh4_runner *cpu, void *user)
+{
+    (void)user;
+    sh4_write(cpu, cpu->r[15] - 32u, 1, 4);
+}
+
 int rig_open(retail_rig *rig, const char *assets, const char *pack,
              unsigned first, unsigned second)
 {
@@ -133,8 +141,8 @@ int rig_load(retail_rig *rig, const char *assets, const char *pack)
     sh4_write(cpu, 0x0C29BEB4u, GROUND + rig_word(rig, GROUND), 4);
     sh4_write(cpu, 0x0C1B9610u, GROUND + rig_word(rig, GROUND + 4), 4);
 
-    sh4_add_hook(cpu, 0x0C0C9EFEu, skip, NULL); /* sound requests */
-    sh4_add_hook(cpu, 0x0C0C5D86u, skip, NULL); /* pad vibration */
+    sh4_add_watch(cpu, 0x0C09F1ACu, settle_blend, NULL, NULL);
+    sh4_add_hook(cpu, 0x0C0C5D86u, skip, NULL); /* plays a sound */
 
     for (unsigned i = 0; i < sizeof blocks / sizeof *blocks; ++i)
         sh4_write(cpu, blocks[i], TASK_BLOCKS + i * 0x8000u, 4);
@@ -167,6 +175,7 @@ int rig_frame(retail_rig *rig, unsigned pad0, unsigned pad1)
     const uint32_t f0 = RIG_FIGHTER(0), f1 = RIG_FIGHTER(1);
     const uint32_t input = rig_word(rig, 0x0C29BB9Cu);
     ++rig->frame;
+    sh4_write(&rig->cpu, 0x0C29B881u, 0, 1); /* the sounds of this frame */
     sh4_write(&rig->cpu, f0 + 0x1B80, pad0, 1);
     sh4_write(&rig->cpu, f1 + 0x1B80, pad1, 1);
     if (call(rig, RIG_INPUT, input, f0, f1)) return 1;
