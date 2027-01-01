@@ -41,7 +41,18 @@ static vf3_retail game(uint8_t *ram)
     return (vf3_retail){ .ram = ram };
 }
 
-#define CASE(name, call) ANSWER(name, (call, 0u))
+#define CASE(name, call) \
+    static uint32_t name(shadow *s, uint8_t *ram, const sh4_runner *cpu) \
+    { \
+        vf3_retail memory = game(ram), *g = &memory; \
+        const uint32_t *r = cpu->r; \
+        (void)s; \
+        (void)r; \
+        const fight_float last = fight_float_begin(); \
+        call; \
+        fight_float_end(last); \
+        return 0; \
+    }
 #define ANSWER(name, value) \
     static uint32_t name(shadow *s, uint8_t *ram, const sh4_runner *cpu) \
     { \
@@ -72,6 +83,18 @@ CASE(run_ring, check_ring(g, r[4]))
 CASE(run_pose, new_pose(g, r[4]))
 CASE(run_body_pose, pose_body(g, r[4], r[5]))
 CASE(run_limbs, bend_limbs(g, r[4]))
+CASE(run_bodies, touch_bodies(g, r[4], r[5], r[6]))
+CASE(run_part, part_bodies(g, r[4], r[5], r[6]))
+CASE(run_ground, touch_ground_points(g, r[4]))
+CASE(run_reach, reach_ground(g, r[4]))
+CASE(run_walls, touch_walls(g, r[4]))
+CASE(run_strike, strike(g, r[4], r[5]))
+CASE(run_exchange, exchange_strikes(g))
+CASE(run_begin, { /* and the task goes on with the next step */
+    begin_contact(g, r[4]);
+    if (!(u32(g, G_PAUSE) & 0x80001u)) w32(g, r[4] + 12u, 0x0C0738D8u);
+})
+CASE(run_contacts, run_contact(g, r[4]))
 ANSWER(run_wall, hit_wall(g, r[4]))
 
 /* Attacker, fighter, level, where the motion goes; on the stack -1 when that
@@ -113,11 +136,21 @@ static const shadow_case cases[] = {
     { "new pose", 0x0C09EA66u, run_pose, 0 },
     { "pose body", 0x0C09EAE2u, run_body_pose, 0 },
     { "bend limbs", 0x0C09532Cu, run_limbs, 0 },
+    { "touch ground", 0x0C0CAB30u, run_ground, 0 },
+    { "reach ground", 0x0C0C6EACu, run_reach, 0 },
+    { "touch walls", 0x0C0CAFECu, run_walls, 0 },
+    { "strike", 0x0C0750BEu, run_strike, 0 },
+    { "touch bodies", 0x0C073AACu, run_bodies, 0 },
+    { "part bodies", 0x0C07413Eu, run_part, 0 },
+    { "exchange strikes", 0x0C074E1Cu, run_exchange, 0 },
+    { "begin contact", 0x0C073850u, run_begin, 0 },
+    { "contact", 0x0C0738EAu, run_contacts, 0 },
 };
 
 /* ---- states a random fight seldom comes to ---- */
 
-enum { PLAY = 4, ARBITRATE = 5, REQUEST = 6, ACTION = 7, PICK = 11, RESULTS = 0x0C1B9F00 };
+enum { PLAY = 4, ARBITRATE = 5, REQUEST = 6, ACTION = 7, PICK = 11, STRIKE = 24, PAIRS = 25,
+       RESULTS = 0x0C1B9F00 };
 
 static void flip(retail_rig *rig, uint32_t at, uint32_t bits, uint32_t *seed)
 {
@@ -159,8 +192,9 @@ static void start_any(retail_rig *rig, const uint32_t args[4], uint32_t *seed)
     sh4_write(cpu, args[0] + F_LAST_FRAME, shadow_random(seed, 2) ? 0xFFFFu : 0u, 2);
 }
 
-static void shake(retail_rig *rig, unsigned index, const uint32_t args[4], uint32_t *seed)
+static void shake(retail_rig *rig, unsigned index, const uint32_t given[4], uint32_t *seed)
 {
+    const uint32_t *args = index >= PAIRS ? given + 1 : given; /* after the pair's task */
     static const uint8_t steps[0x1E] = {
         2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 6, 8, 3, 4, 4, 4, 3, 1, 1, 1, 2, 3, 1, 1, 2, 1, 1, 1, 9, 9
     };
@@ -241,6 +275,39 @@ static void shake(retail_rig *rig, unsigned index, const uint32_t args[4], uint3
         static const uint16_t falls[] = { 0x1A2, 0x60F, 0x26E, 0x531, 0x75F, 0x39D, 0x39C, 0x123 };
         sh4_write(cpu, RESULTS, falls[shadow_random(seed, 8)], 4);
     }
+    if (index >= STRIKE) {
+        for (unsigned i = 0; i < 2u; ++i) {
+            const uint32_t who = args[i];
+            if (shadow_random(seed, 4)) start_any(rig, args + i, seed);
+            sh4_write(cpu, who + F_FRAME,
+                      shadow_random(seed, sh4_read(cpu, who + F_RECOVERY_END, 2) + 3u), 2);
+            flip(rig, who + F_FLAGS, 0xB8878FFFu, seed);
+            flip(rig, who + F_FLAGS2, 0x20407064u, seed);
+            flip(rig, who + F_HIT_FLAGS, 0xF7C00000u, seed);
+            flip(rig, who + F_RANGE, 0x80080000u, seed);
+            flip(rig, who + F_RANGE_BITS, 0xC0280000u, seed);
+            flip(rig, who + F_PARTS, 0xFFFFFFFFu, seed);
+            sh4_write(cpu, who + F_HIT_CLASS, shadow_random(seed, 7), 1);
+            sh4_write(cpu, who + F_HIT_SOUND, shadow_random(seed, 2) * shadow_random(seed, 0x3A), 1);
+            sh4_write(cpu, who + F_JUGGLE_HITS, shadow_random(seed, 6), 1);
+            sh4_write(cpu, who + F_LAUNCHES, shadow_random(seed, 6), 1);
+            sh4_write(cpu, who + 0x2004u, sh4_read(cpu, who + F_MOTION, 2), 2);
+            sh4_write(cpu, who + 0x1BA4u, shadow_random(seed, 4), 2);
+            sh4_write(cpu, who + F_HEALTH, shadow_random(seed, 200), 2);
+            if (!shadow_random(seed, 6))
+                sh4_write(cpu, who + F_ACTION, 0x14000000u | some_motion(rig, who, seed), 4);
+        }
+        if (!shadow_random(seed, 3)) flip(rig, 0x0C29B864u, 0x01000C00u, seed);
+        if (!shadow_random(seed, 3)) sh4_write(cpu, 0x0C29BCEDu, 3, 1);
+    }
+    if (index >= PAIRS) {
+        sh4_write(cpu, given[0] + PAIR_COUNT, shadow_random(seed, 60), 1);
+        set_float(rig, given[0] + PAIR_DEPTH, some_float(seed, 0.0f, 0.5f));
+        for (unsigned i = 0; i < 2u; ++i)
+            flip(rig, args[i] + F_HEADER, 0x04800000u, seed);
+        flip(rig, 0x0C29BD5Cu, 0x8000u, seed);
+        set_float(rig, args[0] + F_DISTANCE, some_float(seed, 0.5f, 10.0f));
+    }
     if (!shadow_random(seed, 2)) { /* another stage's ring, on this one's ground */
         sh4_write(cpu, 0x0C29B880u, where, 1);
         sh4_write(cpu, rig_word(rig, 0x0C29BBA4u) + 0x3C4,
@@ -253,8 +320,12 @@ static void force(shadow *s, uint32_t *seed)
 {
     for (unsigned index = PLAY; index < s->count; ++index) {
         const unsigned side = shadow_random(seed, 2);
-        const uint32_t args[4] = { RIG_FIGHTER(side), RIG_FIGHTER(!side),
-                                   shadow_random(seed, 7), RESULTS };
+        uint32_t args[4] = { RIG_FIGHTER(side), RIG_FIGHTER(!side), shadow_random(seed, 7), RESULTS };
+        if (index >= PAIRS) {
+            args[0] = rig_word(s->rig, 0x0C29BBA0u); /* the contact task */
+            args[1] = RIG_FIGHTER(0);
+            args[2] = RIG_FIGHTER(1);
+        }
         shadow_force(s, index, args, shake, seed);
     }
 }

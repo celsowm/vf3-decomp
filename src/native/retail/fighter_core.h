@@ -101,6 +101,19 @@ void pose_body(vf3_retail *g, uint32_t f, uint32_t points);   /* 0x0C09EAE2 */
 void new_pose(vf3_retail *g, uint32_t f);                     /* 0x0C09EA66 */
 void bend_limbs(vf3_retail *g, uint32_t f);                   /* 0x0C09532C */
 
+/* fighter_contact.c: the two bodies, the ground and the walls */
+void touch_bodies(vf3_retail *g, uint32_t pair, uint32_t a, uint32_t b); /* 0x0C073AAC */
+void part_bodies(vf3_retail *g, uint32_t pair, uint32_t a, uint32_t b);  /* 0x0C07413E */
+void touch_ground_points(vf3_retail *g, uint32_t f);          /* 0x0C0CAB30 */
+void reach_ground(vf3_retail *g, uint32_t f);                 /* 0x0C0C6EAC */
+void touch_walls(vf3_retail *g, uint32_t f);                  /* 0x0C0CAFEC */
+void exchange_strikes(vf3_retail *g);                         /* 0x0C074E1C */
+void begin_contact(vf3_retail *g, uint32_t pair);             /* 0x0C073850 */
+void run_contact(vf3_retail *g, uint32_t pair);               /* 0x0C0738EA */
+
+/* fighter_strike.c */
+void strike(vf3_retail *g, uint32_t attacker, uint32_t f);    /* 0x0C0750BE */
+
 /* fighter_sound.c */
 void note_sound(vf3_retail *g, uint32_t request);             /* 0x0C0C9EFE */
 void play_sound(vf3_retail *g, uint32_t request);             /* 0x0C0C5D86 */

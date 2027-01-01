@@ -37,9 +37,14 @@ enum {
     F_RUN_SIDE = 0xFFC,
     F_LAUNCH_X = 0x1000, F_LAUNCH_Y = 0x1004, F_LAUNCH_Z = 0x1008,
     F_POINTS = 0x138C,       /* pointer: 28 body points, 12 bytes each */
+    F_LAST_POINTS = 0x1390,  /* the same on the frame before */
+    F_RADII = 0x12AC,        /* 28 floats: how thick the body is there */
+    F_TOUCHED = 0x131C,      /* 28 words: which of the other's points each one meets */
     F_BODY_ANGLE = 0x1394,
     F_RECOIL = 0x1398,
     F_PUSH_X = 0x139C, F_PUSH_Y = 0x13A0, F_PUSH_Z = 0x13A4,
+    F_SHOVE_X = 0x13A8, F_SHOVE_Y = 0x13AC, F_SHOVE_Z = 0x13B0, /* one contact's push */
+    F_SHOVED_X = 0x1488, F_SHOVED_Y = 0x148C, F_SHOVED_Z = 0x1490, /* their sum */
     F_THROW_MOTION = 0x13BC, F_THROW_FRAMES = 0x13BE,
     F_OVER_EDGE = 0x13D0,
     F_RESULT = 0x13D4,       /* how the last attack ended */
@@ -49,6 +54,11 @@ enum {
     F_FOLLOW = 0x1406,       /* follow-up that waits for its frame */
     F_FACE_ANGLE = 0x1494,
     F_GROUND = 0x15DC,       /* height of the ground below */
+    F_HEIGHTS = 0x15A8,      /* the same below each of the 28 points */
+    F_WALL_IN = 0x1618,      /* 28 pairs: how deep a point is in the wall */
+    F_WALL_ROOM = 0x16F8,    /* ... and how far it is from it */
+    F_WALL_DEPTH = 0x17D8,   /* 28 floats: F_WALL_IN's length, squared */
+    F_GROUND_KINDS = 0x185C, /* 28 words: what is below each point */
     F_CONTACTS = 0x14D8,     /* body points that touch the ground */
     F_RING = 0x1890,         /* where in the ring; 4 is inside */
     F_ENDED_STATE = 0x18CC,  /* state at the start of the frame */
@@ -75,10 +85,15 @@ enum {
     F_HISTORY = 0x1C00,
     F_BLEND = 0x1FBC,
     F_PARTS = 0x2000, F_STUN_AFTER = 0x2006, F_DRUNK = 0x201C,
+    F_OUT_OF_REACH = 0x207C, /* points of a strike that miss this fighter */
     F_JUGGLE_HITS = 0x201D, F_LAUNCHES = 0x201E,
     F_RATE_LOCK = 0x203A,
     F_BASE_DAMAGE = 0x2082,
-    F_RING_STATE = 0x2277
+    F_WALL_TOP = 0x2270,
+    F_RING_STATE = 0x2277,
+
+    /* What the two share. */
+    PAIR_DEPTH = 0x30, PAIR_COUNT = 0x34, PAIR_X = 0x38, PAIR_Z = 0x3C
 };
 
 /* F_STATE */
