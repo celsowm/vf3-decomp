@@ -78,9 +78,10 @@ typedef struct {
  * Returns 0 on success, -1 for bad arguments, -2 for malformed data, -3 for
  * allocation failure, and -4 for an unresolved backward vertex reference. */
 int pol_scene_parse(const void *data, uint32_t size, PolScene *out);
-/* Read the indexed body nodes rooted in slot zero of a fighter POL. The
+/* Read the indexed body nodes of a fighter POL, which are rooted in slot zero;
+ * Aoi has a second body, for the opening, in slot 63. The
  * returned offsets can be passed to pol_scene_parse_linked. */
-int pol_fighter_links(const void *data, uint32_t size,
+int pol_fighter_links(const void *data, uint32_t size, uint32_t root,
                       PolLinkNode out[POL_FIGHTER_LINK_COUNT]);
 /* Compute the projected-normal UVs used by index-only fighter strips,
  * including the truncation to two halves of float32 words. */

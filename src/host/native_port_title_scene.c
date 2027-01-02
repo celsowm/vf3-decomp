@@ -546,7 +546,7 @@ bool vf3_port_costume_draw(SDL_Renderer *renderer, title_costume_view *view,
     if (vf3_fighter_view_queue_links(view->draws, &count, view->capacity,
             &view->body, matrices, NULL) != 0 ||
         vf3_fighter_view_queue_title_parts(view->draws, &count, view->capacity,
-            &view->body, &view->head, title_costumes[costume].body_start, matrices, NULL) != 0 ||
+            &view->body, &view->head, view->body_start, matrices, NULL) != 0 ||
         vf3_fighter_view_draw_queued(renderer, view->draws, count, fighter,
             matrices, NULL, NULL, root.x, root.y, root.scale) != 0)
         return false;

@@ -712,6 +712,12 @@ if(NOT MSVC)
     target_link_libraries(retail_hair_test PRIVATE m)
 endif()
 
+# No part that the disc has for a fighter is forgotten:
+# fighter_parts_test extract/gamedata [all]
+add_executable(fighter_parts_test tests/fighter_parts_test.c src/media/pol.c)
+target_include_directories(fighter_parts_test PRIVATE src/native src/media)
+target_link_libraries(fighter_parts_test PRIVATE vf3retailfight)
+
 # The hat or mask that a blow knocks off, against the original program:
 # retail_hat_test extract/gamedata
 add_executable(retail_hat_test

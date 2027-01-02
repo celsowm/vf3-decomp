@@ -381,7 +381,7 @@ int check_fighter_links(const char *asset, const char *archive, bool parse_meshe
     vf3_asset_pack_close(&pack);
     PolLinkNode links[POL_FIGHTER_LINK_COUNT];
     if (loaded != 0 || model.size > UINT32_MAX ||
-        pol_fighter_links(model.data, (uint32_t)model.size, links) != 0) {
+        pol_fighter_links(model.data, (uint32_t)model.size, 0, links) != 0) {
         fprintf(stderr, "%s: invalid indexed fighter links\n", asset);
         release(&texture);
         release(&model);

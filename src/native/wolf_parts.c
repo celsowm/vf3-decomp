@@ -36,7 +36,7 @@ int vf3_native_wolf_body_init(SDL_Renderer *renderer,
     vf3_fighter_raster *raster, vf3_fighter_view *out)
 {
     PolLinkNode body[POL_FIGHTER_LINK_COUNT];
-    const int rc = pol_fighter_links(pol, pol_size, body);
+    const int rc = pol_fighter_links(pol, pol_size, 0, body);
     if (rc != 0)
         return rc;
     return vf3_fighter_view_init_linked(renderer, pol, pol_size, tex, tex_size,

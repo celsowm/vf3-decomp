@@ -386,18 +386,18 @@ void pol_scene_free(PolScene *scene)
     memset(scene, 0, sizeof *scene);
 }
 
-int pol_fighter_links(const void *vdata, uint32_t size,
+int pol_fighter_links(const void *vdata, uint32_t size, uint32_t root,
                       PolLinkNode out[POL_FIGHTER_LINK_COUNT])
 {
     const uint8_t *data = vdata;
     PolHeader header;
     if (!data || !out)
         return -1;
-    if (pol_header(data, size, &header) != 0 || !header.slot_count ||
+    if (pol_header(data, size, &header) != 0 || root >= header.slot_count ||
         header.slot_table_offset < 0x30 || header.slot_table_offset > size ||
         header.slot_count > (size - header.slot_table_offset) / 4u)
         return -2;
-    const uint32_t slot = rd32(data + header.slot_table_offset);
+    const uint32_t slot = rd32(data + header.slot_table_offset + root * 4u);
     if (slot < 0x30 || (slot & 3u) || slot > size - 4u)
         return -2;
     uint32_t node = rd32(data + slot);
@@ -479,6 +479,16 @@ static int parse_link_strips(PolBuild *b, const uint8_t *commands,
             if (payload < 0 || (uint32_t)payload > bytes - pos - 4u || payload % 2)
                 return -2;
             pos += 4u + (uint32_t)payload;
+            continue;
+        }
+        /* Where a limb of Aoi's opening body has no skin there is one tiny
+         * triangle without a texture, to hold the place. */
+        if (bytes - pos >= 24u && rd32(commands + pos) == 0x00100002u &&
+            rd16(commands + pos + 20) == 0x10u) {
+            const uint32_t payload = rd16(commands + pos + 22);
+            if (payload > bytes - pos - 24u || payload % 2u)
+                return -2;
+            pos += 24u + payload;
             continue;
         }
         /* 0x00100003 opens the cloth panels' strips; same record layout. */

@@ -17,6 +17,9 @@ static const char *const title_motion_packs[TITLE_PAIR_COUNT] = {
     "MTJACSUI.BIN", "MTRIKPAI.BIN", "MTJEFTOU.BIN",
 };
 
+/* Aoi changes for the opening (0x0C29B948): another body and other rigid parts. */
+enum { OPENING_AOI = 11, OPENING_BODY = 63, OPENING_PARTS = 64 };
+
 /* Every costume of the disc.  The opening shows the twelve with its own
  * motion pair (title_cast_mask); the others are drawn only in fights.  Dural
  * has one set of rigid parts, from slot 6, and no head, face or hands. */
@@ -32,7 +35,7 @@ const title_costume title_costumes[TITLE_COSTUME_COUNT] = {
     [8]  = {"SUI", 8,  0, 50, 0x177},
     [9]  = {"DUR", 9,  0, TITLE_DURAL_BODY_START, 0x41a},
     [10] = {"TOU", 10, 5, 50, 0x40c},
-    [11] = {"AIK", 11, 2, 64, 0x2a9},
+    [11] = {"AIK", 11, 2, 50, 0x2a9},
     [12] = {"RIK", 12, 4, 50, 0x70c},
     [13] = {"AK2", 0,  0, 50, 0x41a},
     [14] = {"JA2", 1,  0, 50, 0x954},
@@ -45,7 +48,7 @@ const title_costume title_costumes[TITLE_COSTUME_COUNT] = {
     [21] = {"SU2", 8,  3, 50, 0x177},
     [22] = {"DU2", 9,  0, TITLE_DURAL_BODY_START, 0x41a},
     [23] = {"TO2", 10, 0, 50, 0x40c},
-    [24] = {"AI2", 11, 0, 64, 0x2a9},
+    [24] = {"AI2", 11, 0, 50, 0x2a9},
     [25] = {"RI2", 12, 0, 50, 0x70c},
 };
 static const uint32_t title_cast_mask =
@@ -418,7 +421,7 @@ static bool append_fight_cloth_links(const unsigned char *pol, uint32_t size,
 }
 
 static bool load_title_model(SDL_Renderer *renderer, const vf3_asset_pack *pack,
-    vf3_fighter_raster *raster, unsigned costume, bool body, bool fight_cloth,
+    vf3_fighter_raster *raster, unsigned costume, bool body, bool fight,
     uint32_t face_mask, vf3_fighter_view *view)
 {
     char pol[16], tex[16];
@@ -434,8 +437,9 @@ static bool load_title_model(SDL_Renderer *renderer, const vf3_asset_pack *pack,
         if (body) {
             PolLinkNode links[POL_FIGHTER_LINK_COUNT + TITLE_CLOTH_NODES];
             uint32_t count = POL_FIGHTER_LINK_COUNT;
-            loaded = pol_fighter_links(assets[0].data, size, links) == 0 &&
-                (!fight_cloth || append_fight_cloth_links(assets[0].data, size, costume, links, &count)) &&
+            const bool changed = !fight && title_costumes[costume].kind == OPENING_AOI;
+            loaded = pol_fighter_links(assets[0].data, size, changed ? OPENING_BODY : 0, links) == 0 &&
+                (!fight || append_fight_cloth_links(assets[0].data, size, costume, links, &count)) &&
                 vf3_fighter_view_init_linked(renderer, assets[0].data, size, assets[1].data,
                     assets[1].size, raster, links, count, view) == 0;
         } else {
@@ -459,15 +463,17 @@ static bool load_title_model(SDL_Renderer *renderer, const vf3_asset_pack *pack,
 }
 
 bool vf3_port_costume_load(SDL_Renderer *renderer, const vf3_asset_pack *pack,
-    vf3_fighter_raster *raster, unsigned costume, uint32_t face_mask, bool fight_cloth,
+    vf3_fighter_raster *raster, unsigned costume, uint32_t face_mask, bool fight,
     title_costume_view *view)
 {
     if (costume >= TITLE_COSTUME_COUNT || !title_costumes[costume].suffix)
         return SDL_SetError("invalid fighter costume %u", costume);
-    if (!load_title_model(renderer, pack, raster, costume, true, fight_cloth, 0, &view->body) ||
+    if (!load_title_model(renderer, pack, raster, costume, true, fight, 0, &view->body) ||
         (title_costumes[costume].kind != TITLE_DURAL_KIND &&
          !load_title_model(renderer, pack, raster, costume, false, false, face_mask, &view->head)))
         return false;
+    view->body_start = !fight && title_costumes[costume].kind == OPENING_AOI ? OPENING_PARTS
+                                                                             : title_costumes[costume].body_start;
     view->capacity = (size_t)view->body.scene.mesh_count + view->head.scene.mesh_count;
     view->draws = calloc(view->capacity, sizeof *view->draws);
     return view->draws || SDL_SetError("cannot allocate fighter mesh queue");

@@ -17,7 +17,7 @@ enum { TITLE_FACE_HEADER_BYTES = 8, TITLE_FACE_ROW_BYTES = 4 };
 
 typedef struct {
     const char *suffix;
-    uint8_t kind, pair, body_start;
+    uint8_t kind, pair, body_start; /* of the rigid parts */
     uint16_t idle;
 } title_costume;
 extern const title_costume title_costumes[TITLE_COSTUME_COUNT];
@@ -26,6 +26,7 @@ typedef struct {
     vf3_fighter_view body, head;
     vf3_fighter_mesh_draw *draws;
     size_t capacity;
+    unsigned body_start;
 } title_costume_view;
 
 typedef struct {
@@ -83,7 +84,7 @@ bool vf3_title_load_travel(const char *archive, const vf3_title_data *data, titl
 bool vf3_title_load_cast(SDL_Renderer *renderer, const vf3_asset_pack *pack,
     vf3_fighter_raster *raster, const vf3_title_data *data, title_cast *cast);
 bool vf3_port_costume_load(SDL_Renderer *renderer, const vf3_asset_pack *pack,
-    vf3_fighter_raster *raster, unsigned costume, uint32_t face_mask, bool fight_cloth,
+    vf3_fighter_raster *raster, unsigned costume, uint32_t face_mask, bool fight,
     title_costume_view *view);
 void vf3_port_costume_free(title_costume_view *view);
 bool vf3_port_costume_draw(SDL_Renderer *renderer, title_costume_view *view,
