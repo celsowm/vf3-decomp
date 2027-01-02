@@ -285,7 +285,7 @@ static unsigned read_pads(const char *text, uint8_t *pads)
     return at;
 }
 
-/* Plays the written pads; returns how many differ, or -1. */
+/* Plays the written pads of what is still missing; returns how many differ, or -1. */
 static int known(bench *b, const char *assets, unsigned fighter, int opponent, bool original, repertoire *own)
 {
     static recording r;
@@ -293,7 +293,10 @@ static int known(bench *b, const char *assets, unsigned fighter, int opponent, b
     int wrong = 0;
     for (unsigned k = 0; k < sizeof known_ways / sizeof known_ways[0]; ++k) {
         const known_way *way = &known_ways[k];
+        bool missing = false;
         if (way->fighter != fighter || (opponent >= 0 && way->opponent != (unsigned)opponent)) continue;
+        for (int i = 0; i < own->count; ++i) missing |= own->moves[i].motion == way->motion && !own->done[i].at;
+        if (!missing) continue;
         if (!bench_open_pair(b, assets, fighter, way->opponent, way->stage, original)) return -1;
         memset(&r, 0, sizeof r);
         r.shift = way->shift;
@@ -334,8 +337,6 @@ static int test(bench *b, const char *assets, unsigned fighter, int opponent, un
     static repertoire own;
     int wrong = 0;
     if (!open_moves(b, fighter, &own)) return 1;
-    wrong = known(b, assets, fighter, opponent, original, &own);
-    if (wrong < 0) return 1;
     for (unsigned i = 0; i < sizeof order && own.found < own.count; ++i) {
         const unsigned other = opponent < 0 ? order[i] : (unsigned)opponent;
         const int bad = against(b, assets, fighter, other, i == 2 || i == 3 || (i > 4 && i % 2) ? WALLED : OPEN_RING,
@@ -344,6 +345,10 @@ static int test(bench *b, const char *assets, unsigned fighter, int opponent, un
         wrong += bad;
         if (opponent >= 0 && i == 2) break;
     }
+    /* Last, so that the written pads do not change what chance meets. */
+    const int bad = known(b, assets, fighter, opponent, original, &own);
+    if (bad < 0) return 1;
+    wrong += bad;
     for (int i = 0; i < own.count; ++i)
         if (!own.done[i].at)
             printf("    %03X %s: never started\n", own.moves[i].motion, move_name(fighter, &own.moves[i]));
