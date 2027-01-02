@@ -51,7 +51,7 @@ static void store(vf3_retail *g, uint32_t a, vec v)
 static vec add(vec a, vec b) { return (vec){ a.x + b.x, a.y + b.y, a.z + b.z }; }
 static vec sub(vec a, vec b) { return (vec){ a.x - b.x, a.y - b.y, a.z - b.z }; }
 static vec scale(vec a, float k) { return (vec){ a.x * k, a.y * k, a.z * k }; }
-static float dot(vec a, vec b) { return (float)((double)a.x * b.x + (double)a.y * b.y + (double)a.z * b.z); }
+static float dot(vec a, vec b) { return sum3(a.x, b.x, a.y, b.y, a.z, b.z, 0.0f); }
 static vec unit(vec a) { return scale(a, inverse_length(dot(a, a))); }
 static float root(float square) { return 0x1.ad7f28p-24f > square ? 0.0f : sqrtf(square); }
 
@@ -59,8 +59,8 @@ static vec place(const vf3_retail *g, uint32_t matrix, vec p)
 {
     float out[3];
     for (uint32_t i = 0; i < 3u; ++i)
-        out[i] = (float)((double)f32(g, matrix + 4u * i) * p.x + (double)f32(g, matrix + 16u + 4u * i) * p.y
-                         + (double)f32(g, matrix + 32u + 4u * i) * p.z + f32(g, matrix + 48u + 4u * i));
+        out[i] = sum3(f32(g, matrix + 4u * i), p.x, f32(g, matrix + 16u + 4u * i), p.y,
+                      f32(g, matrix + 32u + 4u * i), p.z, f32(g, matrix + 48u + 4u * i));
     return (vec){ out[0], out[1], out[2] };
 }
 
@@ -582,8 +582,8 @@ static void turn(frame *a, unsigned from, unsigned to, uint32_t angle)
     sine_cosine(angle, &s, &c);
     for (unsigned i = 0; i < 4u; ++i) {
         const float x = a->m[4u * from + i], y = a->m[4u * to + i];
-        a->m[4u * from + i] = (float)((double)x * c + (double)y * s);
-        a->m[4u * to + i] = (float)((double)y * c - (double)x * s);
+        a->m[4u * from + i] = sum2(x, c, y, s);
+        a->m[4u * to + i] = sum2(y, c, x, -s);
     }
 }
 
@@ -597,8 +597,7 @@ static void turn_all(frame *a, uint32_t z, uint32_t y, uint32_t x)
 static void slide(frame *a, vec p)
 {
     for (unsigned i = 0; i < 4u; ++i)
-        a->m[12u + i] = (float)((double)a->m[i] * p.x + (double)a->m[4u + i] * p.y
-                                + (double)a->m[8u + i] * p.z + a->m[12u + i]);
+        a->m[12u + i] = sum3(a->m[i], p.x, a->m[4u + i], p.y, a->m[8u + i], p.z, a->m[12u + i]);
 }
 
 static void thin(frame *a)

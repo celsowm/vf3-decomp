@@ -5,7 +5,6 @@
 #include "fighter_core.h"
 
 #include <math.h>
-#include <string.h>
 
 #pragma STDC FP_CONTRACT OFF
 
@@ -20,25 +19,16 @@ static const matrix identity = { { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 
 
 static float root_or_zero(float square) { return TINY > square ? 0.0f : sqrtf(square); }
 
-static void times(const matrix *a, const float in[4], float out[4])
-{
-    for (unsigned i = 0; i < 4u; ++i) {
-        double sum = 0;
-        for (unsigned j = 0; j < 4u; ++j) sum += (double)a->m[4u * j + i] * (double)in[j];
-        out[i] = (float)sum;
-    }
-}
-
-/* Replaces two columns of a by their turns into each other. */
+/* Replaces two columns of a by their turns into each other.  The last line of
+ * a matrix is always 0, 0, 0, 1. */
 static void rotate(matrix *a, unsigned from, unsigned to, float s, float c)
 {
-    float first[4] = { 0 }, second[4] = { 0 }, out[4];
-    first[from] = second[to] = c;
-    first[to] = s;
-    second[from] = -s;
-    times(a, first, out);
-    times(a, second, a->m + 4u * to);
-    memcpy(a->m + 4u * from, out, sizeof out);
+    float *first = a->m + 4u * from, *second = a->m + 4u * to;
+    for (unsigned i = 0; i < 3u; ++i) {
+        const float x = first[i], y = second[i];
+        first[i] = sum2(x, c, y, s);
+        second[i] = sum2(x, -s, y, c);
+    }
 }
 
 static void turn_x(matrix *a, uint32_t angle)
@@ -70,20 +60,22 @@ static void turn(const vf3_retail *g, matrix *a, uint32_t angles)
     turn_x(a, u16(g, angles + 4u));
 }
 
+static float line(const matrix *a, unsigned i, float x, float y, float z)
+{
+    return sum3(a->m[i], x, a->m[4u + i], y, a->m[8u + i], z, a->m[PLACE + i]);
+}
+
 static point at(const matrix *a, float x, float y, float z)
 {
-    const float in[4] = { x, y, z, 1.0f };
-    float out[4];
-    times(a, in, out);
-    return (point){ out[0], out[1], out[2] };
+    return (point){ line(a, 0, x, y, z), line(a, 1, x, y, z), line(a, 2, x, y, z) };
 }
 
 static void move(matrix *a, float x, float y, float z)
 {
-    const float in[4] = { x, y, z, 1.0f };
-    float out[4];
-    times(a, in, out);
-    memcpy(a->m + PLACE, out, sizeof out);
+    const point to = at(a, x, y, z);
+    a->m[PLACE] = to.x;
+    a->m[PLACE + 1] = to.y;
+    a->m[PLACE + 2] = to.z;
 }
 
 static point place(const matrix *a) { return (point){ a->m[12], a->m[13], a->m[14] }; }
@@ -110,26 +102,24 @@ static matrix facing_of(const matrix *a, const matrix *where)
 }
 
 /* p as seen from a, which has no scale. */
+static float seen_along(const float *axis, const float *from, point p)
+{
+    const float start = sum3(axis[0], from[0], axis[1], from[1], axis[2], from[2], 0.0f);
+    return sum3(axis[0], p.x, axis[1], p.y, axis[2], p.z, 0.0f - start);
+}
+
 static point seen_from(const matrix *a, point p)
 {
-    matrix back = identity;
-    for (unsigned i = 0; i < 3u; ++i) {
-        for (unsigned j = 0; j < 3u; ++j) back.m[4u * i + j] = a->m[4u * j + i];
-        double along = 0;
-        for (unsigned j = 0; j < 3u; ++j) along += (double)a->m[4u * i + j] * (double)a->m[PLACE + j];
-        back.m[PLACE + i] = 0.0f - (float)along;
-    }
-    return at(&back, p.x, p.y, p.z);
+    return (point){ seen_along(a->m, a->m + PLACE, p), seen_along(a->m + 4, a->m + PLACE, p),
+                    seen_along(a->m + 8, a->m + PLACE, p) };
 }
 
 void turn_by(const vf3_retail *g, uint32_t part, uint32_t vector, float out[3])
 {
-    matrix a;
-    float turned[4];
-    const float in[4] = { f32(g, vector), f32(g, vector + 4u), f32(g, vector + 8u), 0.0f };
-    for (uint32_t i = 0; i < 16u; ++i) a.m[i] = f32(g, part + 4u * i);
-    times(&a, in, turned);
-    memcpy(out, turned, 3u * sizeof *out);
+    const float x = f32(g, vector), y = f32(g, vector + 4u), z = f32(g, vector + 8u);
+    for (uint32_t i = 0; i < 3u; ++i)
+        out[i] = sum3(f32(g, part + 4u * i), x, f32(g, part + 16u + 4u * i), y,
+                      f32(g, part + 32u + 4u * i), z, 0.0f);
 }
 
 static point read_point(const vf3_retail *g, uint32_t from)

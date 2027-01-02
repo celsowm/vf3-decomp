@@ -39,7 +39,7 @@ static void store(vf3_retail *g, uint32_t a, vec v)
 static vec add(vec a, vec b) { return (vec){ a.x + b.x, a.y + b.y, a.z + b.z }; }
 static vec sub(vec a, vec b) { return (vec){ a.x - b.x, a.y - b.y, a.z - b.z }; }
 static vec scale(vec a, float k) { return (vec){ a.x * k, a.y * k, a.z * k }; }
-static float dot(vec a, vec b) { return (float)((double)a.x * b.x + (double)a.y * b.y + (double)a.z * b.z); }
+static float dot(vec a, vec b) { return sum3(a.x, b.x, a.y, b.y, a.z, b.z, 0.0f); }
 static float length(vec a) { return sqrtf(dot(a, a)); }
 static vec sized(vec a, float size) { return scale(a, inverse_length(dot(a, a)) * size); }
 static vec cross(vec a, vec b)

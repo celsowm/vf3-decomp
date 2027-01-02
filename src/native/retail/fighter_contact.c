@@ -2,10 +2,6 @@
  * they are moved apart.  Runs after both fighters had their frame. */
 #include "fighter_core.h"
 
-#include "ring_probe.h"
-#include "steer_flags.h"
-#include "terrain_ext.h"
-
 #include <math.h>
 
 #pragma STDC FP_CONTRACT OFF
@@ -27,17 +23,6 @@ static uint32_t outer_point(const vf3_retail *g, uint32_t i) { return u8(g, 0x0C
 static uint32_t limb_points(const vf3_retail *g, uint32_t f)
 {
     return u32(g, G_HIT_LIMBS + 4u * u8(g, f + F_HIT_PART));
-}
-
-/* The older recovered modules work on the console's registers and stack. */
-static vf3_native_aim console(vf3_retail *g, uint32_t first, uint32_t second)
-{
-    vf3_native_aim at = { .ram = (float *)(void *)g->ram, .ram_base = VF3_RAM_BASE,
-                          .ram_bytes = VF3_RAM_SIZE, .fpscr = 0x00040001u };
-    at.r[15] = 0x0C00E800u;
-    at.r[4] = first;
-    at.r[5] = second;
-    return at;
 }
 
 /* ---- moving ---- */
@@ -135,15 +120,41 @@ static void keep_near(vf3_retail *g, uint32_t a, uint32_t b)
 
 /* ---- body against body ---- */
 
-typedef struct { float low, high; } span;
-static span swept(float now, float before, float radius)
+/* A point of the body, where it was a frame ago, and the room it swept.  The
+ * ends are numbers that compare as the floats do: there are 784 pairs to look
+ * at, and almost all of them are far apart. */
+typedef struct {
+    float now[3], was[3], radius;
+    int32_t low[3], high[3];
+} swept;
+
+static int32_t in_order(float value)
 {
-    span s = { now > before ? before : now, now > before ? now : before };
-    s.low -= radius;
-    s.high += radius;
-    return s;
+    int32_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    return bits < 0 ? -(bits & 0x7FFFFFFF) : bits;
 }
-static int apart(span a, span b) { return b.low > a.high || a.low > b.high; }
+
+static void sweep(const vf3_retail *g, uint32_t f, uint32_t i, swept *p)
+{
+    const uint32_t now = point(g, f, i), was = u32(g, f + F_LAST_POINTS) + 12u * i;
+    p->radius = f32(g, f + F_RADII + 4u * i);
+    for (uint32_t k = 0; k < 3u; ++k) {
+        const float a = f32(g, now + 4u * k), b = f32(g, was + 4u * k);
+        const int backwards = in_order(a) > in_order(b);
+        p->now[k] = a;
+        p->was[k] = b;
+        p->low[k] = in_order((backwards ? b : a) - p->radius);
+        p->high[k] = in_order((backwards ? a : b) + p->radius);
+    }
+}
+
+static int apart(const swept *a, const swept *b)
+{
+    for (unsigned k = 0; k < 3u; ++k)
+        if (b->low[k] > a->high[k] || a->low[k] > b->high[k]) return 1;
+    return 0;
+}
 
 /* Points of a strike that are larger, and that do not count for the push. */
 static void strike_points(const vf3_retail *g, uint32_t f, uint32_t *grown, uint32_t *skipped)
@@ -168,23 +179,17 @@ static void size_points(vf3_retail *g, uint32_t f, uint32_t grown)
 }
 
 /* Two points that moved this frame: did they come closer than their radii?
- * *deep gets the distance at that moment. */
-static int points_meet(const float a[3], const float a_was[3], float ra,
-                       const float b[3], const float b_was[3], float rb, float *nearest)
+ * *nearest gets the distance at that moment. */
+static int points_meet(const swept *a, const swept *b, float *nearest)
 {
-    static const uint8_t order[3] = { 1, 0, 2 };
     float from[3], way[3];
-    for (unsigned k = 0; k < 3u; ++k) {
-        const unsigned i = order[k];
-        if (apart(swept(a[i], a_was[i], ra), swept(b[i], b_was[i], rb))) return 0;
-    }
     for (unsigned i = 0; i < 3u; ++i) {
-        from[i] = a_was[i] - b_was[i];
-        way[i] = a[i] - b[i] - from[i];
+        from[i] = a->was[i] - b->was[i];
+        way[i] = a->now[i] - b->now[i] - from[i];
     }
     const float length = fmaf(way[2], way[2], fmaf(way[0], way[0], way[1] * way[1]));
     if (length == 0.0f) return 0;
-    const float reach = ra + rb;
+    const float reach = a->radius + b->radius;
     const float along = fmaf(from[2], way[2], fmaf(from[0], way[0], from[1] * way[1]));
     const float start = fmaf(from[2], from[2], fmaf(from[0], from[0], from[1] * from[1]));
     const float outside = start - reach * reach;
@@ -211,21 +216,15 @@ void touch_bodies(vf3_retail *g, uint32_t pair, uint32_t a, uint32_t b)
         size_points(g, b, grown[1]);
     }
     for (uint32_t i = 0; i < POINTS; ++i) w32(g, b + F_TOUCHED + 4u * i, 0);
+    swept of_b[POINTS];
+    for (uint32_t j = 0; j < POINTS; ++j) sweep(g, b, j, &of_b[j]);
     for (uint32_t i = 0; i < POINTS; ++i) {
-        float now[3], was[3];
+        swept of_a;
         uint32_t touched = 0;
-        for (uint32_t k = 0; k < 3u; ++k) {
-            now[k] = f32(g, point(g, a, i) + 4u * k);
-            was[k] = f32(g, u32(g, a + F_LAST_POINTS) + 12u * i + 4u * k);
-        }
+        sweep(g, a, i, &of_a);
         for (uint32_t j = 0; j < POINTS; ++j) {
-            float other[3], other_was[3], nearest;
-            for (uint32_t k = 0; k < 3u; ++k) {
-                other[k] = f32(g, point(g, b, j) + 4u * k);
-                other_was[k] = f32(g, u32(g, b + F_LAST_POINTS) + 12u * j + 4u * k);
-            }
-            if (!points_meet(now, was, f32(g, a + F_RADII + 4u * i),
-                             other, other_was, f32(g, b + F_RADII + 4u * j), &nearest)) continue;
+            float nearest;
+            if (apart(&of_a, &of_b[j]) || !points_meet(&of_a, &of_b[j], &nearest)) continue;
             if (!(skipped[0] & (TOP >> i)) && !(skipped[1] & (TOP >> j)) && !(deepest > nearest))
                 deepest = nearest;
             set32(g, b + F_TOUCHED + 4u * j, TOP >> i);
@@ -398,8 +397,7 @@ static uint32_t as_parts(const vf3_retail *g, uint32_t points)
 /* 0x0C0CAB30 */
 void touch_ground_points(vf3_retail *g, uint32_t f)
 {
-    vf3_native_aim at = console(g, f, 0);
-    vf3_native_ring_probe(&at); /* 0x0C0CA6C6: what is below each point */
+    probe_ring(g, f);
     note_slope(g, f);
     const uint32_t state = u32(g, f), flags = u32(g, f + F_FLAGS);
     const int in_air = (state & S_AIRBORNE) || (flags & 0x100u), loose = (state & FREE_STATE) != 0;
@@ -640,24 +638,6 @@ static void round_walls(vf3_retail *g, uint32_t f)
     }
 }
 
-/* The boat of stage 11: its deck turns with the waves. */
-static float on_deck(vf3_retail *g, float x, float z, float height)
-{
-    enum { STACK = 0x0C00E800 };
-    vf3_native_aim at = console(g, STACK + 4u, STACK + 8u);
-    at.r[6] = STACK;
-    at.r[7] = STACK + 16u;
-    at.r[15] = STACK - 8u;
-    wf(g, STACK, z);
-    wf(g, STACK + 4u, x);
-    wf(g, STACK + 8u, height);
-    wf(g, STACK + 12u, fmaf(5.0f, x, 64.0f));
-    w32(g, STACK - 8u, STACK + 20u);
-    w32(g, STACK - 4u, STACK + 12u);
-    vf3_native_terrain_ext(&at);
-    return f32(g, STACK + 8u);
-}
-
 /* 0x0C06951A */
 static float grid_height(vf3_retail *g, float x, float z)
 {
@@ -673,7 +653,7 @@ static float grid_height(vf3_retail *g, float x, float z)
     if (!(12.0f > z)) z = 12.0f;
     const int32_t column = (int32_t)fmaf(5.0f, x, 64.0f), row = (int32_t)fmaf(5.0f, z, 64.0f);
     const float height = f32(g, grid + 4u * (uint32_t)(column + row * 128));
-    return where == 11u ? on_deck(g, x, z, height) : height;
+    return where == 11u ? height_on_raft(g, x, z, height) : height;
 }
 
 /* 0x0C0CB4BA: the highest ground on a few steps of this way. */
@@ -862,10 +842,8 @@ static void clear_pushes(vf3_retail *g, uint32_t a, uint32_t b, uint32_t field)
 
 static void steer_both(vf3_retail *g, uint32_t a, uint32_t b) /* 0x0C0C674A */
 {
-    vf3_native_aim at = console(g, a, b);
-    vf3_native_steer_flags(&at);
-    at = console(g, b, a);
-    vf3_native_steer_flags(&at);
+    find_footing(g, a, b);
+    find_footing(g, b, a);
 }
 
 static void drop_both(vf3_retail *g, uint32_t a, uint32_t b) /* 0x0C074800, 0x0C0C6E7E */

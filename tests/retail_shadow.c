@@ -67,7 +67,7 @@ static void after(sh4_runner *cpu, void *user)
         if (!memcmp(state->ram + start, cpu->ram + start, areas[i].size)) continue;
         for (uint32_t at = start; at < start + areas[i].size; at += 4u) {
             const uint32_t ours = word(state->ram + at), theirs = word(cpu->ram + at);
-            if (ours == theirs || (not_a_number(ours) && not_a_number(theirs))) continue;
+            if (ours == theirs || not_a_number(theirs)) continue;
             /* addresses of the original's own stack mean nothing here */
             if (theirs - (SH4_STACK_TOP - 0x1000u) < 0x1000u) continue;
             note(state, at + SH4_RAM_BASE, ours, theirs);

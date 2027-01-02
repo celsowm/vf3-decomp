@@ -43,8 +43,6 @@ void sine_cosine(uint32_t angle, float *sine, float *cosine); /* the processor's
 int32_t heading(vf3_retail *g, float x, float z); /* 0x0C069624 */
 void turn_pair(uint32_t angle, float *x, float *z); /* 0x0C09553C */
 float inverse_length(float square);
-float ground_height(vf3_retail *g, float x, float z); /* 0x0C068E0E */
-uint32_t ground_below(vf3_retail *g, float x, float z, float normal[3]); /* 0x0C06911C */
 typedef struct { float x, z, distance; int32_t angle; } wall_point;
 wall_point nearest_wall(vf3_retail *g, float x, float z); /* 0x0C06E8C4 */
 wall_point fighter_wall(vf3_retail *g, uint32_t f);       /* 0x0C06E8A2 */
@@ -52,6 +50,31 @@ int ring_crossing(vf3_retail *g, float x, float z, float to_x, float to_z, float
 int ring_edge(vf3_retail *g, float x, float z, float to_x, float to_z, float *at_x, float *at_z,
               int32_t *way);
 float ring_floor(const vf3_retail *g);                    /* 0x0C0BF4B2 */
+
+/* Sums of products, rounded once as the console's vector unit does.  The
+ * Saturn has routines of its own for them (VF3_SOFT_FLOAT). */
+#ifdef VF3_SOFT_FLOAT
+float vf3_sum2(float a, float b, float c, float d);
+float vf3_sum3(float a, float b, float c, float d, float e, float f, float g);
+#define sum2 vf3_sum2
+#define sum3 vf3_sum3
+#else
+static inline float sum2(float a, float b, float c, float d)
+{
+    return (float)(0.0 + (double)a * b + (double)c * d);
+}
+static inline float sum3(float a, float b, float c, float d, float e, float f, float g)
+{
+    return (float)(0.0 + (double)a * b + (double)c * d + (double)e * f + g);
+}
+#endif
+
+/* fighter_ground.c */
+float ground_height(vf3_retail *g, float x, float z);         /* 0x0C068E0E */
+float height_on_raft(vf3_retail *g, float x, float z, float height); /* 0x0C087ACE */
+uint32_t ground_below(vf3_retail *g, float x, float z, float normal[3]); /* 0x0C06911C */
+void probe_ring(vf3_retail *g, uint32_t f);                   /* 0x0C0CA6C6 */
+void find_footing(vf3_retail *g, uint32_t f, uint32_t other); /* 0x0C0C6770 */
 
 /* fighter_motion.c: what plays */
 uint32_t motion_command(const vf3_retail *g, uint32_t motion, uint32_t command); /* 0x0C0AE0A4 */

@@ -4,9 +4,6 @@
  * frame, and products the console adds in one step are written with fmaf. */
 #include "fighter_core.h"
 
-#include "terrain_height.h"
-#include "terrain_probe.h"
-
 #include <fenv.h>
 #include <math.h>
 
@@ -72,34 +69,6 @@ void turn_pair(uint32_t angle, float *x, float *z)
 float inverse_length(float square)
 {
     return 0x1.ad7f28p-24f > square ? 0.0f : (float)(1.0 / sqrt((double)square));
-}
-
-enum { STACK = 0x0C00E800 }; /* the recovered probes work on the console's stack */
-
-static vf3_native_aim ground_probe(vf3_retail *g, float x, float z)
-{
-    vf3_native_aim probe = { .ram = (float *)(void *)g->ram, .ram_base = VF3_RAM_BASE,
-                             .ram_bytes = VF3_RAM_SIZE, .fpscr = 0x00040001u };
-    probe.r[15] = STACK;
-    probe.r[4] = STACK + 0x100u;
-    probe.fr[4] = x;
-    probe.fr[5] = z;
-    return probe;
-}
-
-float ground_height(vf3_retail *g, float x, float z)
-{
-    vf3_native_aim probe = ground_probe(g, x, z);
-    vf3_native_terrain_height(&probe);
-    return probe.fr[0];
-}
-
-uint32_t ground_below(vf3_retail *g, float x, float z, float normal[3])
-{
-    vf3_native_aim probe = ground_probe(g, x, z);
-    vf3_native_terrain_probe_flip(&probe);
-    if (normal) for (unsigned i = 0; i < 3u; ++i) normal[i] = f32(g, STACK + 0x100u + 4u * i);
-    return probe.r[0];
 }
 
 /* The ring's outline is a closed list of corners. */
