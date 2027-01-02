@@ -36,6 +36,7 @@
 #include "native_port_title_card.h"
 #include "native_port_menu.h"
 #include "native_port_select.h"
+#include "retail/fighter_pieces.h"
 #include "native_port_movie.h"
 #include "native_port_records.h"
 #include "native_port_stage_select.h"
@@ -543,7 +544,7 @@ static int load_fight_assets(vf3_asset_pack *pack, loaded_asset *loaded, uint8_t
 
 /* The actor shadow is a small, soft contact patch on the stage plane. */
 static void draw_contact_shadow(SDL_Renderer *renderer, const vf3_stage_camera *camera,
-    const float root[3])
+    const float root[3], float size)
 {
     const vf3_stage_projection point = vf3_stage_project(camera, root[0], root[1], root[2]);
     SDL_Vertex vertices[13] = {0};
@@ -553,8 +554,8 @@ static void draw_contact_shadow(SDL_Renderer *renderer, const vf3_stage_camera *
     for (int i = 0; i < 12; ++i) {
         const float angle = (float)i * (6.283185307f / 12.0f);
         const vf3_stage_projection edge = vf3_stage_project(camera,
-            root[0] + 0.18f * SDL_cosf(angle), root[1],
-            root[2] + 0.14f * SDL_sinf(angle));
+            root[0] + 0.18f * size * SDL_cosf(angle), root[1],
+            root[2] + 0.14f * size * SDL_sinf(angle));
         vertices[i + 1].position = (SDL_FPoint){ edge.x, edge.y };
         triangles[i * 3] = 0;
         triangles[i * 3 + 1] = i + 1;
@@ -579,7 +580,7 @@ static vf3_stage_projection project_fighter(SDL_Renderer *renderer,
         root[1] -= 0.015f * fall_frames * fall_frames;
     }
     if (!outside)
-        draw_contact_shadow(renderer, &camera, root);
+        draw_contact_shadow(renderer, &camera, root, 1.0f);
     /* Retail submits terrain and fighter attachments in the same world
      * units under the scene matrix at 0x0C2A5F60. */
     return vf3_stage_project(&camera,
@@ -2635,11 +2636,15 @@ int main(int argc, char **argv)
                 vf3_port_retail_pose(&retail, actor, render_alpha, joints);
                 if (!shown->out) {
                     const float below[3] = { joints[11][12], shown->ground, joints[11][14] };
-                    draw_contact_shadow(renderer, &render_camera, below);
+                    draw_contact_shadow(renderer, &render_camera, below, 1.0f);
                 }
                 const vf3_stage_projection root = vf3_stage_project(&render_camera,
                     joints[0][12], joints[0][13], joints[0][14]);
                 fighter_raster.actor_depth = root.depth;
+                vf3_retail_piece piece;
+                for (unsigned i = 0; vf3_port_retail_piece(&retail, actor, i, render_alpha, &piece); ++i)
+                    if (vf3_fighter_piece_is_shadow(piece.model))
+                        draw_contact_shadow(renderer, &render_camera, &piece.matrix[12], 0.6f);
                 vf3_retail_cloth cloth;
                 vf3_port_retail_cloth(&retail, actor, render_alpha, &cloth);
                 vf3_port_costume_move_cloth(assets->view, &cloth);
@@ -2650,9 +2655,8 @@ int main(int argc, char **argv)
                     fprintf(stderr, "vf3port: cannot assemble %s\n", assets->desc->label);
                     goto done_sdl;
                 }
-                vf3_retail_piece piece;
                 for (unsigned i = 0; vf3_port_retail_piece(&retail, actor, i, render_alpha, &piece); ++i) {
-                    if (vf3_port_costume_draw_piece(renderer, assets->view, assets->desc->costume, &fighter,
+                    if (vf3_fighter_piece_is_shadow(piece.model) || vf3_port_costume_draw_piece(renderer, assets->view, assets->desc->costume, &fighter,
                                                     joints, root, piece.model, piece.matrix))
                         continue;
                     fprintf(stderr, "vf3port: %s: %s\n", assets->desc->label, SDL_GetError());

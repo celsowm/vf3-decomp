@@ -712,6 +712,16 @@ if(NOT MSVC)
     target_link_libraries(retail_hair_test PRIVATE m)
 endif()
 
+# The hat or mask that a blow knocks off, against the original program:
+# retail_hat_test extract/gamedata
+add_executable(retail_hat_test
+    tests/retail_hat_test.c tests/retail_rig.c tests/sh4_runner.c)
+target_include_directories(retail_hat_test PRIVATE tests src/native src)
+target_link_libraries(retail_hat_test PRIVATE vf3retailfight)
+if(NOT MSVC)
+    target_link_libraries(retail_hat_test PRIVATE m)
+endif()
+
 # Skirts, tails and sleeves of every costume, against the original program:
 # retail_cloth_test extract/gamedata
 add_executable(retail_cloth_test

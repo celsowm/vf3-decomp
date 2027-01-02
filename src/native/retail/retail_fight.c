@@ -3,6 +3,8 @@
 
 #include "fighter_core.h"
 #include "fighter_cloth.h"
+#include "fighter_hat.h"
+#include "fighter_pieces.h"
 #include "fighter_hair.h"
 #include "move_task.h"
 
@@ -24,6 +26,7 @@ enum {
     MODE_NORMAL = 0x01000000,
     EVENT_TRAINING = 0x00020000, EVENT_TEAM = 4, EVENT_SUDDEN_DEATH = 0x08000000,
     RAFT_TASK = 0x0C29BBC8, RAFT_OBJECT = 0x94, RAFTS = 0xD4, RAFT_SIZE = 0xB0,
+    HATS = 0x6C, HATS_BLOCK = 0x4000, LYING_COUNT = 0x14, /* in the same task */
     HAND = 0x20C8, HAND_SIZE = 0xB4, HAND_TARGET = 52, HAND_NOW = 104,
     HAND_PHASE = 0x9C, HAND_STEP = 0xA0
 };
@@ -121,6 +124,7 @@ bool vf3_retail_fight_load(vf3_retail_fight *fight, const vf3_retail_files *file
     }
     /* This block starts where the contact keeps two words of its own. */
     w32(g, CLOTH_TASK_B, u32(g, CLOTH_TASK_B) + 0x1000u);
+    w32(g, u32(g, RAFT_TASK) + HATS, u32(g, RAFT_TASK) + HATS_BLOCK);
     w32(g, G_PLAYER_A, FIGHTER_A);
     w32(g, G_PLAYER_B, FIGHTER_B);
     w32(g, G_MOTHEAD, MOTHEAD);
@@ -212,6 +216,8 @@ void vf3_retail_fight_round(vf3_retail_fight *fight, const uint8_t kinds[2],
     create_fighter(g, FIGHTER_A);
     create_fighter(g, FIGHTER_B);
     begin_contact(g, u32(g, 0x0C29BBA0u));
+    w32(g, u32(g, RAFT_TASK) + LYING_COUNT, 0);
+    hats_begin(g);
     hair_begin(g, FIGHTER_A, 0);
     hair_begin(g, FIGHTER_B, 0);
     hair_step(g);
@@ -315,6 +321,7 @@ void vf3_retail_fight_step(vf3_retail_fight *fight, const uint8_t pads[2])
     run_fighter(g, FIGHTER_B);
     run_contact(g, u32(g, 0x0C29BBA0u));
     run_pair(g);
+    hats_step(g);
     move_hands(g, FIGHTER_A);
     move_hands(g, FIGHTER_B);
     hair_step(g);
@@ -336,12 +343,14 @@ static uint8_t face_slot(const vf3_retail *g, uint32_t f)
 typedef struct {
     vf3_retail_piece *pieces;
     unsigned count;
+    unsigned costume;
 } piece_list;
 
 static void keep_piece(void *user, uint32_t model, const float matrix[16])
 {
     piece_list *list = user;
-    if (list->count == VF3_RETAIL_PIECES) return;
+    vf3_fighter_piece loaded; /* like the program, which passes over what it has not: 0xEE0 */
+    if (list->count == VF3_RETAIL_PIECES || !vf3_fighter_piece_find(list->costume, model, &loaded)) return;
     vf3_retail_piece *piece = &list->pieces[list->count++];
     piece->model = model;
     memcpy(piece->matrix, matrix, sizeof piece->matrix);
@@ -364,9 +373,11 @@ void vf3_retail_fight_cloth(const vf3_retail_fight *fight, unsigned side, vf3_re
 unsigned vf3_retail_fight_pieces(vf3_retail_fight *fight, unsigned side,
                                  vf3_retail_piece pieces[VF3_RETAIL_PIECES])
 {
-    piece_list list = { pieces, 0 };
+    piece_list list = { pieces, 0, u8(&fight->g, vf3_retail_fighter(side) + F_COSTUME) };
     hair_draw(&fight->g, vf3_retail_fighter(side), keep_piece, &list);
     accessories_draw(&fight->g, vf3_retail_fighter(side), keep_piece, &list);
+    hat_draw(&fight->g, vf3_retail_fighter(side), keep_piece, &list);
+    hat_shadow_draw(&fight->g, vf3_retail_fighter(side), keep_piece, &list);
     return list.count;
 }
 

@@ -14,6 +14,8 @@ typedef struct {
     uint8_t slot;
 } vf3_fighter_piece;
 
+/* Whether it is the shadow of a hat on the ground: a flat disc, not to be lit. */
+bool vf3_fighter_piece_is_shadow(uint32_t model);
 /* False when this costume has no such piece. */
 bool vf3_fighter_piece_find(unsigned costume, uint32_t model, vf3_fighter_piece *piece);
 
