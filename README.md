@@ -53,14 +53,20 @@ Normal Mode. Confirm with Z, Enter, or the controller's South button to open
 character selection. Use the arrows or D-pad to browse the 12 portraits.
 Confirm any of the 12 fighters to start the Normal Mode ladder: nine fights,
 eight opponents drawn by lot and then Dural, each on that opponent's stage,
-three rounds of 30 seconds to win a match. A lost match offers to continue. The
+by default three rounds of 30 seconds to win a match. A lost match offers to continue. The
 draw, costumes, stages and CPU level follow the retail rules; the screens
 between matches are the port's own, without ending movies or name entry. X or
 the controller's East button goes back one screen and returns to the menu from
 a completed match.
 
-Up and Down cycle through the six main menu entries. The five entries beside
-Normal Mode report that their mode is unavailable.
+Up and Down cycle through the six main menu entries. Normal Mode and Options
+work; the other four report that their mode is unavailable.
+
+Options has the game's lines, ranges and defaults (`src/native/settings.c`),
+drawn with its own cells. Match point, difficulty, time limit and both energies
+apply to the next Normal Mode match, and the values are kept between games.
+Energy recovery, stage select and ranking mode only hold their value so far;
+key assign and the sound test have no screen yet.
 
 The logo fade uses the 128-field retail sequence. The stand-alone preview
 still needs the idle demonstration fight and the remaining soundtrack cues.

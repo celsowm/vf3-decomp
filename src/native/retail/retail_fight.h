@@ -59,6 +59,14 @@ bool vf3_retail_fight_load(vf3_retail_fight *fight, const vf3_retail_files *file
 void vf3_retail_fight_sounds(vf3_retail_fight *fight,
                              void (*sound)(void *user, uint32_t request), void *user);
 
+/* The options that reach into the fight; they hold for the rounds started after
+ * it.  Without it both have VF3_RETAIL_HEALTH and the rounds 15 seconds' rules. */
+typedef struct {
+    uint16_t health[2];
+    uint8_t time_limit, recovery; /* as in settings.h */
+} vf3_retail_options;
+void vf3_retail_fight_set(vf3_retail_fight *fight, const vf3_retail_options *options);
+
 /* Both fighters by their number in the game, 0 (Akira) to 12, and their
  * costumes, which are that number or one of 13 to 25. */
 void vf3_retail_fight_round(vf3_retail_fight *fight, const uint8_t kinds[2],

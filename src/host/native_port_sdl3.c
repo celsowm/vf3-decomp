@@ -35,6 +35,7 @@
 #include "native_port_title_card.h"
 #include "native_port_menu.h"
 #include "native_port_select.h"
+#include "native_port_settings.h"
 #include "native_port_hud.h"
 #include "native_port_sprites.h"
 #include "title_records.h"
@@ -1071,6 +1072,7 @@ int main(int argc, char **argv)
     SDL_Texture *title_sky[2] = {NULL};
     SDL_Texture *hud = NULL;
     SDL_Texture *hud_font = NULL;
+    vf3_port_settings settings = {0};
     SDL_Texture *letters = NULL;
     vf3_port_movelist movelist = {0};
     SDL_Texture *title_credits = NULL;
@@ -1478,6 +1480,7 @@ int main(int argc, char **argv)
     vf3_arcade_screen shown_screen = VF3_ARCADE_OFF;
     fight_fighter_desc arcade_cpu_desc = {0};
     const uint8_t versus_stage = stage;
+    vf3_port_settings_init(&settings, interactive);
     const uint32_t versus_round_frames = fight.round_time_frames;
     const uint8_t versus_rounds = fight.rounds_to_win;
     uint64_t title_wall_tick = 0;
@@ -1657,8 +1660,21 @@ int main(int argc, char **argv)
                         menu.active = true;
                         SDL_SetWindowTitle(window, "VF3tb Native C Port | Main Menu");
                     }
+                } else if (settings.active) {
+                    vf3_port_settings_step(&settings, pressed, interactive);
+                    if (!settings.active) {
+                        menu.active = true;
+                        SDL_SetWindowTitle(window, "VF3tb Native C Port | Main Menu");
+                    }
                 } else if (menu.active) {
-                    if (vf3_port_menu_step(&menu, pressed)) {
+                    const bool chosen = vf3_port_menu_step(&menu, pressed);
+                    if (chosen && menu.mode == VF3_PORT_OPTIONS) {
+                        if (!vf3_port_settings_open(&settings, renderer, &pack)) {
+                            fprintf(stderr, "vf3port: cannot open the options: %s\n", SDL_GetError());
+                            goto done_sdl;
+                        }
+                        SDL_SetWindowTitle(window, "VF3tb Native C Port | Options");
+                    } else if (chosen) {
                         if (!select.pages[0] && !vf3_port_select_load(&select, renderer, &pack)) {
                             fprintf(stderr, "vf3port: cannot load character selection: %s\n", SDL_GetError());
                             goto done_sdl;
@@ -1928,8 +1944,18 @@ int main(int argc, char **argv)
             bind_fight_actor(&fight_actors[0], &fight.player, player_desc, player_bank,
                              &fight_costumes[slot]);
             bind_fight_actor(&fight_actors[1], &fight.cpu, cpu_desc, cpu_bank, cpu_view);
-            fight.round_time_frames = ladder ? VF3_ARCADE_ROUND_SECONDS * 60u : versus_round_frames;
-            fight.rounds_to_win = ladder ? VF3_ARCADE_ROUNDS : versus_rounds;
+            fight.round_time_frames = ladder ? vf3_settings_seconds(&settings.settings) * 60u : versus_round_frames;
+            fight.rounds_to_win = ladder ? (uint8_t)settings.settings.value[VF3_SET_MATCH_POINT] : versus_rounds;
+            if (ladder && retail.core) {
+                fight.health_limit = vf3_settings_health(&settings.settings, 0);
+                fight.cpu_health_limit = vf3_settings_health(&settings.settings, 1);
+                retail.difficulty = (uint8_t)settings.settings.value[VF3_SET_DIFFICULTY];
+                retail.options = (vf3_retail_options){
+                    { (uint16_t)fight.health_limit, (uint16_t)fight.cpu_health_limit },
+                    (uint8_t)settings.settings.value[VF3_SET_TIME_LIMIT],
+                    (uint8_t)settings.settings.value[VF3_SET_RECOVERY]
+                };
+            }
             fight.phase = VF3_NATIVE_TITLE;
             fight.start_down = 0;
             vf3_native_fight_step_with_contact(&fight, VF3_NATIVE_START, NULL, NULL);
@@ -2044,6 +2070,13 @@ int main(int argc, char **argv)
             if (!vf3_port_select_draw(&select, renderer, &pack, &fighter_raster, hud_font,
                                       WIDTH, HEIGHT)) {
                 fprintf(stderr, "vf3port: cannot draw character selection: %s\n", SDL_GetError());
+                goto done_sdl;
+            }
+            goto present_frame;
+        }
+        if (settings.active) {
+            if (!vf3_port_settings_draw(&settings, renderer, hud_font, WIDTH, HEIGHT)) {
+                fprintf(stderr, "vf3port: cannot draw the options: %s\n", SDL_GetError());
                 goto done_sdl;
             }
             goto present_frame;
@@ -2407,6 +2440,7 @@ done_sdl:
     vf3_port_sprites_free(&title_sprites);
     vf3_port_title_card_free(&title_card);
     vf3_port_select_free(&select);
+    vf3_port_settings_free(&settings);
     vf3_fighter_view_free(&stage_environment);
     vf3_fighter_view_free(&fight_arena);
     for (unsigned slot = 0; slot < SDL_arraysize(fight_costumes); ++slot)

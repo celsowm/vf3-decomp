@@ -197,6 +197,7 @@ add_library(vf3nativeview STATIC
     src/native/retail_motion.c
     src/native/retail_cpu.c
     src/native/arcade.c
+    src/native/settings.c
     src/native/pair_flags.c
     src/native/body_push.c
     src/native/fight_push.c
@@ -452,7 +453,8 @@ if (VF3_NATIVE_PORT)
         src/host/native_port_presentation.c
         src/host/native_port_retail.c src/host/native_port_movelist.c
         src/host/native_port_hud.c src/host/native_port_sprites.c
-        src/host/native_port_title_card.c src/host/native_port_menu.c src/host/native_port_select.c)
+        src/host/native_port_title_card.c src/host/native_port_menu.c src/host/native_port_select.c
+        src/host/native_port_settings.c)
     target_link_libraries(vf3port PRIVATE vf3retailfight vf3nativeview vf3assetpack vf3dtpkplayer)
     if (VF3_UPSCALED_HUD)
         # Two pages of https://imgur.com/a/e9Q68i3.  The game's own pages stay in
@@ -665,6 +667,10 @@ file(GLOB VF3_RETAIL_SOURCES CONFIGURE_DEPENDS src/native/retail/*.c)
 add_library(vf3retailfight STATIC ${VF3_RETAIL_SOURCES})
 target_include_directories(vf3retailfight PUBLIC src/native src/native/retail)
 target_link_libraries(vf3retailfight PUBLIC vf3nativeview vf3nativegame)
+
+add_executable(settings_test tests/settings_test.c)
+target_include_directories(settings_test PRIVATE src/native)
+target_link_libraries(settings_test PRIVATE vf3nativeview)
 
 # The disc's move list and the names kept for it: move_list_test extract/gamedata
 add_executable(move_list_test tests/move_list_test.c)

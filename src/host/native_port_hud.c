@@ -297,13 +297,18 @@ static const SDL_FRect say_ready = {360, 0, 128, 64}, say_game_over = {288, 128,
     say_ring_out = {0, 64, 312, 64}, say_time_up = {312, 64, 200, 64},
     say_you_win = {0, 176, 176, 48}, say_you = {0, 176, 80, 48}, say_lose = {176, 176, 104, 48};
 
+static int cpu_limit(const vf3_native_fight *fight)
+{
+    return fight->cpu_health_limit ? fight->cpu_health_limit : fight->health_limit;
+}
+
 static void round_result(const hud_view *hud, const vf3_native_fight *fight)
 {
     /* Normal English result branch of 0x8C07EC92. The draw branch
      * supplies its own cell and cursor at 0x8C07E984. */
     switch (fight->round_result) {
     case VF3_NATIVE_RESULT_KNOCKOUT:
-        if (SDL_max(fight->player.health, fight->cpu.health) >= fight->health_limit)
+        if (fight->player.health >= fight->health_limit || fight->cpu.health >= cpu_limit(fight))
             tile(hud, 128, 240, say_excellent);
         else
             tile(hud, 208, 192, say_knockout);
@@ -338,15 +343,19 @@ static void status(const hud_view *hud, SDL_Texture *font, const vf3_native_figh
 {
     const float wider = 8.0f * (float)(segments - LIFE_SEGMENTS);
     life(hud, segments, fight->player.health, fight->health_limit, false);
-    life(hud, segments, fight->cpu.health, fight->health_limit, true);
+    life(hud, segments, fight->cpu.health, cpu_limit(fight), true);
     tile(hud, 216, 16, (SDL_FRect){120, 360, 64, 40}); /* 0x4126, 0x8C080BB6 */
     hud_view timer = *hud;
     timer.atlas = font;
     timer.side = timer.page = FONT_SIDE;
-    seconds = SDL_min(seconds, 99u);
-    /* 0x8C080C16 submits cursors 0x1b8 and 0x1bc under font 0x4003. */
-    tile(&timer, 224, 24, (SDL_FRect){16.0f * (seconds / 10u), 40, 16, 24});
-    tile(&timer, 240, 24, (SDL_FRect){16.0f * (seconds % 10u), 40, 16, 24});
+    if (fight->round_time_frames >= 1000u * 60u) { /* no time limit: the sign, cell 0x429E */
+        tile(&timer, 232, 24, (SDL_FRect){224, 136, 32, 24});
+    } else {
+        seconds = SDL_min(seconds, 99u);
+        /* 0x8C080C16 submits cursors 0x1b8 and 0x1bc under font 0x4003. */
+        tile(&timer, 224, 24, (SDL_FRect){16.0f * (seconds / 10u), 40, 16, 24});
+        tile(&timer, 240, 24, (SDL_FRect){16.0f * (seconds % 10u), 40, 16, 24});
+    }
     if (names[0].w > 0)
         tile(hud, 16.0f - wider, 56, names[0]);
     if (names[1].w > 0)

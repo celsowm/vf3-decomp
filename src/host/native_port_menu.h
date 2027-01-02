@@ -14,7 +14,7 @@ typedef struct {
     bool unavailable;
 } vf3_port_menu;
 
-/* Returns true when Normal Mode opens character selection. */
+/* Returns true when `mode` was chosen and has a screen to open. */
 bool vf3_port_menu_step(vf3_port_menu *menu, uint32_t pressed);
 bool vf3_port_menu_draw(const vf3_port_menu *menu, SDL_Renderer *renderer,
                         SDL_Texture *title, SDL_Texture *font, int width, int height);

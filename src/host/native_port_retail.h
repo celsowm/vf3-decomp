@@ -17,6 +17,7 @@ typedef struct {
     vf3_retail_opponent cpu;
     vf3_retail_view now[2], before[2];
     uint8_t kinds[2], costumes[2], difficulty;
+    vf3_retail_options options;
     int8_t rank;             /* the fight of the ladder, from 1 */
     bool decided;
     uint32_t sounds[16];     /* asked for in the last frame */

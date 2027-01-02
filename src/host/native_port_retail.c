@@ -5,7 +5,7 @@
 #include "fight_camera.h"
 #include "matrix.h"
 
-enum { NORMAL_DIFFICULTY = 2, HIPS = 11, LEFT_FOOT = 14, RIGHT_FOOT = 17, HEAD = 1, WAIST = 10 };
+enum { NORMAL_DIFFICULTY = 1, HIPS = 11, LEFT_FOOT = 14, RIGHT_FOOT = 17, HEAD = 1, WAIST = 10 };
 #define IN_THE_AIR 0x20000000u
 
 static void keep_sound(void *user, uint32_t number)
@@ -19,7 +19,8 @@ static void keep_sound(void *user, uint32_t number)
 
 bool vf3_port_retail_open(vf3_port_retail *retail, const void *program, size_t size)
 {
-    *retail = (vf3_port_retail){ .program = { program, size }, .difficulty = NORMAL_DIFFICULTY };
+    *retail = (vf3_port_retail){ .program = { program, size }, .difficulty = NORMAL_DIFFICULTY,
+                                 .options = { { VF3_RETAIL_HEALTH, VF3_RETAIL_HEALTH }, 1, 0 } };
     if (program && size) retail->core = vf3_retail_fight_create();
     if (retail->core) vf3_retail_fight_sounds(retail->core, keep_sound, retail);
     return retail->core != NULL;
@@ -97,6 +98,7 @@ bool vf3_port_retail_begin(vf3_port_retail *retail, const vf3_port_retail_match 
     memcpy(retail->kinds, match->kinds, sizeof retail->kinds);
     memcpy(retail->costumes, match->costumes, sizeof retail->costumes);
     retail->rank = match->rank;
+    vf3_retail_fight_set(retail->core, &retail->options);
     vf3_retail_fight_rafts(retail->core, terrain->platforms);
     begin_round(retail, fight);
     return true;

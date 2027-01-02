@@ -67,7 +67,8 @@ static void reset_round(vf3_native_fight *fight)
     fight->hitstop_remaining = 0;
     /* ST01 actors open one world unit to either side of the centerline. */
     reset_round_fighter(&fight->player, 0.5f - 1.0f / VF3_NATIVE_RING_SCENE_WIDTH, 1, fight->health_limit);
-    reset_round_fighter(&fight->cpu, 0.5f + 1.0f / VF3_NATIVE_RING_SCENE_WIDTH, -1, fight->health_limit);
+    reset_round_fighter(&fight->cpu, 0.5f + 1.0f / VF3_NATIVE_RING_SCENE_WIDTH, -1,
+                        fight->cpu_health_limit ? fight->cpu_health_limit : fight->health_limit);
     fight->timer_frames = fight->round_time_frames;
     fight->phase_frames = 0;
     fight->cpu_think_frames = 0;

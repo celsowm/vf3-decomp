@@ -29,6 +29,7 @@ struct vf3_retail_fight {
     size_t mothead_size;
     vf3_move_env input;
     unsigned ticks; /* of the whole round */
+    uint16_t health[2];
     int winner;
     unsigned choice;
     bool celebrated;
@@ -43,6 +44,7 @@ vf3_retail_fight *vf3_retail_fight_create(void)
     if (!fight) return NULL;
     fight->g.ram = calloc(1, VF3_RAM_SIZE);
     fight->winner = -1;
+    fight->health[0] = fight->health[1] = VF3_RETAIL_HEALTH;
     if (fight->g.ram) return fight;
     free(fight);
     return NULL;
@@ -112,7 +114,7 @@ bool vf3_retail_fight_load(vf3_retail_fight *fight, const vf3_retail_files *file
 }
 
 /* 0x0C0C7E1C without the loading it starts. */
-static void place(vf3_retail *g, unsigned side, uint32_t character, uint32_t costume)
+static void place(vf3_retail *g, unsigned side, uint32_t character, uint32_t costume, uint32_t health)
 {
     const uint32_t f = vf3_retail_fighter(side);
     /* One unit from the middle, facing it, along the stage's own line. */
@@ -133,11 +135,19 @@ static void place(vf3_retail *g, unsigned side, uint32_t character, uint32_t cos
     w8(g, f + F_COSTUME, costume);
     w8(g, f + F_CHARACTER, character);
     w32(g, f + 0x1BB8u, 0x80000000u >> character);
-    w16(g, f + 0xFFAu, VF3_RETAIL_HEALTH);
-    w16(g, f + F_HEALTH, VF3_RETAIL_HEALTH);
+    w16(g, f + 0xFFAu, health);
+    w16(g, f + F_HEALTH, health);
     w8(g, f + 0x23A6u, character);
     w32(g, f + F_RING, 4);                /* stands inside the ring */
     w32(g, f + F_MARKS, 0x10000000u);     /* forget the input history */
+}
+
+void vf3_retail_fight_set(vf3_retail_fight *fight, const vf3_retail_options *options)
+{
+    fight->health[0] = options->health[0];
+    fight->health[1] = options->health[1];
+    w16(&fight->g, ROUND_OPTION, options->time_limit);
+    w8(&fight->g, 0x0C11E518u, options->recovery);
 }
 
 void vf3_retail_fight_round(vf3_retail_fight *fight, const uint8_t kinds[2],
@@ -154,8 +164,8 @@ void vf3_retail_fight_round(vf3_retail_fight *fight, const uint8_t kinds[2],
     w32(g, 0x0C29BB64u, 0); /* nobody speaks */
     w32(g, G_CLOCK, ticks);
     fight->ticks = ticks;
-    place(g, 0, kinds[0], costumes[0]);
-    place(g, 1, kinds[1], costumes[1]);
+    place(g, 0, kinds[0], costumes[0], fight->health[0]);
+    place(g, 1, kinds[1], costumes[1], fight->health[1]);
     create_fighter(g, FIGHTER_A);
     create_fighter(g, FIGHTER_B);
     begin_contact(g, u32(g, 0x0C29BBA0u));
