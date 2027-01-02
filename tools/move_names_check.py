@@ -189,6 +189,10 @@ const char *vf3_move_name(unsigned fighter, uint16_t motion)
 """
 
 
+# The same attack begun with the other foot forward has a motion of its own.
+OTHER_FOOT = {"Akira": {0x62F: 0x62E}}
+
+
 def write_names(path, found):
     """found: {fighter: [(row, verdict, motion)]}"""
     out, table = [HEADER], []
@@ -203,6 +207,9 @@ def write_names(path, found):
                 # "(near)" and "(far)" only differ in the damage.
                 text = re.sub(r" *\((near|far)\)", "", row["name"])
                 best[motion] = rank, verdict, text
+        for motion, same in OTHER_FOOT.get(move_list.NAMES[fighter], {}).items():
+            if same in best:
+                best.setdefault(motion, best[same])
         name = move_list.NAMES[fighter].lower().replace("-", "_")
         out.append("static const named %s[] = {\n" % name)
         for motion, (_, verdict, text) in sorted(best.items()):

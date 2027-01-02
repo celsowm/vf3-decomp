@@ -309,6 +309,23 @@ static bool held_motion(const walk *w, const tested *t, uint16_t motion)
     return heavy == (w->fighter == TAKA);
 }
 
+/* Instruction 33 wants the fighter off the ground, and the scripts are asked
+ * about a high jump (context 1) while it still crouches for it.  The game
+ * never starts what such a request names. */
+static bool too_early(uint8_t opcode, const tested *t)
+{
+    return opcode == 0x33 && t->pad >= 0 && t->pad >> 8 == 1;
+}
+
+/* A way that waits for a frame and then requests cannot fail, so the
+ * alternative kept for it is never taken. */
+static bool cannot_fail(const walk *w, uint32_t pc)
+{
+    enum { WAIT = 0x0F, REQUEST_NOW = 0x02 };
+    return read_bytes(w, pc, 1) == WAIT &&
+           read_bytes(w, pc + instructions[WAIT].length, 1) == REQUEST_NOW;
+}
+
 static void visit(walk *w, uint32_t pc, tested code, uint64_t tests, uint64_t before, unsigned depth)
 {
     vf3_move *now = &w->now;
@@ -327,7 +344,7 @@ static void visit(walk *w, uint32_t pc, tested code, uint64_t tests, uint64_t be
         switch ((flow)in->flow) {
         case STOP: return;
         case REQUEST:
-            if (in->length == 5) found(w, last, code.pad);
+            if (in->length == 5 && !too_early(opcode, &code)) found(w, last, code.pad);
             return;
         case MAYBE: /* 4E only against some fighters, 53 only by some */
             if (opcode == 0x4E) step->against = operand;
@@ -346,6 +363,7 @@ static void visit(walk *w, uint32_t pc, tested code, uint64_t tests, uint64_t be
         case PUSH:
             visit(w, next, code, tests, before, depth + 1u);
             *step = saved;
+            if (cannot_fail(w, next)) return;
             pc = last;
             continue;
         case FOLLOW_UP:

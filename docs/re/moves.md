@@ -108,3 +108,15 @@ is Pai's 676.  As a Pai CPU against an idle player, over three matches and
 part of a fourth, the port drew back+K twice: 676 came out once, and the other
 time the third punch had already won the round.  The port has only the 676
 string, so after the other sequences nothing follows the third punch.
+
+## Requests the game never grants
+
+Two kinds of request are in the scripts but never start their motion, so the
+list leaves them out (`too_early` and `cannot_fail` in `move_list.c`):
+
+- `0FC`, in ten scripts, is asked with instruction `33`, which wants the
+  fighter off the ground, for a high jump (codes `1xx`), which is asked while it
+  still crouches for the jump. The attack of that command is `144` (`024` for
+  Akira), with the same start-up.
+- `2E9` of Aoi is the alternative of a way that waits for a frame (`0F`) and then
+  requests `A50`. Waiting cannot fail, so the alternative is never taken.

@@ -3,12 +3,14 @@
  *   retail_moves_test ASSETS [FIGHTER|all [OPPONENT|all [TRIES [check]]]]
  *
  * For each motion of the move list it plays the command, in many situations
- * and timings, until the readable fight starts that motion.  With "check", the
+ * and timings, until the readable fight starts that motion; the rare ones have
+ * their pads written down in retail_moves_known.h.  With "check", the
  * pads that did it are then played on the original program as well, and both
  * fighters are compared after every frame until the move is over. */
 #include "retail/move_list.h"
 #include "retail_bench.h"
 #include "retail_shadow.h"
+#include "retail_moves_known.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,7 +18,7 @@
 
 enum { MOVES = 256, WAYS = 48, LENGTH = BENCH_LENGTH, AFTER = 70, FLAGS = 0x48, FLAGS2 = 0x4C,
        RANGE = 0x50, SEEN_RANGE = 0x13B8, OPEN_RING = 8, WALLED = 4, /* stages */
-       SHUN = 8, SITUATIONS = 128, KEPT = 16, LATEST_START = 380 };
+       SHUN = 8, DURAL = 9, SITUATIONS = 128, KEPT = 16, LATEST_START = 380 };
 /* ---- writing pads ------------------------------------------------------- */
 
 static void hold(recording *r, unsigned side, unsigned *at, uint8_t pad, unsigned frames)
@@ -137,6 +139,33 @@ static void note(repertoire *own, const recording *r, unsigned frame, uint16_t m
     }
 }
 
+/* One round; notes the moves and situations it came by. */
+static void play(bench *b, repertoire *own, const recording *r)
+{
+    bench_restart(b, r);
+    const uint8_t *ram = vf3_retail_fight_memory(b->fight)->ram;
+    const uint32_t f = vf3_retail_fighter(0);
+    uint32_t last[4] = { 0 };
+    uint16_t last_motion = 0;
+    for (unsigned i = 0; i < r->count; ++i) {
+        const uint8_t pads[2] = { r->pads[0][i], r->pads[1][i] };
+        vf3_retail_fight_step(b->fight, pads);
+        const uint16_t motion = (uint16_t)bench_word(ram, f + BENCH_MOTION);
+        const uint32_t now[4] = { bench_word(ram, f + RANGE), bench_word(ram, f + SEEN_RANGE),
+                                  bench_word(ram, f + FLAGS2), bench_word(ram, vf3_retail_fighter(1) + FLAGS) };
+        if (motion != last_motion) note(own, r, i + 1u, motion);
+        last_motion = motion;
+        for (unsigned w = 0; w < 4u; ++w) {
+            for (uint32_t fresh = now[w] & ~last[w]; fresh && i < LATEST_START; fresh &= fresh - 1u) {
+                unsigned bit = 0;
+                while (!(fresh >> bit & 1u)) ++bit;
+                keep_situation(b, r, i + 1u, 32u * w + 31u - bit);
+            }
+            last[w] = now[w];
+        }
+    }
+}
+
 static void attempt(bench *b, repertoire *own, const repertoire *other, const vf3_move *way)
 {
     static recording r;
@@ -156,7 +185,7 @@ static void attempt(bench *b, repertoire *own, const repertoire *other, const vf
     } else {
         /* Walk, perhaps fight a little, then the command. */
         const bool away = way->steps[0].farther > 0 || (way->steps[0].running && shadow_random(&b->seed, 2));
-        if (b->kinds[0] == SHUN) r.drinks = (uint8_t)shadow_random(&b->seed, 41);
+        if (b->kinds[0] == SHUN || b->kinds[0] == DURAL) r.drinks = (uint8_t)shadow_random(&b->seed, 41);
         if (b->files.stage == WALLED) r.shift = (float)shadow_random(&b->seed, 500) / 100.0f;
         hold(&r, 0, &at, !away && shadow_random(&b->seed, 4) ? VF3_PAD_RIGHT : VF3_PAD_LEFT,
              away ? 60u + shadow_random(&b->seed, 160) : shadow_random(&b->seed, 90));
@@ -186,28 +215,7 @@ static void attempt(bench *b, repertoire *own, const repertoire *other, const vf
             hold(&r, 1, &there, stances[shadow_random(&b->seed, sizeof stances)],
                  20u + shadow_random(&b->seed, 200));
     }
-    bench_restart(b, &r);
-    const uint8_t *ram = vf3_retail_fight_memory(b->fight)->ram;
-    const uint32_t f = vf3_retail_fighter(0);
-    uint32_t last[4] = { 0 };
-    uint16_t last_motion = 0;
-    for (unsigned i = 0; i < r.count; ++i) {
-        const uint8_t pads[2] = { r.pads[0][i], r.pads[1][i] };
-        vf3_retail_fight_step(b->fight, pads);
-        const uint16_t motion = (uint16_t)bench_word(ram, f + BENCH_MOTION);
-        const uint32_t now[4] = { bench_word(ram, f + RANGE), bench_word(ram, f + SEEN_RANGE),
-                                  bench_word(ram, f + FLAGS2), bench_word(ram, vf3_retail_fighter(1) + FLAGS) };
-        if (motion != last_motion) note(own, &r, i + 1u, motion);
-        last_motion = motion;
-        for (unsigned w = 0; w < 4u; ++w) {
-            for (uint32_t fresh = now[w] & ~last[w]; fresh && i < LATEST_START; fresh &= fresh - 1u) {
-                unsigned bit = 0;
-                while (!(fresh >> bit & 1u)) ++bit;
-                keep_situation(b, &r, i + 1u, 32u * w + 31u - bit);
-            }
-            last[w] = now[w];
-        }
-    }
+    play(b, own, &r);
 }
 
 /* ---- */
@@ -263,6 +271,60 @@ static int against(bench *b, const char *assets, unsigned fighter, unsigned oppo
     return wrong;
 }
 
+/* "PAD*FRAMES PAD*FRAMES ...", the pads in hexadecimal. */
+static unsigned read_pads(const char *text, uint8_t *pads)
+{
+    unsigned at = 0;
+    while (*text) {
+        char *end;
+        const uint8_t pad = (uint8_t)strtoul(text, &end, 16);
+        if (*end != '*') break;
+        for (unsigned long n = strtoul(end + 1, &end, 10); n && at < LENGTH; --n) pads[at++] = pad;
+        text = end;
+    }
+    return at;
+}
+
+/* Plays the written pads; returns how many differ, or -1. */
+static int known(bench *b, const char *assets, unsigned fighter, int opponent, bool original, repertoire *own)
+{
+    static recording r;
+    bool had[MOVES];
+    int wrong = 0;
+    for (unsigned k = 0; k < sizeof known_ways / sizeof known_ways[0]; ++k) {
+        const known_way *way = &known_ways[k];
+        if (way->fighter != fighter || (opponent >= 0 && way->opponent != (unsigned)opponent)) continue;
+        if (!bench_open_pair(b, assets, fighter, way->opponent, way->stage, original)) return -1;
+        memset(&r, 0, sizeof r);
+        r.shift = way->shift;
+        r.drinks = way->drinks;
+        const unsigned a = read_pads(way->pads[0], r.pads[0]), c = read_pads(way->pads[1], r.pads[1]);
+        r.count = (a > c ? a : c) + AFTER;
+        if (r.count > LENGTH) r.count = LENGTH;
+        for (int i = 0; i < own->count; ++i) had[i] = own->done[i].at != 0;
+        play(b, own, &r);
+        for (int i = 0; i < own->count; ++i) {
+            if (own->moves[i].motion != way->motion) { /* only its own move counts, as only that is compared */
+                if (own->done[i].at && !had[i]) {
+                    own->done[i].at = 0;
+                    --own->found;
+                }
+                continue;
+            }
+            if (!own->done[i].at) {
+                printf("    %03X %s: the written pads do not start it\n", way->motion,
+                       move_name(fighter, &own->moves[i]));
+                ++wrong;
+            } else if (original && bench_check(b, &own->done[i], own->done[i].at + AFTER,
+                                               move_name(fighter, &own->moves[i]), way->motion)) {
+                ++wrong;
+            }
+        }
+        bench_close_pair(b, original);
+    }
+    return wrong;
+}
+
 static int test(bench *b, const char *assets, unsigned fighter, int opponent, unsigned tries,
                 bool original)
 {
@@ -272,6 +334,8 @@ static int test(bench *b, const char *assets, unsigned fighter, int opponent, un
     static repertoire own;
     int wrong = 0;
     if (!open_moves(b, fighter, &own)) return 1;
+    wrong = known(b, assets, fighter, opponent, original, &own);
+    if (wrong < 0) return 1;
     for (unsigned i = 0; i < sizeof order && own.found < own.count; ++i) {
         const unsigned other = opponent < 0 ? order[i] : (unsigned)opponent;
         const int bad = against(b, assets, fighter, other, i == 2 || i == 3 || (i > 4 && i % 2) ? WALLED : OPEN_RING,

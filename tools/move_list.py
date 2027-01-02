@@ -333,6 +333,10 @@ class Moves:
             return
         if kind == REQUEST or kind == MAYBE:
             motion = image.u32(pc + offsets[0]) if offsets else None
+            # 33 wants the fighter off the ground; about a high jump (0x1xx)
+            # the scripts are asked while it still crouches for it.
+            if op == 0x33 and code.pad is not None and code.pad >> 8 == 1:
+                return
             extra = ()
             if op in (0x4E, 0x53):
                 mask = image.u32(pc + 1)
@@ -343,7 +347,10 @@ class Moves:
                 todo.append((after, code, tests, before))
             return
         if kind == PUSH:
-            todo.append((image.u32(pc + 1), code, tests, before))
+            # Waiting for a frame (0f) and then requesting cannot fail: the
+            # alternative is never taken.
+            if (image.u8(after), image.u8(after + 5)) != (0x0F, 0x02):
+                todo.append((image.u32(pc + 1), code, tests, before))
             todo.append((after, code, tests, before))
             return
         if kind == SCRIPT:
