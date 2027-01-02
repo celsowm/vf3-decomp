@@ -92,6 +92,10 @@ bool vf3_port_costume_draw(SDL_Renderer *renderer, title_costume_view *view,
 bool vf3_port_costume_draw_hands(SDL_Renderer *renderer, vf3_fighter_view *body,
     const vf3_native_fighter *fighter, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
     vf3_stage_projection root, const vf3_native_hand_blend hands[2]);
+/* One piece that hangs from the fighter, by the program's number. */
+bool vf3_port_costume_draw_piece(SDL_Renderer *renderer, title_costume_view *view, unsigned costume,
+    const vf3_native_fighter *fighter, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
+    vf3_stage_projection root, uint32_t model, const float matrix[16]);
 bool vf3_port_draw_fight_headwear(SDL_Renderer *renderer, vf3_fighter_view *head, unsigned costume,
     const vf3_native_fighter *fighter, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
     vf3_stage_projection root);

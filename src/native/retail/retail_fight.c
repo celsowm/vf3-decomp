@@ -2,6 +2,7 @@
 #include "retail_fight.h"
 
 #include "fighter_core.h"
+#include "fighter_hair.h"
 #include "move_task.h"
 
 #include <stdlib.h>
@@ -110,6 +111,7 @@ bool vf3_retail_fight_load(vf3_retail_fight *fight, const vf3_retail_files *file
     w32(g, G_MODE, MODE_NORMAL);
     w32(g, G_GRAVITY, GRAVITY);
     w32(g, 0x0C29BD74u, 1);
+    w32(g, 0x0C29BB60u, 1); /* this version's long ponytails, set when it starts */
 
     const uint32_t stage = files->stage & 15u, record = STAGE_RECORDS + 0x40u * stage;
     w8(g, G_STAGE, stage);
@@ -192,6 +194,9 @@ void vf3_retail_fight_round(vf3_retail_fight *fight, const uint8_t kinds[2],
     create_fighter(g, FIGHTER_A);
     create_fighter(g, FIGHTER_B);
     begin_contact(g, u32(g, 0x0C29BBA0u));
+    hair_begin(g, FIGHTER_A, 0);
+    hair_begin(g, FIGHTER_B, 0);
+    hair_step(g);
     fight_float_end(last);
 }
 
@@ -290,6 +295,7 @@ void vf3_retail_fight_step(vf3_retail_fight *fight, const uint8_t pads[2])
     run_pair(g);
     move_hands(g, FIGHTER_A);
     move_hands(g, FIGHTER_B);
+    hair_step(g);
     if (runs) w32(g, G_CLOCK, u32(g, G_CLOCK) - 1u);
     fight_float_end(last);
 }
@@ -301,6 +307,29 @@ static uint8_t face_slot(const vf3_retail *g, uint32_t f)
     for (uint32_t i = 0; i < 4u; ++i)
         if (face == u16(g, table + 0x2Au + 2u * i)) return (uint8_t)(4u + i);
     return 1;
+}
+
+typedef struct {
+    vf3_retail_piece *pieces;
+    unsigned count;
+} piece_list;
+
+static void keep_piece(void *user, uint32_t model, const float matrix[16])
+{
+    piece_list *list = user;
+    if (list->count == VF3_RETAIL_PIECES) return;
+    vf3_retail_piece *piece = &list->pieces[list->count++];
+    piece->model = model;
+    memcpy(piece->matrix, matrix, sizeof piece->matrix);
+}
+
+unsigned vf3_retail_fight_pieces(vf3_retail_fight *fight, unsigned side,
+                                 vf3_retail_piece pieces[VF3_RETAIL_PIECES])
+{
+    piece_list list = { pieces, 0 };
+    hair_draw(&fight->g, vf3_retail_fighter(side), keep_piece, &list);
+    accessories_draw(&fight->g, vf3_retail_fighter(side), keep_piece, &list);
+    return list.count;
 }
 
 void vf3_retail_fight_view(const vf3_retail_fight *fight, unsigned side, vf3_retail_view *view)

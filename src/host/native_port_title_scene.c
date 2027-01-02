@@ -1,5 +1,6 @@
 /* Opening camera, motion sequencing and fighter drawing. */
 #include "native_port_title.h"
+#include "retail/fighter_pieces.h"
 #include "pol.h"
 #include "pose_data.h"
 #include "pvr_texture.h"
@@ -73,6 +74,22 @@ static bool draw_title_slot(SDL_Renderer *renderer, vf3_fighter_view *view, uint
         return model->mesh_count > 0 || !required;
     }
     return !required;
+}
+
+bool vf3_port_costume_draw_piece(SDL_Renderer *renderer, title_costume_view *view, unsigned costume,
+    const vf3_native_fighter *fighter, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
+    vf3_stage_projection root, uint32_t model, const float matrix[16])
+{
+    vf3_fighter_piece piece;
+    float joint[16];
+    if (!vf3_fighter_piece_find(costume, model, &piece))
+        return SDL_SetError("costume %u has no piece 0x%x", costume, (unsigned)model);
+    memcpy(joint, matrices[1], sizeof joint);
+    memcpy(matrices[1], matrix, sizeof joint);
+    const bool drawn = draw_title_slot(renderer, piece.head ? &view->head : &view->body, piece.slot,
+                                       fighter, matrices, 1, root, true);
+    memcpy(matrices[1], joint, sizeof joint);
+    return drawn || SDL_SetError("slot %u of costume %u is empty", piece.slot, costume);
 }
 
 bool vf3_port_draw_fight_headwear(SDL_Renderer *renderer, vf3_fighter_view *head, unsigned costume,

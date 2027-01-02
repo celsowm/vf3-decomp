@@ -50,6 +50,13 @@ typedef struct {
     bool down, out; /* lost by health, by leaving the ring */
 } vf3_retail_view;
 
+/* A piece that hangs from a fighter, by the program's number (fighter_pieces.h). */
+typedef struct {
+    uint32_t model;
+    float matrix[16]; /* in the world */
+} vf3_retail_piece;
+enum { VF3_RETAIL_PIECES = 160 };
+
 typedef struct vf3_retail_fight vf3_retail_fight;
 
 vf3_retail_fight *vf3_retail_fight_create(void);
@@ -95,6 +102,9 @@ void vf3_retail_fight_rafts(vf3_retail_fight *fight,
 void vf3_retail_fight_decide(vf3_retail_fight *fight, int winner, unsigned choice);
 
 void vf3_retail_fight_view(const vf3_retail_fight *fight, unsigned side, vf3_retail_view *view);
+/* Hair, braids, sashes, hats, masks: how many, at most VF3_RETAIL_PIECES. */
+unsigned vf3_retail_fight_pieces(vf3_retail_fight *fight, unsigned side,
+                                 vf3_retail_piece pieces[VF3_RETAIL_PIECES]);
 
 /* The memory and a fighter's record in it, for the CPU player and the tests. */
 vf3_retail *vf3_retail_fight_memory(vf3_retail_fight *fight);

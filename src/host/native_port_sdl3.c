@@ -2631,11 +2631,17 @@ int main(int argc, char **argv)
                 fighter_raster.actor_depth = root.depth;
                 if (!vf3_port_costume_draw(renderer, assets->view, assets->desc->costume, &fighter,
                         joints, root, shown->face, gaze[actor], true) ||
-                    !vf3_port_draw_fight_headwear(renderer, &assets->view->head, assets->desc->costume,
-                                                  &fighter, joints, root) ||
                     !vf3_port_costume_draw_hands(renderer, &assets->view->body, &fighter, joints, root,
                                                  shown->hands)) {
                     fprintf(stderr, "vf3port: cannot assemble %s\n", assets->desc->label);
+                    goto done_sdl;
+                }
+                vf3_retail_piece piece;
+                for (unsigned i = 0; vf3_port_retail_piece(&retail, actor, i, render_alpha, &piece); ++i) {
+                    if (vf3_port_costume_draw_piece(renderer, assets->view, assets->desc->costume, &fighter,
+                                                    joints, root, piece.model, piece.matrix))
+                        continue;
+                    fprintf(stderr, "vf3port: %s: %s\n", assets->desc->label, SDL_GetError());
                     goto done_sdl;
                 }
             }

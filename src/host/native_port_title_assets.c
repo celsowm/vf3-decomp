@@ -43,8 +43,8 @@ const title_costume title_costumes[TITLE_COSTUME_COUNT] = {
     [20] = {"WO2", 7,  0, 50, 0x5c8},
     [21] = {"SU2", 8,  3, 50, 0x177},
     [22] = {"DU2", 9,  0, TITLE_DURAL_BODY_START, 0x41a},
-    [23] = {"AI2", 11, 0, 64, 0x2a9},
-    [24] = {"TO2", 10, 0, 50, 0x40c},
+    [23] = {"TO2", 10, 0, 50, 0x40c},
+    [24] = {"AI2", 11, 0, 64, 0x2a9},
     [25] = {"RI2", 12, 0, 50, 0x70c},
 };
 static const uint32_t title_cast_mask =

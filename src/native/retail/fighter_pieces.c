@@ -1,0 +1,58 @@
+#include "fighter_pieces.h"
+
+#include <stddef.h>
+
+enum { BODY, HEAD };
+
+/* `count` pieces in a row, from this number and this slot.  These are the
+ * numbers that the program's routines at 0x0C10DEF0 give to the slots, for the
+ * pieces that the strands and the accessories ask for. */
+typedef struct { uint16_t model; uint8_t slot, count, file; } run;
+
+static const run runs[VF3_COSTUME_COUNT][18] = {
+    [0] = {{0x228, 17, 4, HEAD}, {0x990, 63, 1, BODY}, {0x994, 64, 2, BODY}},
+    [1] = {{0x401, 17, 1, HEAD}, {0x402, 19, 1, HEAD}, {0x404, 22, 9, HEAD}, {0x40D, 18, 1, HEAD},
+            {0x40E, 31, 10, HEAD}, {0x418, 20, 1, HEAD}, {0x419, 41, 1, HEAD}, {0x41A, 21, 1, HEAD}},
+    [2] = {{0xADA, 41, 1, HEAD}, {0xAE9, 17, 1, HEAD}, {0xAED, 18, 1, HEAD}, {0xAEF, 19, 2, HEAD},
+            {0xAF3, 21, 1, HEAD}, {0xB01, 22, 8, HEAD}, {0xB0A, 30, 2, HEAD}, {0xB0D, 32, 5, HEAD},
+            {0xB19, 37, 4, HEAD}},
+    [3] = {{0x629, 17, 4, HEAD}, {0x652, 21, 1, HEAD}, {0x65E, 63, 4, BODY}},
+    [4] = {{0x730, 17, 2, HEAD}},
+    [5] = {{0x50B, 63, 2, BODY}, {0x517, 17, 1, HEAD}, {0x519, 18, 1, HEAD}},
+    [6] = {{0x827, 19, 1, HEAD}, {0x835, 17, 2, HEAD}},
+    [7] = {{0xE65, 63, 1, BODY}, {0xE74, 17, 3, HEAD}},
+    [8] = {{0xC2D, 26, 1, HEAD}, {0xC45, 17, 3, HEAD}, {0xC4A, 20, 2, HEAD}, {0xC4D, 22, 1, HEAD},
+            {0xC50, 23, 2, HEAD}, {0xC53, 25, 1, HEAD}, {0xC7B, 63, 2, BODY}},
+    [11] = {{0x100, 18, 1, HEAD}, {0x102, 19, 3, HEAD}, {0x106, 22, 5, HEAD}, {0x10C, 27, 1, HEAD},
+            {0x10E, 28, 5, HEAD}, {0x114, 33, 5, HEAD}, {0x11C, 38, 1, HEAD}, {0x128, 39, 7, HEAD},
+            {0x145, 46, 3, HEAD}, {0x160, 77, 2, BODY}},
+    [13] = {{0x1AA, 17, 4, HEAD}, {0x98A, 63, 1, BODY}, {0x98E, 64, 2, BODY}},
+    [14] = {{0x36B, 17, 1, HEAD}, {0x36C, 19, 1, HEAD}, {0x36E, 22, 9, HEAD}, {0x377, 18, 1, HEAD},
+            {0x378, 31, 10, HEAD}, {0x382, 20, 1, HEAD}, {0x383, 41, 1, HEAD}, {0x384, 21, 1, HEAD}},
+    [15] = {{0xA15, 57, 1, HEAD}, {0xA19, 63, 2, BODY}, {0xA26, 66, 4, BODY}, {0xA2A, 17, 28, HEAD},
+            {0xA5F, 45, 4, HEAD}, {0xA64, 49, 2, HEAD}, {0xA67, 51, 6, HEAD}},
+    [16] = {{0x59C, 17, 4, HEAD}, {0x5A1, 21, 3, HEAD}, {0x5A6, 24, 3, HEAD}, {0x5B4, 27, 2, HEAD},
+            {0x5B7, 29, 2, HEAD}, {0x5D4, 31, 1, HEAD}},
+    [17] = {{0x6B6, 17, 2, HEAD}},
+    [18] = {{0x48B, 20, 1, HEAD}, {0x48C, 19, 1, HEAD}, {0x49A, 17, 2, HEAD}},
+    [19] = {{0x7A2, 20, 3, HEAD}, {0x7A8, 23, 1, HEAD}, {0x7B4, 17, 3, HEAD}},
+    [20] = {{0xDED, 20, 1, HEAD}, {0xDEE, 63, 1, BODY}, {0xDF9, 17, 3, HEAD}},
+    [21] = {{0x353, 66, 1, BODY}, {0xB9A, 63, 1, BODY}, {0xBAE, 17, 3, HEAD}, {0xBB3, 20, 2, HEAD},
+            {0xBB6, 22, 1, HEAD}, {0xBB9, 23, 2, HEAD}, {0xBBC, 25, 1, HEAD}, {0xBE3, 64, 2, BODY}},
+    [23] = {{0xCE8, 63, 1, BODY}},
+    [24] = {{0x16, 18, 1, HEAD}, {0x18, 19, 3, HEAD}, {0x1C, 22, 5, HEAD}, {0x22, 27, 1, HEAD}, {0x24,
+            28, 5, HEAD}, {0x2A, 33, 5, HEAD}, {0x32, 38, 1, HEAD}, {0x42, 39, 1, HEAD}, {0x44, 40, 1,
+            HEAD}, {0x46, 41, 1, HEAD}, {0x48, 42, 1, HEAD}, {0x4A, 43, 1, HEAD}, {0x4C, 44, 1, HEAD},
+            {0x4E, 45, 1, HEAD}, {0x6D, 46, 3, HEAD}, {0x89, 77, 2, BODY}},
+};
+
+bool vf3_fighter_piece_find(unsigned costume, uint32_t model, vf3_fighter_piece *piece)
+{
+    if (costume >= VF3_COSTUME_COUNT) return false;
+    for (const run *at = runs[costume]; at < runs[costume] + sizeof runs[0] / sizeof runs[0][0]; ++at) {
+        if (!at->count || model < at->model || model - at->model >= at->count) continue;
+        *piece = (vf3_fighter_piece){ at->file == HEAD, (uint8_t)(at->slot + (model - at->model)) };
+        return true;
+    }
+    return false;
+}

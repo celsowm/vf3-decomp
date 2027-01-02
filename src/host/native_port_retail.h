@@ -17,6 +17,8 @@ typedef struct {
     vf3_retail_file program;
     vf3_retail_opponent cpu;
     vf3_retail_view now[2], before[2];
+    vf3_retail_piece pieces[2][VF3_RETAIL_PIECES], earlier[2][VF3_RETAIL_PIECES];
+    unsigned piece_count[2], earlier_count[2];
     uint8_t kinds[2], costumes[2], difficulty;
     vf3_retail_options options;
     int8_t rank;             /* the fight of the ladder, from 1 */
@@ -73,5 +75,8 @@ void vf3_port_retail_camera(const vf3_port_retail *retail, vf3_stage_camera *cam
 /* The joints to draw, `alpha` of the way from the last frame to this one. */
 void vf3_port_retail_pose(const vf3_port_retail *retail, unsigned side, float alpha,
                           float joints[VF3_RETAIL_JOINTS][16]);
+/* The same for one of its hanging pieces; false after the last. */
+bool vf3_port_retail_piece(const vf3_port_retail *retail, unsigned side, unsigned index, float alpha,
+                           vf3_retail_piece *piece);
 
 #endif

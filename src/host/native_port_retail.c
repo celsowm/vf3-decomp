@@ -70,8 +70,17 @@ static void publish(vf3_port_retail *retail, vf3_native_fight *fight)
 
 static void look(vf3_port_retail *retail)
 {
-    for (unsigned side = 0; side < 2; ++side)
+    for (unsigned side = 0; side < 2; ++side) {
         vf3_retail_fight_view(retail->core, side, &retail->now[side]);
+        retail->piece_count[side] = vf3_retail_fight_pieces(retail->core, side, retail->pieces[side]);
+    }
+}
+
+static void remember(vf3_port_retail *retail)
+{
+    memcpy(retail->before, retail->now, sizeof retail->before);
+    memcpy(retail->earlier, retail->pieces, sizeof retail->earlier);
+    memcpy(retail->earlier_count, retail->piece_count, sizeof retail->earlier_count);
 }
 
 static void drill(vf3_port_retail *retail, bool fresh)
@@ -100,7 +109,7 @@ static void begin_round(vf3_port_retail *retail, vf3_native_fight *fight)
     retail->outside = 0;
     fight->ready_frames = retail->training ? 0 : VF3_PORT_READY_FRAMES;
     look(retail);
-    memcpy(retail->before, retail->now, sizeof retail->before);
+    remember(retail);
     publish(retail, fight);
 }
 
@@ -167,7 +176,7 @@ void vf3_port_retail_step(vf3_port_retail *retail, vf3_native_fight *fight, uint
                           uint16_t camera_yaw)
 {
     vf3_retail_fight *core = retail->core;
-    memcpy(retail->before, retail->now, sizeof retail->before);
+    remember(retail);
     vf3_retail_fight_rafts(core, terrain->platforms);
     vf3_retail_fight_camera(core, camera_yaw);
     uint8_t pads[2] = {0};
@@ -265,4 +274,17 @@ void vf3_port_retail_pose(const vf3_port_retail *retail, unsigned side, float al
             const float from = retail->before[side].joints[i][j];
             joints[i][j] = from + (retail->now[side].joints[i][j] - from) * alpha;
         }
+}
+
+bool vf3_port_retail_piece(const vf3_port_retail *retail, unsigned side, unsigned index, float alpha,
+                           vf3_retail_piece *piece)
+{
+    if (index >= retail->piece_count[side]) return false;
+    *piece = retail->pieces[side][index];
+    const vf3_retail_piece *from = &retail->earlier[side][index];
+    /* One that has just come out has no place to come from. */
+    if (retail->earlier_count[side] != retail->piece_count[side] || from->model != piece->model) return true;
+    for (unsigned i = 0; i < 16; ++i)
+        piece->matrix[i] = from->matrix[i] + (piece->matrix[i] - from->matrix[i]) * alpha;
+    return true;
 }
