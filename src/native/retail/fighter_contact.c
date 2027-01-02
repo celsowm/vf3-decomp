@@ -1,6 +1,6 @@
 /* Where the two bodies touch each other, the ground and the walls, and how
  * they are moved apart.  Runs after both fighters had their frame. */
-#include "fighter_core.h"
+#include "fight_number.h"
 
 #include <math.h>
 
@@ -31,6 +31,7 @@ static uint32_t limb_points(const vf3_retail *g, uint32_t f)
 static void push_level(vf3_retail *g, uint32_t f)
 {
     const float x = f32(g, f + F_SHOVE_X), z = f32(g, f + F_SHOVE_Z);
+    if (STAYS(x) && STAYS(z)) return;
     wf(g, f + F_SHOVED_X, f32(g, f + F_SHOVED_X) + x);
     wf(g, f + F_SHOVED_Z, f32(g, f + F_SHOVED_Z) + z);
     for (uint32_t i = 0; i < POINTS; ++i) {
@@ -45,6 +46,7 @@ static void push(vf3_retail *g, uint32_t f)
 {
     for (uint32_t axis = 0; axis < 12u; axis += 4u) {
         const float by = f32(g, f + F_SHOVE_X + axis);
+        if (STAYS(by)) continue;
         wf(g, f + F_SHOVED_X + axis, f32(g, f + F_SHOVED_X + axis) + by);
         for (uint32_t i = 0; i < POINTS; ++i) {
             const uint32_t p = point(g, f, i) + axis;
@@ -67,6 +69,7 @@ static void move_fighter(vf3_retail *g, uint32_t f)
 {
     for (uint32_t axis = 0; axis < 12u; axis += 4u) {
         const float by = f32(g, f + F_SHOVED_X + axis);
+        if (STAYS(by)) continue;
         wf(g, f + F_X + axis, f32(g, f + F_X + axis) + by);
         for (uint32_t bone = f + 0x180u; bone != f + 0x7C0u; bone += 64u)
             wf(g, bone + 48u + axis, f32(g, bone + 48u + axis) + by);
@@ -144,6 +147,12 @@ static void sweep(const vf3_retail *g, uint32_t f, uint32_t i, swept *p)
         const int backwards = in_order(a) > in_order(b);
         p->now[k] = a;
         p->was[k] = b;
+#ifdef VF3_SOFT_FLOAT
+        const num from = rn(g, now + 4u * k), to = rn(g, was + 4u * k), room = vf3_number(u32(g, f + F_RADII + 4u * i)) + 2;
+        p->low[k] = (backwards ? to : from) - room;
+        p->high[k] = (backwards ? from : to) + room;
+        continue;
+#endif
         p->low[k] = in_order((backwards ? b : a) - p->radius);
         p->high[k] = in_order((backwards ? a : b) + p->radius);
     }
@@ -216,13 +225,20 @@ void touch_bodies(vf3_retail *g, uint32_t pair, uint32_t a, uint32_t b)
         size_points(g, b, grown[1]);
     }
     for (uint32_t i = 0; i < POINTS; ++i) w32(g, b + F_TOUCHED + 4u * i, 0);
-    swept of_b[POINTS];
-    for (uint32_t j = 0; j < POINTS; ++j) sweep(g, b, j, &of_b[j]);
+    swept of_b[POINTS], whole_b;
+    for (uint32_t j = 0; j < POINTS; ++j) {
+        sweep(g, b, j, &of_b[j]);
+        if (!j) whole_b = of_b[0];
+        for (unsigned k = 0; k < 3u; ++k) {
+            if (of_b[j].low[k] < whole_b.low[k]) whole_b.low[k] = of_b[j].low[k];
+            if (of_b[j].high[k] > whole_b.high[k]) whole_b.high[k] = of_b[j].high[k];
+        }
+    }
     for (uint32_t i = 0; i < POINTS; ++i) {
         swept of_a;
         uint32_t touched = 0;
         sweep(g, a, i, &of_a);
-        for (uint32_t j = 0; j < POINTS; ++j) {
+        for (uint32_t j = apart(&of_a, &whole_b) ? POINTS : 0; j < POINTS; ++j) {
             float nearest;
             if (apart(&of_a, &of_b[j]) || !points_meet(&of_a, &of_b[j], &nearest)) continue;
             if (!(skipped[0] & (TOP >> i)) && !(skipped[1] & (TOP >> j)) && !(deepest > nearest))
@@ -401,18 +417,18 @@ void touch_ground_points(vf3_retail *g, uint32_t f)
     note_slope(g, f);
     const uint32_t state = u32(g, f), flags = u32(g, f + F_FLAGS);
     const int in_air = (state & S_AIRBORNE) || (flags & 0x100u), loose = (state & FREE_STATE) != 0;
-    const float level = f32(g, f + F_Y) + 0x1.333332p-2f;
+    const num level = rn(g, f + F_Y) + N(0x1.333332p-2f);
     const uint32_t group = stage(g) == 4u || stage(g) == 1u ? 0x0C0EA1E2u : 0x0C0EA1BEu;
     uint32_t on_ground = 0, in_ground = 0, off_ring = 0;
     for (uint32_t i = 0; i < POINTS; ++i) {
         const uint32_t kind = u32(g, f + F_GROUND_KINDS + 4u * u8(g, group + i)), bit = TOP >> i;
-        const float bottom = f32(g, point(g, f, i) + 4u) - f32(g, f + F_RADII + 4u * i);
-        const int below = !(bottom - (f32(g, f + F_HEIGHTS + 4u * i) + 0x1.999998p-5f) > 0.0f);
+        const num bottom = rn(g, point(g, f, i) + 4u) - rn(g, f + F_RADII + 4u * i);
+        const int below = !(bottom - (rn(g, f + F_HEIGHTS + 4u * i) + N(0x1.999998p-5f)) > 0);
         w32(g, f + F_GROUND_KINDS + 4u * i, kind);
         if (kind & 2u) {
             if (!(flags & M_JUMP)) off_ring |= bit;
         } else if (!(kind & 0x2Cu) || loose) {
-            if (!(bottom - level > 0.0f) && !in_air && (!(kind & 0x20u) || loose)) on_ground |= bit;
+            if (!(bottom - level > 0) && !in_air && (!(kind & 0x20u) || loose)) on_ground |= bit;
             if (below) in_ground |= bit;
         } else if (below) off_ring |= bit;
     }
@@ -538,54 +554,63 @@ static void hold_inside(vf3_retail *g, uint32_t f)
  * point is in it, and how much room it has. */
 static void measure_walls(vf3_retail *g, uint32_t f)
 {
-    float best[6];
-    for (unsigned i = 0; i < 6u; ++i) best[i] = 1000.0f;
+    num best[6];
+    for (unsigned i = 0; i < 6u; ++i) best[i] = N(1000.0f);
     uint32_t corner = u32(g, u32(g, G_VIEW) + 0x3C4u), edges = u32(g, corner);
     for (corner += 4u; edges; --edges, corner += 8u) {
-        const float ax = f32(g, corner), az = f32(g, corner + 4u);
-        const float bx = f32(g, corner + 8u), bz = f32(g, corner + 12u);
-        const float cx = f32(g, corner + 16u), cz = f32(g, corner + 20u);
-        const float dx = bx - ax, dz = bz - az;
-        const float length = dz * dz + dx * dx;
+        const num ax = rn(g, corner), az = rn(g, corner + 4u);
+        const num bx = rn(g, corner + 8u), bz = rn(g, corner + 12u);
+        const num cx = rn(g, corner + 16u), cz = rn(g, corner + 20u);
+        const num dx = bx - ax, dz = bz - az;
+        const num length = times(dz, dz) + times(dx, dx);
         for (uint32_t i = 0; i < 6u; ++i) {
             const uint32_t p = outer_point(g, i), to = f + F_WALL_IN + 8u * p;
-            const float x = f32(g, point(g, f, p)), z = -f32(g, point(g, f, p) + 8u);
-            const float t = fmaf(z - az, dz, dx * (x - ax)) / length;
-            float wx, wz, side;
-            if (0.0f > t || t > 1.0f) {
+            const num x = rn(g, point(g, f, p)), z = -rn(g, point(g, f, p) + 8u);
+            const num t = ratio(muladd(z - az, dz, times(dx, x - ax)), length);
+            num wx, wz, side;
+            if (0 > t || t > N(1.0f)) {
                 wx = bx - x;
                 wz = bz - z;
-                side = fmaf(z, cx - ax, fmaf(x, az - cz, ax * cz - cx * az));
+                side = muladd(z, cx - ax, muladd(x, az - cz, times(ax, cz) - times(cx, az)));
             } else {
-                wx = dx * t + ax - x;
-                wz = dz * t + az - z;
-                side = fmaf(z, dx, fmaf(x, az - bz, ax * bz - az * bx));
+                wx = times(dx, t) + ax - x;
+                wz = times(dz, t) + az - z;
+                side = muladd(z, dx, muladd(x, az - bz, times(ax, bz) - times(az, bx)));
             }
+#ifdef VF3_SOFT_FLOAT
+            const num distance = length2(wx, wz), unit = distance ? ratio(N(1.0f), distance) : 0;
+            if (!((best[i] < 0 ? -best[i] : best[i]) > distance)) continue;
+#else
             const float square = fmaf(wz, wz, wx * wx), unit = inverse_length(square);
             const float distance = square * unit;
             if (!(fabsf(best[i]) > distance)) continue;
-            best[i] = 0.0f > side ? -distance : distance;
-            if (unit == 0.0f) {
+#endif
+            best[i] = 0 > side ? -distance : distance;
+            if (unit == 0) {
+#ifdef VF3_SOFT_FLOAT
+                const num edge = ratio(N(1.0f), length2(dx, dz));
+#else
                 const float edge = inverse_length(length);
-                wf(g, to, dz * edge);
-                wf(g, to + 4u, -(dx * edge));
+#endif
+                wn(g, to, times(dz, edge));
+                wn(g, to + 4u, -times(dx, edge));
             } else {
-                wf(g, to, (0.0f > side ? -wx : wx) * unit);
-                wf(g, to + 4u, (0.0f > side ? -wz : wz) * unit);
+                wn(g, to, times(0 > side ? -wx : wx, unit));
+                wn(g, to + 4u, times(0 > side ? -wz : wz, unit));
             }
         }
     }
     for (uint32_t i = 0; i < 6u; ++i) {
         const uint32_t p = outer_point(g, i), in = f + F_WALL_IN + 8u * p, room = f + F_WALL_ROOM + 8u * p;
-        const float radius = f32(g, f + F_RADII + 4u * p);
-        const float x = f32(g, in), z = f32(g, in + 4u);
-        float deep = best[i] + radius, free = -best[i] + radius;
-        if (0.0f > deep) deep = 0.0f;
-        if (0.0f > free) free = 0.0f;
-        wf(g, in, x * deep);
-        wf(g, in + 4u, z * deep);
-        wf(g, room, -x * free);
-        wf(g, room + 4u, -z * free);
+        const num radius = rn(g, f + F_RADII + 4u * p);
+        const num x = rn(g, in), z = rn(g, in + 4u);
+        num deep = best[i] + radius, free = -best[i] + radius;
+        if (0 > deep) deep = 0;
+        if (0 > free) free = 0;
+        wn(g, in, times(x, deep));
+        wn(g, in + 4u, times(z, deep));
+        wn(g, room, times(-x, free));
+        wn(g, room + 4u, times(-z, free));
     }
 }
 
@@ -670,6 +695,44 @@ static float highest_ground(vf3_retail *g, float x, float z, float step_x, float
     return best + 0x1.999998p-4f;
 }
 
+#ifdef VF3_SOFT_FLOAT
+/* No limb reaches a wall from here; then there is nothing to measure. */
+static int far_from_walls(vf3_retail *g, uint32_t f)
+{
+    const num reach = N(2.25f), x = rn(g, f + F_HIPS), z = -rn(g, f + F_HIPS_Z);
+    uint32_t corner = u32(g, u32(g, G_VIEW) + 0x3C4u), edges = u32(g, corner);
+    num ax = rn(g, corner + 4u), az = rn(g, corner + 8u);
+    for (corner += 12u; edges; --edges, corner += 8u) {
+        const num bx = rn(g, corner), bz = rn(g, corner + 4u), dx = bx - ax, dz = bz - az;
+        const num length = nsum2(dx, dx, dz, dz), along = nsum2(dx, x - ax, dz, z - az);
+        num wx = ax - x, wz = az - z; /* to the nearest of this edge */
+        if (along >= length) {
+            wx = bx - x;
+            wz = bz - z;
+        } else if (along > 0) {
+            const num t = ratio(along, length);
+            wx += times(dx, t);
+            wz += times(dz, t);
+        }
+        if (wx < reach && wx > -reach && wz < reach && wz > -reach
+            && nsum2(wx, wx, wz, wz) < times(reach, reach)) return 0;
+        ax = bx;
+        az = bz;
+    }
+    for (uint32_t i = 0; i < 6u; ++i) {
+        const uint32_t p = outer_point(g, i);
+        for (uint32_t k = 0; k < 2u; ++k) {
+            w32(g, f + F_WALL_IN + 8u * p + 4u * k, 0);
+            w32(g, f + F_WALL_ROOM + 8u * p + 4u * k, 0);
+        }
+        w32(g, f + F_WALL_DEPTH + 4u * p, 0);
+    }
+    w32(g, f + F_SHOVE_X, 0);
+    w32(g, f + F_SHOVE_Z, 0);
+    return 1;
+}
+#endif
+
 /* 0x0C0CAFEC */
 void touch_walls(vf3_retail *g, uint32_t f)
 {
@@ -690,6 +753,9 @@ void touch_walls(vf3_retail *g, uint32_t f)
         top = highest_ground(g, wall.x, -wall.z, -s * step, c * step);
         wf(g, f + F_WALL_TOP, top);
     }
+#ifdef VF3_SOFT_FLOAT
+    if (far_from_walls(g, f)) return;
+#endif
     measure_walls(g, f);
     float push_x = 0.0f, push_z = 0.0f, most_x = 0.0f, most_z = 0.0f;
     float way_x = 0.0f, way_z = 0.0f, at_x = 0.0f, at_z = 0.0f;
@@ -846,6 +912,20 @@ static void steer_both(vf3_retail *g, uint32_t a, uint32_t b) /* 0x0C0C674A */
     find_footing(g, b, a);
 }
 
+#ifdef VF3_SOFT_FLOAT
+/* The same pose, higher or lower. */
+static void lift_pose(vf3_retail *g, uint32_t f, float by)
+{
+    static const uint16_t more[] = { 0x6F4, 0x774, 0x22C4, 0x22D0, 0x22DC, 0x22F0, 0x22FC };
+    const uint32_t points = u32(g, f + F_POINTS) + 4u;
+    if (by == 0.0f) return;
+    for (uint32_t i = 0; i < POINTS; ++i) wf(g, points + 12u * i, f32(g, points + 12u * i) + by);
+    for (uint32_t at = 0x1B4u; at < 0x600u; at += 64u) wf(g, f + at, f32(g, f + at) + by);
+    for (uint32_t at = 0x1F00u; at < 0x1F50u; at += 12u) wf(g, f + at, f32(g, f + at) + by);
+    for (unsigned i = 0; i < sizeof more / sizeof *more; ++i) wf(g, f + more[i], f32(g, f + more[i]) + by);
+}
+#endif
+
 static void drop_both(vf3_retail *g, uint32_t a, uint32_t b) /* 0x0C074800, 0x0C0C6E7E */
 {
     wf(g, a + F_Y, f32(g, a + F_Y) + f32(g, a + F_SHOVE_Y));
@@ -854,6 +934,12 @@ static void drop_both(vf3_retail *g, uint32_t a, uint32_t b) /* 0x0C074800, 0x0C
     for (unsigned i = 0; i < 2u; ++i) {
         const uint32_t f = i ? b : a;
         reach_ground(g, f);
+#ifdef VF3_SOFT_FLOAT /* see new_pose() */
+        if (!(u8(g, f + 0x1FDDu) & 0x20u)) {
+            lift_pose(g, f, f32(g, f + F_SHOVE_Y));
+            continue;
+        }
+#endif
         pose_body(g, f, u32(g, f + F_POINTS));
     }
 }

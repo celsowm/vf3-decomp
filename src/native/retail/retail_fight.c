@@ -55,7 +55,11 @@ vf3_retail_fight *vf3_retail_fight_create(void)
 {
     vf3_retail_fight *fight = calloc(1, sizeof *fight);
     if (!fight) return NULL;
+#ifdef VF3_PAGED_RAM
+    fight->g.ram = vf3_pages[1];
+#else
     fight->g.ram = calloc(1, VF3_RAM_SIZE);
+#endif
     fight->winner = -1;
     fight->health[0] = fight->health[1] = VF3_RETAIL_HEALTH;
     fight->stays = 2;
@@ -67,7 +71,9 @@ vf3_retail_fight *vf3_retail_fight_create(void)
 void vf3_retail_fight_destroy(vf3_retail_fight *fight)
 {
     if (!fight) return;
+#ifndef VF3_PAGED_RAM
     free(fight->g.ram);
+#endif
     free(fight->body[0]);
     free(fight->body[1]);
     free(fight);
@@ -90,8 +96,14 @@ void vf3_retail_fight_sounds(vf3_retail_fight *fight,
     fight->g.user = user;
 }
 
+/* On paged memory the files are already where they belong, and the fight's own
+ * pages are empty. */
 static bool load(vf3_retail *g, uint32_t address, uint32_t end, const vf3_retail_file *file)
 {
+#ifdef VF3_PAGED_RAM
+    (void)g;
+    return file->size && file->size <= end - address;
+#endif
     if (!file->data || !file->size || file->size > end - address) return false;
     memcpy(ram_at(g, address), file->data, file->size);
     return true;
@@ -100,14 +112,16 @@ static bool load(vf3_retail *g, uint32_t address, uint32_t end, const vf3_retail
 static uint32_t wall_angle(void *user, const uint8_t *self)
 {
     vf3_retail_fight *fight = user;
-    const uint32_t f = VF3_RAM_BASE + (uint32_t)(self - fight->g.ram);
+    const uint32_t f = self == ram_at(&fight->g, FIGHTER_A) ? FIGHTER_A : FIGHTER_B;
     return (uint32_t)fighter_wall(&fight->g, f).angle;
 }
 
 bool vf3_retail_fight_load(vf3_retail_fight *fight, const vf3_retail_files *files)
 {
     vf3_retail *g = &fight->g;
+#ifndef VF3_PAGED_RAM
     memset(g->ram, 0, VF3_RAM_SIZE);
+#endif
     if (!load(g, PROGRAM, PROGRAM + PROGRAM_SIZE, &files->program)
         || !load(g, MOTHEAD, PACK, &files->mothead)
         || !load(g, PACK, GROUND, &files->pack)

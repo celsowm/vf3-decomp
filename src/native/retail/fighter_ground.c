@@ -1,5 +1,5 @@
 /* The ground: how high it is, what kind it is, and what it asks of the feet. */
-#include "fighter_core.h"
+#include "fight_number.h"
 
 #include <math.h>
 
@@ -69,6 +69,21 @@ float ground_height(vf3_retail *g, float x, float z)
     const uint32_t grid = u32(g, G_GRID);
     fold(g, &x, &z);
     if (!grid) return fabsf(x) > 6.0f || fabsf(z) > 6.0f ? -0.5f : 0.0f;
+#ifdef VF3_SOFT_FLOAT
+    const num most = N(12.0f);
+    union { float f; uint32_t u; } at_x = { x }, at_z = { z }, high;
+    num nx = vf3_number(at_x.u), nz = vf3_number(at_z.u);
+    nx = 5 * (nx < -most ? -most : nx > most ? most : nx) + N(64.0f);
+    nz = 5 * (nz < -most ? -most : nz > most ? most : nz) + N(64.0f);
+    const uint32_t near = grid + 4u * (uint32_t)((nx >> 16 & 127) + ((nz >> 16 & 127) << 7));
+    high.u = u32(g, near);
+    if (high.u != u32(g, near + 4u) || high.u != u32(g, near + 512u) || high.u != u32(g, near + 516u)) {
+        const num part = nx & 65535, a = vf3_number(high.u), c = rn(g, near + 512u);
+        const num upper = a + times(rn(g, near + 4u) - a, part), lower = c + times(rn(g, near + 516u) - c, part);
+        high.u = vf3_bits(upper + times(lower - upper, nz & 65535));
+    }
+    return stage(g) == 11u ? height_on_raft(g, x, z, high.f) : high.f;
+#endif
     if (!(x > -12.0f)) x = -12.0f;
     if (!(z > -12.0f)) z = -12.0f;
     if (!(12.0f > x)) x = 12.0f;
@@ -86,19 +101,23 @@ float ground_height(vf3_retail *g, float x, float z)
 /* ---- kind ---- */
 
 /* 0x0C068F92: on which side of the line from a to b a point is. */
-static unsigned side_of(const vf3_retail *g, float x, float z, uint32_t a, uint32_t b)
+static unsigned side_of(const vf3_retail *g, num x, num z, uint32_t a, uint32_t b)
 {
-    const float ax = f32(g, a), az = f32(g, a + 8u), bx = f32(g, b), bz = f32(g, b + 8u);
+    const num ax = rn(g, a), az = rn(g, a + 8u), bx = rn(g, b), bz = rn(g, b + 8u);
+#ifdef VF3_SOFT_FLOAT
+    const int64_t area = (int64_t)(az - z) * (bx - ax) - (int64_t)(ax - x) * (bz - az);
+#else
     const float area = (az - z) * (bx - ax) - (ax - x) * (bz - az);
-    return area > 0.0f ? 1u : area == 0.0f ? 0u : 2u;
+#endif
+    return area > 0 ? 1u : area == 0 ? 0u : 2u;
 }
 
 /* 0x0C069002: is the point over this face?  One of three corners or four. */
-static int over_face(const vf3_retail *g, uint32_t entry, float x, float z)
+static int over_face(const vf3_retail *g, uint32_t entry, num x, num z)
 {
     const uint32_t lists = u32(g, G_LISTS), face = u32(g, entry + 4u) + lists;
     if (u32(g, entry) & 1u) return 1;
-    if (f32(g, face + 0x18u) == 0.0f) return 0; /* upright */
+    if (!(u32(g, face + 0x18u) << 1)) return 0; /* upright */
     uint32_t corner[4];
     for (uint32_t i = 0; i < 4u; ++i) corner[i] = u32(g, face + 4u + 4u * i) + lists;
     const unsigned first = side_of(g, x, z, corner[0], corner[1]) | side_of(g, x, z, corner[1], corner[2]);
@@ -125,9 +144,15 @@ uint32_t ground_below(vf3_retail *g, float x, float z, float normal[3])
             const uint32_t column = (uint32_t)(int32_t)(x + 16.0f) & 31u, row = (uint32_t)(int32_t)(z + 16.0f) & 31u;
             const uint32_t list = u32(g, cells + 4u * (row << 5 | column));
             kind = 2;
+#ifdef VF3_SOFT_FLOAT
+            const union { float f; uint32_t u; } bits_x = { x }, bits_z = { z };
+            const num over_x = vf3_number(bits_x.u), over_z = vf3_number(bits_z.u);
+#else
+            const float over_x = x, over_z = z;
+#endif
             if (list != 0xFFFFFFFFu)
                 for (uint32_t entry = list + u32(g, G_LISTS); u32(g, entry) != 0xFFFFFFFFu; entry += 8u) {
-                    if (!over_face(g, entry, x, z)) continue;
+                    if (!over_face(g, entry, over_x, over_z)) continue;
                     const uint32_t face = u32(g, entry + 4u) + u32(g, G_LISTS);
                     for (uint32_t i = 0; i < 3u; ++i) up[i] = f32(g, face + 0x14u + 4u * i);
                     kind = (u32(g, face) << 1) & 0x1FFFCu;
@@ -155,6 +180,7 @@ void probe_ring(vf3_retail *g, uint32_t f)
     const int few = where == 4u || where == 1u;
     const uint32_t list = few ? FEW : MANY, count = few ? 7u : 13u;
     float normal[3], sum[3];
+    if (rests(g, f)) return;
     w32(g, f + F_RING, ground_below(g, f32(g, f + F_HIPS), f32(g, f + F_HIPS_Z), sum));
     sum[2] = -sum[2];
     for (uint32_t i = 0; i < count; ++i) {

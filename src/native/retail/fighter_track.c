@@ -3,7 +3,7 @@
  * Channels are 21 triples: the hips, six points the limbs reach for, and 14
  * joint turns.  The record keeps the pose of this frame, the pose the blend
  * comes from, and the turns as shorts. */
-#include "fighter_core.h"
+#include "fight_number.h"
 
 #include <math.h>
 
@@ -44,6 +44,34 @@ void load_track(vf3_retail *g, uint32_t f, uint32_t motion)
         w8(g, track + 12u + i, u8(g, data + 2u + i / 4u) >> (6u - 2u * (i & 3u)) & 3u);
 }
 
+#ifdef VF3_SOFT_FLOAT
+/* A channel between two keys.  Turns go up to ten times around, so they are
+ * taken by 4096: `down` comes off the floats' exponents. */
+static num channel_number(const vf3_retail *g, uint32_t at, uint32_t down)
+{
+    const uint32_t bits = u32(g, at);
+    return (bits & 0x7F800000u) > down ? vf3_number(bits - down) : 0;
+}
+
+static uint32_t between_keys(const vf3_retail *g, uint32_t at, int curved, int32_t passed, int32_t whole,
+                             uint32_t down)
+{
+    const num from = channel_number(g, at, down), to = channel_number(g, at + (curved ? 12u : 4u), down);
+    const num part = ratio(passed, whole);
+    num value = from;
+    if (!curved) {
+        value += times(to - from, part);
+    } else {
+        const num left = part - N(1.0f);
+        const num slope = nsum2(channel_number(g, at + 4u, down), left, channel_number(g, at + 8u, down), part);
+        value += times(times(slope, left), passed << 8);
+        value += times(times(times(2 * left - N(1.0f), from - to), part), part);
+    }
+    const uint32_t bits = vf3_bits(value);
+    return bits ? bits + down : 0;
+}
+#endif
+
 /* 0x0C09D670: every channel at a time, in 256ths of a frame.  A channel is
  * zero, constant, or has keys with straight or curved steps between them.  Key
  * times are bytes, or halves when the motion is longer than a byte counts. */
@@ -79,6 +107,14 @@ static void read_track(vf3_retail *g, uint32_t f, uint32_t out, int32_t time)
             }
             if (exact) {
                 value = f32(g, values + 4u * size * (key + 1u));
+#ifdef VF3_SOFT_FLOAT
+            } else {
+                union { uint32_t u; float f; } at;
+                at.u = between_keys(g, values + 4u * size * key, kind != 2u, time - before, after - before,
+                                    channel < 21u ? 0u : 12u << 23);
+                value = at.f;
+            }
+#else
             } else if (kind == 2u) {
                 const float from = f32(g, values + 4u * key);
                 value = fmaf(f32(g, values + 4u * key + 4u) - from,
@@ -93,6 +129,7 @@ static void read_track(vf3_retail *g, uint32_t f, uint32_t out, int32_t time)
                 value = fmaf(passed, slope * left, from);
                 value = fmaf(part, (left + left + -1.0f) * (from - to) * part, value);
             }
+#endif
             times += width * keys;
             values += 4u * (size == 1u ? keys + 2u : 3u * keys + 4u);
         }
@@ -108,7 +145,7 @@ void keep_stances(vf3_retail *g, uint32_t f)
 {
     const uint32_t around = motion_command(g, stance(g, f, 24), 1);
     const uint32_t back = motion_command(g, stance(g, f, 28), 1);
-    const uint32_t kept[] = { stance(g, f, 2), u16(g, around + 1u), u16(g, back + 1u),
+    const uint32_t kept[] = { stance(g, f, 2), packed16(g, around + 1u), packed16(g, back + 1u),
                               stance(g, f, 82), stance(g, f, 0) };
     uint32_t out = u32(g, f + TRACK) + 0x244u;
     for (unsigned i = 0; i < 5u; ++i, out += 4u * CHANNELS) {

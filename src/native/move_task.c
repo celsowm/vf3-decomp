@@ -3,6 +3,8 @@
  * docs/re/moves.md. */
 #include "move_task.h"
 
+#include "game_bytes.h"
+
 #define IMAGE_BASE 0x0C010000u
 #define ROOT_SCRIPTS 0x0C0F3A88u /* one per character */
 #define SHUN_DOWN 0x0C03340Du    /* Shun's scripts while on the ground */
@@ -31,19 +33,19 @@ typedef struct {
 
 /* ---- the record --------------------------------------------------------- */
 
-static uint32_t r8(const task *t, uint32_t offset) { return t->self[offset]; }
+static uint32_t r8(const task *t, uint32_t offset) { return game_get(t->self, offset, 1u); }
 static uint32_t r16(const task *t, uint32_t offset)
 {
-    return r8(t, offset) | r8(t, offset + 1u) << 8;
+    return game_get(t->self, offset, 2u);
 }
 static int32_t s16(const task *t, uint32_t offset) { return (int16_t)r16(t, offset); }
 static uint32_t r32(const task *t, uint32_t offset)
 {
-    return r16(t, offset) | r16(t, offset + 2u) << 16;
+    return game_get(t->self, offset, 4u);
 }
 static void w8(task *t, uint32_t offset, uint32_t value)
 {
-    t->self[offset] = (uint8_t)value;
+    game_put(t->self, offset, value, 1u);
 }
 static void w16(task *t, uint32_t offset, uint32_t value)
 {
@@ -63,8 +65,9 @@ static uint32_t image32(task *t, uint32_t address)
         ++t->env->errors;
         return 0;
     }
-    const uint8_t *p = t->env->image + at;
-    return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+    uint32_t value = 0;
+    for (uint32_t i = 0; i < 4u; ++i) value |= game_program(t->env->image, at + i) << (8u * i);
+    return value;
 }
 
 /* ---- the endings -------------------------------------------------------- */

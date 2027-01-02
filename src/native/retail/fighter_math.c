@@ -2,9 +2,11 @@
  *
  * The console rounds toward zero; fight_begin() sets that mode for the whole
  * frame, and products the console adds in one step are written with fmaf. */
-#include "fighter_core.h"
+#include "fight_number.h"
 
+#ifndef VF3_SOFT_FLOAT
 #include <fenv.h>
+#endif
 #include <math.h>
 
 #pragma STDC FP_CONTRACT OFF
@@ -12,6 +14,11 @@
 /* 0x0C03A6E0: the sine from a continued fraction for the half angle's tangent. */
 float turn_sin(uint32_t angle)
 {
+#ifdef VF3_SOFT_FLOAT
+    float s, c;
+    sine_cosine(angle, &s, &c);
+    return s;
+#endif
     const float half_pi = 0x1.921fb4p+0f;
     const float h = (float)(angle & 0xFFFFu) * 0x1.921fb4p+2f / 65536.0f / 2.0f;
     const int32_t quadrant = (int32_t)(h / half_pi + 0.5f);
@@ -31,6 +38,22 @@ float turn_cos(uint32_t angle)
     return turn_sin(0x4000u - angle);
 }
 
+#ifdef VF3_SOFT_FLOAT
+/* The same numbers from a table of a quarter turn, which the one who sets up
+ * the fight brings along. */
+const float *vf3_sines;
+void sine_cosine(uint32_t angle, float *sine, float *cosine)
+{
+    const uint32_t part = angle & 0x3FFFu;
+    const float rising = vf3_sines[part], falling = vf3_sines[0x4000u - part];
+    switch ((angle >> 14) & 3u) {
+    case 0: *sine = rising; *cosine = falling; break;
+    case 1: *sine = falling; *cosine = -rising; break;
+    case 2: *sine = -rising; *cosine = -falling; break;
+    default: *sine = -falling; *cosine = rising; break;
+    }
+}
+#else
 void sine_cosine(uint32_t angle, float *sine, float *cosine)
 {
     /* volatile: compilers move arithmetic across a change of rounding */
@@ -43,6 +66,7 @@ void sine_cosine(uint32_t angle, float *sine, float *cosine)
     *sine = s;
     *cosine = c;
 }
+#endif
 
 /* The direction of (x, z) from the table of slopes at 0x0C0EAF60; the original
  * returns a full word, of which callers keep what they need. */
@@ -57,6 +81,20 @@ int32_t heading(vf3_retail *g, float x, float z)
     return x < 0.0f ? -angle : angle;
 }
 
+#ifdef VF3_SOFT_FLOAT
+int32_t nheading(vf3_retail *g, num x, num z)
+{
+    if (!x && !z) return 0;
+    const num across = x < 0 ? -x : x, along = z < 0 ? -z : z;
+    const uint32_t slope = (uint32_t)(along > across ? vf3_scaled(across, 15000, along)
+                                                     : vf3_scaled(along, 15000, across));
+    int32_t angle = s16(g, 0x0C0EAF60u + 2u * slope);
+    if (across > along) angle = 0x4000 - angle;
+    if (z < 0) return x < 0 ? angle - 0x8000 : 0x8000 - angle;
+    return x < 0 ? -angle : angle;
+}
+#endif
+
 void turn_pair(uint32_t angle, float *x, float *z)
 {
     const float s = turn_sin(angle), c = turn_cos(angle);
@@ -65,10 +103,19 @@ void turn_pair(uint32_t angle, float *x, float *z)
     *z = c * from_z - s * from_x;
 }
 
+float inverse_root(float square)
+{
+#ifdef VF3_SOFT_FLOAT
+    return 1.0f / sqrtf(square);
+#else
+    return (float)(1.0 / sqrt((double)square));
+#endif
+}
+
 /* The console's reciprocal square root; too short a vector gives 0. */
 float inverse_length(float square)
 {
-    return 0x1.ad7f28p-24f > square ? 0.0f : (float)(1.0 / sqrt((double)square));
+    return 0x1.ad7f28p-24f > square ? 0.0f : inverse_root(square);
 }
 
 /* The ring's outline is a closed list of corners. */
@@ -159,7 +206,10 @@ float ring_floor(const vf3_retail *g)
 }
 
 /* The game's floating point rounds toward zero and has no denormals. */
-#if defined(_MSC_VER)
+#if defined(VF3_SOFT_FLOAT) /* its routines round that way by themselves */
+fight_float fight_float_begin(void) { return 0; }
+void fight_float_end(fight_float last) { (void)last; }
+#elif defined(_MSC_VER)
 #include <float.h>
 fight_float fight_float_begin(void)
 {

@@ -7,10 +7,6 @@
 
 enum { INSTALL_SIZES = 0x0C10F658, MOTIONS = 0xB90 };
 
-/* The numbers after a command's opcode are not aligned. */
-static uint32_t word(const vf3_retail *g, uint32_t at) { return u32(g, at); }
-static float number(const vf3_retail *g, uint32_t at) { return f32(g, at); }
-
 static uint32_t motion_header(const vf3_retail *g, uint32_t motion)
 {
     const uint32_t file = u32(g, G_MOTHEAD);
@@ -60,8 +56,8 @@ static void set_attack(vf3_retail *g, uint32_t f, uint32_t other, uint32_t at)
     w8(g, f + F_HIT_PART, u8(g, at + 1u));
     w8(g, f + F_HIT_CLASS, u8(g, at + 2u));
     w8(g, f + F_BASE_DAMAGE, u8(g, at + 3u));
-    w16(g, f + F_HIT_ANGLE, u16(g, at + 4u));
-    w32(g, f + F_HIT_FLAGS, word(g, at + 6u));
+    w16(g, f + F_HIT_ANGLE, packed16(g, at + 4u));
+    w32(g, f + F_HIT_FLAGS, packed32(g, at + 6u));
     w8(g, f + F_HIT_SOUND, u8(g, at + 10u));
     w8(g, f + F_LAUNCH_CLASS, u8(g, at + 11u));
     w8(g, f + 0x1A4Eu, u8(g, at + 12u));
@@ -83,7 +79,7 @@ static void set_attack(vf3_retail *g, uint32_t f, uint32_t other, uint32_t at)
 /* Operation 14, 0x0C0ADE24: the damage of a throw that depends on the distance. */
 static void set_range_damage(vf3_retail *g, uint32_t f, uint32_t at)
 {
-    const float far = number(g, at + 1u), near = number(g, at + 6u), middle = number(g, at + 11u);
+    const float far = packedf(g, at + 1u), near = packedf(g, at + 6u), middle = packedf(g, at + 11u);
     int32_t low = (int32_t)u8(g, at + 5u), high = (int32_t)u8(g, f + F_BASE_DAMAGE);
     const uint32_t between = u8(g, at + 10u);
     const float distance = f32(g, f + F_DISTANCE);
@@ -170,45 +166,45 @@ static void set_up(vf3_retail *g, uint32_t f, uint32_t other, uint32_t at)
         switch (op) {
         case 0x00: finish_setup(g, f, other, at); return;
         case 0x08: finish_setup(g, f, other, at + 1u); return;
-        case 0x01: w16(g, f + F_NEXT_MOTION, u16(g, at + 1u)); break;
+        case 0x01: w16(g, f + F_NEXT_MOTION, packed16(g, at + 1u)); break;
         case 0x02:
-            w16(g, f + F_STARTUP_END, u16(g, at + 1u));
-            w16(g, f + F_ACTIVE_END, u16(g, at + 3u));
-            w16(g, f + F_RECOVERY_END, u16(g, at + 5u));
+            w16(g, f + F_STARTUP_END, packed16(g, at + 1u));
+            w16(g, f + F_ACTIVE_END, packed16(g, at + 3u));
+            w16(g, f + F_RECOVERY_END, packed16(g, at + 5u));
             w8(g, f + F_PHASE, 1);
             set32(g, f + F_FLAGS, M_STARTUP);
             break;
         case 0x03:
-            w16(g, f + F_JUMP_START, u16(g, at + 1u));
-            w16(g, f + F_JUMP_TOP, u16(g, at + 3u));
-            w16(g, f + F_JUMP_LAND, u16(g, at + 5u));
-            w32(g, f + F_JUMP_HEIGHT, word(g, at + 7u));
+            w16(g, f + F_JUMP_START, packed16(g, at + 1u));
+            w16(g, f + F_JUMP_TOP, packed16(g, at + 3u));
+            w16(g, f + F_JUMP_LAND, packed16(g, at + 5u));
+            w32(g, f + F_JUMP_HEIGHT, packed32(g, at + 7u));
             w8(g, f + F_JUMP_FLAGS, u8(g, at + 11u));
-            w16(g, f + F_LATE_FRAME, u16(g, at + 12u));
-            set_recoil_gravity(g, f, number(g, at + 14u));
-            w32(g, f + 0x2268u, word(g, at + 18u));
+            w16(g, f + F_LATE_FRAME, packed16(g, at + 12u));
+            set_recoil_gravity(g, f, packedf(g, at + 14u));
+            w32(g, f + 0x2268u, packed32(g, at + 18u));
             break;
         case 0x04: set_attack(g, f, other, at); break;
         case 0x05: /* a throw */
-            w32(g, f + F_HIT_FLAGS, u16(g, at + 1u));
-            w16(g, f + F_TURN, u16(g, at + 4u));
+            w32(g, f + F_HIT_FLAGS, packed16(g, at + 1u));
+            w16(g, f + F_TURN, packed16(g, at + 4u));
             w8(g, f + F_DAMAGE,
                (uint32_t)((int32_t)(u8(g, f + F_DRUNK) + 100u) * s8(g, at + 3u) / 100));
             w32(g, f + 0x1BC8u, u32(g, f + 0x1BC8u) + 1u);
             break;
         case 0x06:
-            w16(g, f + F_JUMP_LAND, u16(g, at + 1u));
-            w16(g, f + F_TURN, u16(g, at + 3u));
-            w16(g, f + 0x1A5Eu, u16(g, at + 5u));
-            w16(g, f + 0x226Eu, u16(g, at + 7u));
+            w16(g, f + F_JUMP_LAND, packed16(g, at + 1u));
+            w16(g, f + F_TURN, packed16(g, at + 3u));
+            w16(g, f + 0x1A5Eu, packed16(g, at + 5u));
+            w16(g, f + 0x226Eu, packed16(g, at + 7u));
             break;
-        case 0x07: w16(g, f + F_TURN, u16(g, at + 1u)); break;
+        case 0x07: w16(g, f + F_TURN, packed16(g, at + 1u)); break;
         case 0x09:
             w8(g, f + 0x1A4Cu, u8(g, at + 1u));
             w8(g, f + 0x1A4Du, u8(g, at + 2u));
             w8(g, f + F_RUN_FRAMES, u8(g, at + 3u));
-            set_recoil_gravity(g, f, number(g, at + 4u));
-            w32(g, f + 0x1A48u, word(g, at + 8u));
+            set_recoil_gravity(g, f, packedf(g, at + 4u));
+            w32(g, f + 0x1A48u, packed32(g, at + 8u));
             break;
         case 0x0A:
             if (!u8(g, f + F_FOLLOW_COUNT)) w32(g, f + F_FOLLOWS, at);
@@ -216,9 +212,9 @@ static void set_up(vf3_retail *g, uint32_t f, uint32_t other, uint32_t at)
             break;
         case 0x0B:
             w32(g, f + F_RANGE_BITS,
-                word(g, at + 1u) ^ (u32(g, f) & S_MIRRORED ? 0x80000000u : 0u));
-            w32(g, f + 0x1A6Cu, word(g, at + 5u));
-            w16(g, f + F_RANGE_TIMER, u16(g, at + 9u));
+                packed32(g, at + 1u) ^ (u32(g, f) & S_MIRRORED ? 0x80000000u : 0u));
+            w32(g, f + 0x1A6Cu, packed32(g, at + 5u));
+            w16(g, f + F_RANGE_TIMER, packed16(g, at + 9u));
             break;
         case 0x0C:
             for (uint32_t i = 0; i < 3u; ++i) w8(g, f + 0x1A65u + i, u8(g, at + 1u + i));
@@ -228,14 +224,14 @@ static void set_up(vf3_retail *g, uint32_t f, uint32_t other, uint32_t at)
             w16(g, f + 0x1A3Eu, u8(g, at + 2u));
             break;
         case 0x0E: set_range_damage(g, f, at); break;
-        case 0x12: w32(g, f + F_RISE, word(g, at + 1u)); break;
+        case 0x12: w32(g, f + F_RISE, packed32(g, at + 1u)); break;
         case 0x14: {
             const uint32_t motion = u16(g, f + F_MOTION), who = u8(g, other + F_CHARACTER);
             if ((motion == 0x436u || motion == 0xA4Eu) && !(0x02400000u << who & 0x80000000u))
                 break;
-            w32(g, f + 0x1A78u, word(g, at + 1u));
-            w16(g, f + 0x1A74u, u16(g, at + (who == 12u ? 9u : 5u)));
-            w16(g, f + 0x1A76u, u16(g, at + 7u));
+            w32(g, f + 0x1A78u, packed32(g, at + 1u));
+            w16(g, f + 0x1A74u, packed16(g, at + (who == 12u ? 9u : 5u)));
+            w16(g, f + 0x1A76u, packed16(g, at + 7u));
             break;
         }
         case 0x16: w8(g, f + 0x2276u, u8(g, at + 1u)); break;
@@ -274,16 +270,16 @@ void install_motion(vf3_retail *g, uint32_t f, uint32_t other, uint32_t motion)
     w16(g, f + F_ACTIVE_END, length);
     w16(g, f + F_RECOVERY_END, length);
     w32(g, f + 0x1FC4u, u32(g, f + F_HEADER));
-    const uint32_t header = u32(g, at);
+    const uint32_t header = packed32(g, at);
     w32(g, f + F_HEADER, header);
     if (header & M_TURNS) w16(g, f + F_TURN, 0x8000u);
     w32(g, f + F_FLAGS, header & ~0x400u & (header & 0x1000u ? ~0x20000u : ~0u));
-    uint32_t header2 = u32(g, at + 8u);
+    uint32_t header2 = packed32(g, at + 8u);
     if ((u32(g, G_PHASE) & DEMO) && (motion == 0x40u || motion == 0x780u)) header2 |= 0x8000u;
     w32(g, f + F_HEADER2, header2);
     w32(g, f + F_FLAGS2, header2);
-    w16(g, f + F_MOTION_A, u16(g, at + 4u));
-    w16(g, f + F_MOTION_B, u16(g, at + 6u));
+    w16(g, f + F_MOTION_A, packed16(g, at + 4u));
+    w16(g, f + F_MOTION_B, packed16(g, at + 6u));
     set_up(g, f, other, at + 12u);
 }
 

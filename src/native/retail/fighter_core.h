@@ -31,6 +31,19 @@ static inline void stop_moving(vf3_retail *g, uint32_t f)
     }
 }
 
+/* The Saturn looks at some slow things for one fighter in one frame and for the
+ * other in the next. */
+static inline int rests(const vf3_retail *g, uint32_t f)
+{
+#ifdef VF3_SOFT_FLOAT
+    return (u16(g, u32(g, 0x0C29BBF4u) + 0x30u) + u8(g, f + F_SIDE)) & 1u;
+#else
+    (void)g;
+    (void)f;
+    return 0;
+#endif
+}
+
 /* Every call into this code happens between these two. */
 typedef uint64_t fight_float;
 fight_float fight_float_begin(void);
@@ -42,6 +55,7 @@ float turn_cos(uint32_t angle);
 void sine_cosine(uint32_t angle, float *sine, float *cosine); /* the processor's own */
 int32_t heading(vf3_retail *g, float x, float z); /* 0x0C069624 */
 void turn_pair(uint32_t angle, float *x, float *z); /* 0x0C09553C */
+float inverse_root(float square);
 float inverse_length(float square);
 typedef struct { float x, z, distance; int32_t angle; } wall_point;
 wall_point nearest_wall(vf3_retail *g, float x, float z); /* 0x0C06E8C4 */

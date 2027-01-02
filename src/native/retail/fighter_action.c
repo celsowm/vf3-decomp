@@ -69,7 +69,7 @@ static void settle_request(vf3_retail *g, uint32_t f)
         w32(g, f + F_QUEUED, 0);
     } else if (kind == 0x17u) { /* a throw that waits for its frame */
         const uint32_t at = motion_command(g, motion_of(request), 15u);
-        w16(g, f + F_QUEUED_FRAME, u16(g, at + 1u) - 1u);
+        w16(g, f + F_QUEUED_FRAME, packed16(g, at + 1u) - 1u);
         w32(g, f + F_QUEUED, request);
         w32(g, f + F_REQUEST, 0);
     } else if (kind == 0x1Bu) { /* hurries the motion on */
@@ -136,7 +136,7 @@ static void arbitrate_requests(vf3_retail *g, uint32_t a, uint32_t b)
         return;
     }
     const uint32_t at = motion_command(g, motion_of(u32(g, f + F_REQUEST)), 5u);
-    const uint32_t motion = u16(g, at + (u32(g, f + F_RANGE) & 0x08000000u ? 6u : 1u));
+    const uint32_t motion = packed16(g, at + (u32(g, f + F_RANGE) & 0x08000000u ? 6u : 1u));
     w32(g, other + F_REQUEST, motion + DO_THROWN);
     w8(g, other + F_DAMAGE, u8(g, at + 3u) * (u8(g, f + F_DRUNK) + 100u) / 100u);
     const uint32_t flags = u32(g, f + F_FLAGS), flip = flags & 0x400u ? S_MIRRORED : 0u;
@@ -216,7 +216,7 @@ static void leap(vf3_retail *g, uint32_t f, uint32_t other, uint32_t request, ui
     const uint32_t table = u32(g, f + F_TABLE);
     w8(g, f + F_RUN_FRAMES, request & HIGH ? u8(g, table + 0x21u) * 3u >> 2 : u8(g, table + 0x20u));
     uint32_t motion = motion_of(request);
-    if (!motion || !u16(g, motion_command(g, motion, 3u) + 1u))
+    if (!motion || !packed16(g, motion_command(g, motion, 3u) + 1u))
         motion = stance(g, f, !(request & HIGH) ? 0x48u : request & BACKWARD ? 0x50u : 0x4Eu);
     if (motion != u16(g, f + F_MOTION)) {
         const uint32_t frame = u16(g, f + F_FRAME);
@@ -1437,8 +1437,8 @@ void run_follow_up(vf3_retail *g, uint32_t f)
     const uint32_t at = follow_up(g, f, kind);
     if (!at) {
         w8(g, f + F_FOLLOW, 0);
-    } else if (u16(g, at + 2u) <= u16(g, f + F_FRAME)) {
-        start_motion(g, f, u16(g, at + 4u));
+    } else if (packed16(g, at + 2u) <= u16(g, f + F_FRAME)) {
+        start_motion(g, f, packed16(g, at + 4u));
         if (kind != 2u) w32(g, f + F_RESUME, 0);
     }
 }

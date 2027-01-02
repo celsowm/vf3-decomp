@@ -1,6 +1,6 @@
 #include "fighter_hair.h"
 
-#include "fighter_core.h"
+#include "fight_number.h"
 
 #include <math.h>
 
@@ -38,29 +38,42 @@ enum {
     SARAH = 2, LION = 10, AOI = 11, SHUN = 8, SARAH_2 = 15
 };
 
-typedef struct { float x, y, z; } vec;
-typedef struct { float m[16]; } frame;
+#define ONE N(1.0f)
 
-static vec load(const vf3_retail *g, uint32_t a) { return (vec){ f32(g, a), f32(g, a + 4u), f32(g, a + 8u) }; }
+typedef struct { num x, y, z; } vec;
+typedef struct { num m[16]; } frame;
+
+static vec load(const vf3_retail *g, uint32_t a) { return (vec){ own(g, a), own(g, a + 4u), own(g, a + 8u) }; }
+/* The strands' own memory, which store() writes. */
+static vec have(const vf3_retail *g, uint32_t a) { return (vec){ own(g, a), own(g, a + 4u), own(g, a + 8u) }; }
 static void store(vf3_retail *g, uint32_t a, vec v)
 {
-    wf(g, a, v.x);
-    wf(g, a + 4u, v.y);
-    wf(g, a + 8u, v.z);
+    put(g, a, v.x);
+    put(g, a + 4u, v.y);
+    put(g, a + 8u, v.z);
 }
 static vec add(vec a, vec b) { return (vec){ a.x + b.x, a.y + b.y, a.z + b.z }; }
 static vec sub(vec a, vec b) { return (vec){ a.x - b.x, a.y - b.y, a.z - b.z }; }
-static vec scale(vec a, float k) { return (vec){ a.x * k, a.y * k, a.z * k }; }
-static float dot(vec a, vec b) { return sum3(a.x, b.x, a.y, b.y, a.z, b.z, 0.0f); }
-static vec unit(vec a) { return scale(a, inverse_length(dot(a, a))); }
-static float root(float square) { return 0x1.ad7f28p-24f > square ? 0.0f : sqrtf(square); }
+static vec scale(vec a, num k) { return (vec){ times(a.x, k), times(a.y, k), times(a.z, k) }; }
+static num dot(vec a, vec b) { return nsum3(a.x, b.x, a.y, b.y, a.z, b.z, 0); }
+#ifdef VF3_SOFT_FLOAT
+static num size_of(vec a) { return vf3_length(a.x, a.y, a.z); }
+/* One over the length; too short a vector gives 0. */
+static num per_size(vec a) { return ratio(ONE, size_of(a)); }
+static num per_size2(num x, num y) { return ratio(ONE, vf3_length(x, y, 0)); }
+#else
+static num size_of(vec a) { return sqrtf(dot(a, a)); }
+static num per_size(vec a) { return inverse_length(dot(a, a)); }
+static num per_size2(num x, num y) { return inverse_length(fmaf(x, x, y * y)); }
+#endif
+static vec unit(vec a) { return scale(a, per_size(a)); }
 
 static vec place(const vf3_retail *g, uint32_t matrix, vec p)
 {
-    float out[3];
+    num out[3];
     for (uint32_t i = 0; i < 3u; ++i)
-        out[i] = sum3(f32(g, matrix + 4u * i), p.x, f32(g, matrix + 16u + 4u * i), p.y,
-                      f32(g, matrix + 32u + 4u * i), p.z, f32(g, matrix + 48u + 4u * i));
+        out[i] = nsum3(rn(g, matrix + 4u * i), p.x, rn(g, matrix + 16u + 4u * i), p.y,
+                      rn(g, matrix + 32u + 4u * i), p.z, rn(g, matrix + 48u + 4u * i));
     return (vec){ out[0], out[1], out[2] };
 }
 
@@ -86,13 +99,13 @@ static uint32_t strands_of(const vf3_retail *g, uint32_t f, int portrait)
 }
 
 /* The common part of a root and a link; returns where its record goes on. */
-static void hang_link(vf3_retail *g, uint32_t link, uint32_t model, float length, uint32_t kind,
+static void hang_link(vf3_retail *g, uint32_t link, uint32_t model, num length, uint32_t kind,
                       uint32_t touches, uint32_t flags)
 {
-    length *= 0x1.999998p-4f;
+    length = times(length, N(0x1.999998p-4f));
     w16(g, link + L_MODEL, model);
-    wf(g, link + L_LENGTH, length);
-    wf(g, link + L_PER_LENGTH, 1.0f / length);
+    put(g, link + L_LENGTH, length);
+    put(g, link + L_PER_LENGTH, ratio(ONE, length));
     w8(g, link + L_KIND, kind);
     w8(g, link + L_TOUCHES, touches);
     w16(g, link + L_FLAGS, flags);
@@ -117,7 +130,7 @@ void hair_begin(vf3_retail *g, uint32_t f, int portrait)
     w16(g, state + H_PORTRAIT, (u16(g, state + H_PORTRAIT) & ~1u) | (portrait ? 1u : 0u));
     w16(g, state + H_UNPLACED + 2u * u8(g, f + F_SIDE), 1);
     uint32_t habits = u16(g, 0x0C0FBA88u + 2u * (u8(g, 0x0C0FBA6Eu + u8(g, f + F_COSTUME)) >> 1));
-    if (!portrait && f32(g, STAGE_WIND + 8u * stage(g)) != 0.0f) habits |= 0x10u;
+    if (!portrait && rn(g, STAGE_WIND + 8u * stage(g)) != 0) habits |= 0x10u;
     w16(g, side, habits);
     w16(g, side + 4u, count);
     w16(g, side + 6u, u16(g, row + 2u));
@@ -126,7 +139,7 @@ void hair_begin(vf3_retail *g, uint32_t f, int portrait)
         const uint32_t joint = u16(g, from + 0x20u);
         uint32_t kind = u8(g, from + 0x22u), flags = u16(g, from + 0x24u), at = from + 0x26u;
         const vec start = load(g, from + 4u), way = sub(load(g, from + 16u), start);
-        const float length = sqrtf(dot(way, way));
+        const num length = size_of(way);
         if (flags & ROLLED) {
             w16(g, link + L_ROLL, u16(g, at));
             at += 4u;
@@ -142,10 +155,10 @@ void hair_begin(vf3_retail *g, uint32_t f, int portrait)
         if (flags & FIXED)
             for (uint32_t i = 0; i < 3u; ++i)
                 w16(g, link + L_ROLL + 2u * i, u16(g, FIXED_ANGLES + 6u * kind + 2u * i));
-        hang_link(g, link, u32(g, from), f32(g, from + 0x1Cu), kind, u8(g, from + 0x23u),
+        hang_link(g, link, u32(g, from), rn(g, from + 0x1Cu), kind, u8(g, from + 0x23u),
                   shown(flags, joint, portrait));
         store(g, link + R_FROM, start);
-        store(g, link + R_TOWARD, length != 0.0f ? add(scale(way, 1.0f / length), start) : load(g, from + 16u));
+        store(g, link + R_TOWARD, length != 0 ? add(scale(way, ratio(ONE, length)), start) : load(g, from + 16u));
         w16(g, link + R_JOINT, joint);
         w8(g, link + R_WAVE, wave);
         w8(g, link + R_WEIGHTS, u8(g, at + 1u));
@@ -165,7 +178,7 @@ void hair_begin(vf3_retail *g, uint32_t f, int portrait)
                 w16(g, link + L_ROLL, u16(g, at));
                 at += 4u;
             }
-            hang_link(g, link, u32(g, record), f32(g, record + 4u), u8(g, at), u8(g, at + 1u),
+            hang_link(g, link, u32(g, record), rn(g, record + 4u), u8(g, at), u8(g, at + 1u),
                       shown(flags, joint, portrait));
             at += 2u;
             link += LINK_SIZE;
@@ -229,21 +242,25 @@ static void blow(vf3_retail *g, uint32_t state) /* 0x0C092294 */
 static void face_wind(vf3_retail *g, uint32_t state, uint32_t f) /* 0x0C0931C8 */
 {
     const int portrait = u16(g, state + H_PORTRAIT) & 1u;
-    const float share = f32(g, WIND_SCALES + 12u * u8(g, f + F_COSTUME) + (portrait ? 4u : 8u));
+    const num share = rn(g, WIND_SCALES + 12u * u8(g, f + F_COSTUME) + (portrait ? 4u : 8u));
     vec wind = load(g, state + H_WIND);
-    float speed = f32(g, state + H_WIND + 12u);
-    if (speed != 0.0f) {
+    num speed = rn(g, state + H_WIND + 12u);
+    if (speed != 0) {
         if (portrait && u8(g, f + F_SIDE)) wind.x = -wind.x;
         if (portrait && u8(g, f + F_CHARACTER) == AOI) {
             wind.x = -wind.x;
             wind.z = -wind.z;
         }
         wind = scale(wind, share);
-        speed *= share;
+        speed = times(speed, share);
     }
     store(g, state + H_TURNED_WIND, wind);
-    wf(g, state + H_WIND_SPEED, speed);
+    put(g, state + H_WIND_SPEED, speed);
+    #ifdef VF3_SOFT_FLOAT
+    put(g, state + H_WIND_UNIT, per_size2(wind.x, wind.z));
+#else
     wf(g, state + H_WIND_UNIT, inverse_length(wind.x * wind.x + wind.z * wind.z));
+#endif
 }
 
 /* ---- what the strands cannot enter ---- */
@@ -253,48 +270,48 @@ static void place_body(vf3_retail *g, uint32_t f) /* 0x0C092540, 0x0C0925EC */
     const uint32_t balls = side_at(g, f, H_BALLS, BALLS_SIZE), kind = u8(g, f + F_CHARACTER);
     uint32_t from = u32(g, BODY_BALLS + 4u * kind), capsule = side_at(g, f, H_CAPSULES, CAPSULES_SIZE);
     for (uint32_t ball = balls; u32(g, from); from += 20u, ball += 24u) {
-        const float radius = f32(g, from + 16u);
+        const num radius = rn(g, from + 16u);
         store(g, ball, place(g, f + u32(g, from), load(g, from + 4u)));
-        wf(g, ball + 12u, radius);
-        wf(g, ball + 16u, radius * radius);
+        put(g, ball + 12u, radius);
+        put(g, ball + 16u, times(radius, radius));
     }
     const uint32_t list = CAPSULE_LISTS + 16u * kind;
     for (uint32_t i = 1; i <= u16(g, list); ++i, capsule += 64u) {
         const uint32_t shape = CAPSULES + 12u * u16(g, list + 2u * i);
         const uint32_t a = balls + 24u * u16(g, shape), b = balls + 24u * u16(g, shape + 2u);
-        const float length = f32(g, shape + 8u), radius = f32(g, a + 12u);
-        store(g, capsule, load(g, a));
-        store(g, capsule + 12u, load(g, b));
-        store(g, capsule + 24u, scale(sub(load(g, b), load(g, a)), f32(g, shape + 4u)));
-        wf(g, capsule + 36u, radius);
-        wf(g, capsule + 40u, f32(g, a + 16u));
-        wf(g, capsule + 44u, length * length);
-        wf(g, capsule + 48u, (radius + length) * (radius + length));
+        const num length = rn(g, shape + 8u), radius = own(g, a + 12u);
+        store(g, capsule, have(g, a));
+        store(g, capsule + 12u, have(g, b));
+        store(g, capsule + 24u, scale(sub(have(g, b), have(g, a)), rn(g, shape + 4u)));
+        put(g, capsule + 36u, radius);
+        put(g, capsule + 40u, own(g, a + 16u));
+        put(g, capsule + 44u, times(length, length));
+        put(g, capsule + 48u, times(radius + length, radius + length));
     }
 }
 
-static void leave_ball(vec *p, vec ball, float radius, uint32_t *flags) /* 0x0C093A9C */
+static void leave_ball(vec *p, vec ball, num radius, uint32_t *flags) /* 0x0C093A9C */
 {
     const vec out = sub(*p, ball);
-    const float distance = sqrtf(dot(out, out));
+    const num distance = size_of(out);
     if (radius <= distance) return;
-    *p = add(scale(out, radius / distance), ball);
+    *p = add(scale(out, ratio(radius, distance)), ball);
     *flags |= TOUCHING;
 }
 
 static void leave_capsule(const vf3_retail *g, vec *p, uint32_t capsule, uint32_t *flags) /* 0x0C09382A */
 {
-    const vec a = load(g, capsule), axis = load(g, capsule + 24u);
-    const float radius = f32(g, capsule + 36u), along = dot(sub(*p, a), axis);
+    const vec a = have(g, capsule), axis = have(g, capsule + 24u);
+    const num radius = own(g, capsule + 36u), along = dot(sub(*p, a), axis);
     const vec foot = add(scale(axis, along), a), out = sub(*p, foot);
-    const float square = dot(out, out);
-    if (f32(g, capsule + 40u) <= square) return;
-    if (dot(sub(foot, a), axis) < 0.0f) {
-        if (!(f32(g, capsule + 40u) < along * along)) leave_ball(p, a, radius, flags);
-    } else if (f32(g, capsule + 44u) <= along * along) {
-        if (along * along <= f32(g, capsule + 48u)) leave_ball(p, load(g, capsule + 12u), radius, flags);
+    const num square = dot(out, out);
+    if (own(g, capsule + 40u) <= square) return;
+    if (dot(sub(foot, a), axis) < 0) {
+        if (!(own(g, capsule + 40u) < times(along, along))) leave_ball(p, a, radius, flags);
+    } else if (own(g, capsule + 44u) <= times(along, along)) {
+        if (times(along, along) <= own(g, capsule + 48u)) leave_ball(p, have(g, capsule + 12u), radius, flags);
     } else {
-        *p = add(scale(out, radius * inverse_length(square)), foot);
+        *p = add(scale(out, times(radius, per_size(out))), foot);
         *flags |= TOUCHING;
     }
 }
@@ -305,13 +322,13 @@ static void leave_body(const vf3_retail *g, uint32_t state, uint32_t f, uint32_t
     uint32_t touches = u8(g, link + L_TOUCHES);
     *flags &= ~(uint32_t)(TOUCHING | ON_GROUND);
     if (!(u16(g, state + H_PORTRAIT) & 1u)) {
-        const float ground = f32(g, state + H_FLOOR);
+        const num ground = rn(g, state + H_FLOOR);
         if (end->y < ground) { /* lies on it, as far as its length goes */
-            const float length = f32(g, link + L_LENGTH), down = start.y - ground;
-            const float across = root(length * length - down * down);
-            const float x = end->x - start.x, z = end->z - start.z;
-            const float per = across * inverse_length(fmaf(z, z, x * x));
-            *end = (vec){ x * per + start.x, ground, z * per + start.z };
+            const num length = own(g, link + L_LENGTH), down = start.y - ground;
+            const num across = nroot(times(length, length) - times(down, down));
+            const num x = end->x - start.x, z = end->z - start.z;
+            const num per = times(across, per_size2(z, x));
+            *end = (vec){ times(x, per) + start.x, ground, times(z, per) + start.z };
             *flags |= ON_GROUND;
             return;
         }
@@ -324,7 +341,7 @@ static void leave_body(const vf3_retail *g, uint32_t state, uint32_t f, uint32_t
             leave_capsule(g, end, side_at(g, f, H_CAPSULES, CAPSULES_SIZE) + which, flags);
         } else {
             const uint32_t ball = side_at(g, f, H_BALLS, BALLS_SIZE) + which;
-            leave_ball(end, load(g, ball), f32(g, ball + 12u), flags);
+            leave_ball(end, have(g, ball), own(g, ball + 12u), flags);
         }
     }
 }
@@ -337,9 +354,9 @@ static vec hold_root(vf3_retail *g, uint32_t state, uint32_t f, uint32_t link, u
 {
     const uint32_t joint = f + u16(g, link + R_JOINT);
     if (*flags & FROM_TIP) { /* goes on where another strand ended */
-        const vec way = add(place(g, joint, load(g, link + R_TOWARD)), load(g, state + H_TIP_WAY));
+        const vec way = add(place(g, joint, have(g, link + R_TOWARD)), have(g, state + H_TIP_WAY));
         store(g, state + H_WAY, unit(sub(way, load(g, joint + 48u))));
-        return load(g, state + H_TIP);
+        return have(g, state + H_TIP);
     }
     if (u16(g, side) & 4u) { /* two strands for the same place: one shows */
         const uint32_t hide = u16(g, side) & 8u;
@@ -353,8 +370,8 @@ static vec hold_root(vf3_retail *g, uint32_t state, uint32_t f, uint32_t link, u
         }
     }
     w32(g, state + H_FLOOR, u32(g, state + (u16(g, link + R_JOINT) == HEAD ? H_HEAD_GROUND : H_GROUND)));
-    const vec from = place(g, joint, load(g, link + R_FROM));
-    store(g, state + H_WAY, sub(place(g, joint, load(g, link + R_TOWARD)), from));
+    const vec from = place(g, joint, have(g, link + R_FROM));
+    store(g, state + H_WAY, sub(place(g, joint, have(g, link + R_TOWARD)), from));
     return from;
 }
 
@@ -362,52 +379,51 @@ static vec hold_root(vf3_retail *g, uint32_t state, uint32_t f, uint32_t link, u
 static vec keep_length(const vf3_retail *g, uint32_t link, vec *end, vec start) /* 0x0C093768 */
 {
     const vec way = sub(*end, start);
-    const float per = inverse_length(dot(way, way));
-    *end = add(scale(way, per * f32(g, link + L_LENGTH)), start);
+    const num per = per_size(way);
+    *end = add(scale(way, times(per, own(g, link + L_LENGTH))), start);
     return scale(way, per);
 }
 
 static vec catch_wind(const vf3_retail *g, uint32_t state, uint32_t f, uint32_t link, uint32_t kind,
                       uint32_t *wave, uint32_t *weight) /* 0x0C092F1C */
 {
-    const vec wind = load(g, state + H_TURNED_WIND);
-    const float speed = f32(g, state + H_WIND_SPEED);
+    const vec wind = have(g, state + H_TURNED_WIND);
+    const num speed = own(g, state + H_WIND_SPEED);
     vec push = { 0, 0, 0 };
-    if (!*wave || speed == 0.0f) return push;
+    if (!*wave || speed == 0) return push;
     *wave += 4u;
-    float lift = f32(g, *wave) * speed - f32(g, kind + K_GRAVITY), open;
-    const vec end = load(g, link + L_END), start = load(g, link + L_START);
+    num lift = times(rn(g, *wave), speed) - rn(g, kind + K_GRAVITY), open;
+    const vec end = have(g, link + L_END), start = have(g, link + L_START);
     if (!(u16(g, state + H_PORTRAIT) & 1u)) {
         if (u32(g, f + 0x48u) & 0x04000000u) return push;
         /* the more it lies along the wind, the less it catches */
-        const float along = fmaf(wind.z, end.z - start.z, (end.x - start.x) * wind.x)
-                            * f32(g, link + L_PER_LENGTH) * f32(g, state + H_WIND_UNIT);
-        open = 1.0f - along * along;
-        open = open > 0.0f ? root(open) : 1.0f;
+        const num along = times(times(muladd(wind.z, end.z - start.z, times(end.x - start.x, wind.x)),
+                                  own(g, link + L_PER_LENGTH)), own(g, state + H_WIND_UNIT));
+        open = ONE - times(along, along);
+        open = open > 0 ? nroot(open) : ONE;
     } else {
-        const float drop = end.y - start.y;
-        const float along = fmaf(drop, lift, 1.0f) * inverse_length(fmaf(lift, lift, 1.0f))
-                            * inverse_length(fmaf(drop, drop, 1.0f));
-        open = root(1.0f - along * along);
-        lift *= open;
+        const num drop = end.y - start.y;
+        const num along = times(times(muladd(drop, lift, ONE), per_size2(lift, ONE)), per_size2(drop, ONE));
+        open = nroot(ONE - times(along, along));
+        lift = times(lift, open);
     }
     *weight += 4u;
-    const float share = f32(g, *weight);
-    return (vec){ share * wind.x * open, share * lift, share * wind.z * open };
+    const num share = rn(g, *weight);
+    return (vec){ times(times(share, wind.x), open), times(share, lift), times(times(share, wind.z), open) };
 }
 
-static int16_t way_angle(vf3_retail *g, float x, float z) { return (int16_t)heading(g, z, x); }
+static int16_t way_angle(vf3_retail *g, num x, num z) { return (int16_t)nheading(g, z, x); }
 
 /* The angles of a flat piece that does not simply follow its link. */
 static void lay(vf3_retail *g, uint32_t state, uint32_t f, uint32_t link, vec end, vec start,
                 uint32_t flags) /* 0x0C092C3E */
 {
-    const vec way = load(g, state + H_WAY), now = sub(end, start);
+    const vec way = have(g, state + H_WAY), now = sub(end, start);
     if (flags & STIFF) {
         const uint32_t kind = u8(g, f + F_CHARACTER);
         if (kind == LION) {
-            const int32_t hangs = way_angle(g, root(fmaf(way.z, way.z, way.x * way.x)), way.y);
-            int32_t open = hangs - way_angle(g, root(fmaf(now.z, now.z, now.x * now.x)), now.y) - 0x400;
+            const int32_t hangs = way_angle(g, length2(way.z, way.x), way.y);
+            int32_t open = hangs - way_angle(g, length2(now.z, now.x), now.y) - 0x400;
             if (open < 0) open = 0;
             if (open > 0x1000) open = 0x1000;
             w16(g, link + L_ROLL, 0);
@@ -427,11 +443,15 @@ static void lay(vf3_retail *g, uint32_t state, uint32_t f, uint32_t link, vec en
             w16(g, link + L_PITCH, raised);
         }
     } else if (flags & LAID) {
-        const float down = f32(g, link + L_PER_LENGTH) * (start.y - end.y);
-        if (down > 0x1.ffffdep-1f) {
+        const num down = times(own(g, link + L_PER_LENGTH), start.y - end.y);
+        if (down > N(0x1.ffffdep-1f)) {
             w16(g, link + L_PITCH, 0xC000);
         } else {
+#ifdef VF3_SOFT_FLOAT
+            w16(g, link + L_PITCH, (uint32_t)nheading(g, -down, nroot(ONE - times(down, down))));
+#else
             w16(g, link + L_PITCH, (uint32_t)(int32_t)(asinf(-down) * 0x1.45f306p+13f));
+#endif
             w16(g, link + L_YAW, (uint32_t)-way_angle(g, now.x, now.z));
         }
     }
@@ -451,48 +471,48 @@ static void swing(vf3_retail *g, uint32_t state, uint32_t f, uint32_t strands) /
         if (flags & ROOT) {
             if (!strands--) return;
             if (flags & FIXED) continue;
-            wave = f32(g, state + H_WIND_SPEED) == 0.0f
+            wave = own(g, state + H_WIND_SPEED) == 0
                        ? 0u : state + H_WAVES + WAVE_SIZE * u8(g, link + R_WAVE);
             weight = WEIGHTS + 32u * u8(g, link + R_WEIGHTS);
             if (flags & KEEP_TIP) {
-                store(g, state + H_TIP_WAY, load(g, state + H_WAY));
+                store(g, state + H_TIP_WAY, have(g, state + H_WAY));
                 store(g, state + H_TIP, start);
                 continue;
             }
             start = hold_root(g, state, f, link, side, &flags);
         }
-        const vec before = load(g, link + L_END), way = load(g, state + H_WAY);
+        const vec before = have(g, link + L_END), way = have(g, state + H_WAY);
         vec goal = before;
         /* carried along with what it hangs from */
-        const float follow = (flags & TOUCHING) && u8(g, f + F_CHARACTER) == SARAH
-                                 ? 0x1.999998p-1f : f32(g, kind + K_FOLLOW);
-        if (follow != 0.0f) goal = add(goal, scale(sub(start, load(g, link + L_START)), follow));
+        const num follow = (flags & TOUCHING) && u8(g, f + F_CHARACTER) == SARAH
+                                 ? N(0x1.999998p-1f) : rn(g, kind + K_FOLLOW);
+        if (follow != 0) goal = add(goal, scale(sub(start, have(g, link + L_START)), follow));
         goal = add(goal, catch_wind(g, state, f, link, kind, &wave, &weight));
         /* straightens */
-        float straighten = f32(g, kind + K_STRAIGHTEN);
-        if (straighten != 0.0f) {
+        num straighten = rn(g, kind + K_STRAIGHTEN);
+        if (straighten != 0) {
             if (u32(g, f + 0x48u) & 0x04000000u) {
-                goal = add(goal, scale(way, straighten * 0x1.199998p+0f));
+                goal = add(goal, scale(way, times(straighten, N(0x1.199998p+0f))));
             } else if ((u16(g, state + H_PORTRAIT) & 1u) || !(flags & ON_GROUND)) {
-                straighten *= 0.75f;
-                if (!(u16(g, state + H_PORTRAIT) & 1u) && (flags & TOUCHING)) straighten *= 0x1.ccccccp-2f;
+                straighten = times(straighten, N(0.75f));
+                if (!(u16(g, state + H_PORTRAIT) & 1u) && (flags & TOUCHING)) straighten = times(straighten, N(0x1.ccccccp-2f));
                 goal = add(goal, scale(way, straighten));
             }
         }
         vec end = goal;
-        if (!floats) end = add(end, load(g, link + L_SPEED));
-        end.y += f32(g, kind + K_GRAVITY);
+        if (!floats) end = add(end, have(g, link + L_SPEED));
+        end.y += rn(g, kind + K_GRAVITY);
         leave_body(g, state, f, link, &end, start, &flags);
         const vec points = keep_length(g, link, &end, start);
 
         if (!(flags & LAST))
             store(g, state + H_WAY, u16(g, side) & 0x10u ? points : unit(add(way, points)));
-        float keep = f32(g, kind + K_KEEP);
-        if (flags & TOUCHING) keep *= 0x1.4cccccp-1f;
+        num keep = rn(g, kind + K_KEEP);
+        if (flags & TOUCHING) keep = times(keep, N(0x1.4cccccp-1f));
         store(g, link + L_SPEED, scale(sub(end, goal), keep));
-        const float pull = last ? 2.0f * f32(g, last_kind + K_PULL) : 0.0f;
-        if (!(flags & ROOT) && pull != 0.0f) /* the link before feels this one */
-            store(g, last + L_SPEED, add(load(g, last + L_SPEED), scale(points, pull)));
+        const num pull = last ? 2 * rn(g, last_kind + K_PULL) : 0;
+        if (!(flags & ROOT) && pull != 0) /* the link before feels this one */
+            store(g, last + L_SPEED, add(have(g, last + L_SPEED), scale(points, pull)));
         lay(g, state, f, link, end, start, flags);
         store(g, link + L_END, end);
         store(g, link + L_START, start);
@@ -515,15 +535,15 @@ static void hang(vf3_retail *g, uint32_t state, uint32_t f) /* 0x0C093266 */
         if (flags & ROOT) {
             if (flags & FIXED) continue;
             if (flags & KEEP_TIP) {
-                store(g, state + H_TIP_WAY, load(g, state + H_WAY));
+                store(g, state + H_TIP_WAY, have(g, state + H_WAY));
                 store(g, state + H_TIP, start);
                 continue;
             }
             start = hold_root(g, state, f, link, side, &flags);
         }
         vec end = start;
-        if (kind == 1u || kind == 5u) end = add(start, load(g, state + H_WAY));
-        else end.y -= f32(g, link + L_LENGTH);
+        if (kind == 1u || kind == 5u) end = add(start, have(g, state + H_WAY));
+        else end.y -= own(g, link + L_LENGTH);
         leave_body(g, state, f, link, &end, start, &flags);
         keep_length(g, link, &end, start);
         store(g, link + L_END, end);
@@ -539,11 +559,11 @@ void hair_step(vf3_retail *g)
     if (u32(g, G_PAUSE) & 0x80001u) return;
     blow(g, state);
     if ((u32(g, G_MODE) & 0x03000000u) && (u32(g, G_PHASE) & 0xC0000000u)) return;
-    place_body(g, u32(g, G_PLAYER_A));
-    place_body(g, u32(g, G_PLAYER_B));
     for (uint32_t i = 0; i < 2u; ++i) {
         const uint32_t f = u32(g, i ? G_PLAYER_B : G_PLAYER_A);
         const uint32_t side = side_at(g, f, H_SIDES, SIDE_SIZE), unplaced = state + H_UNPLACED + 2u * i;
+        if (rests(g, f) && !u16(g, unplaced)) continue;
+        place_body(g, f);
         wf(g, state + H_GROUND, ground_height(g, f32(g, f + 0x470u), -f32(g, f + 0x478u)));
         wf(g, state + H_HEAD_GROUND, ground_height(g, f32(g, f + 0x1F0u), -f32(g, f + 0x1F8u)));
         face_wind(g, state, f);
@@ -563,27 +583,38 @@ void hair_step(vf3_retail *g)
 
 /* ---- drawing ---- */
 
+static void give(hair_piece piece, void *user, uint32_t model, const frame *a)
+{
+#ifdef VF3_SOFT_FLOAT
+    union { float f[16]; uint32_t bits[16]; } m;
+    for (unsigned i = 0; i < 16u; ++i) m.bits[i] = vf3_bits(a->m[i]);
+    piece(user, model, m.f);
+#else
+    piece(user, model, a->m);
+#endif
+}
+
 static frame at_point(vec p)
 {
-    return (frame){ { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, p.x, p.y, p.z, 1 } };
+    return (frame){ { ONE, 0, 0, 0, 0, ONE, 0, 0, 0, 0, ONE, 0, p.x, p.y, p.z, ONE } };
 }
 
 static frame joint_frame(const vf3_retail *g, uint32_t matrix)
 {
     frame a;
-    for (uint32_t i = 0; i < 16u; ++i) a.m[i] = f32(g, matrix + 4u * i);
+    for (uint32_t i = 0; i < 16u; ++i) a.m[i] = rn(g, matrix + 4u * i);
     return a;
 }
 
 /* Turns two columns into each other. */
 static void turn(frame *a, unsigned from, unsigned to, uint32_t angle)
 {
-    float s, c;
-    sine_cosine(angle, &s, &c);
+    num s, c;
+    nsine_cosine(angle, &s, &c);
     for (unsigned i = 0; i < 4u; ++i) {
-        const float x = a->m[4u * from + i], y = a->m[4u * to + i];
-        a->m[4u * from + i] = sum2(x, c, y, s);
-        a->m[4u * to + i] = sum2(y, c, x, -s);
+        const num x = a->m[4u * from + i], y = a->m[4u * to + i];
+        a->m[4u * from + i] = nsum2(x, c, y, s);
+        a->m[4u * to + i] = nsum2(y, c, x, -s);
     }
 }
 
@@ -597,29 +628,30 @@ static void turn_all(frame *a, uint32_t z, uint32_t y, uint32_t x)
 static void slide(frame *a, vec p)
 {
     for (unsigned i = 0; i < 4u; ++i)
-        a->m[12u + i] = sum3(a->m[i], p.x, a->m[4u + i], p.y, a->m[8u + i], p.z, a->m[12u + i]);
+        a->m[12u + i] = nsum3(a->m[i], p.x, a->m[4u + i], p.y, a->m[8u + i], p.z, a->m[12u + i]);
 }
 
 static void thin(frame *a)
 {
-    for (unsigned i = 0; i < 4u; ++i) a->m[i] *= 0.5f;
+    for (unsigned i = 0; i < 4u; ++i) a->m[i] = times(a->m[i], N(0.5f));
 }
 
 /* Turns x toward this unit vector by the shortest way (0x0C03CAC0). */
 static void point_along(frame *a, vec way)
 {
     vec axis = { 0, -way.z, way.y };
-    float s = sqrtf(dot(axis, axis)), c = way.x;
-    if (s == 0.0f) {
-        if (!(c < 0.0f)) return;
-        axis = (vec){ 0, 0, 1 };
-        c = -1.0f;
+    num s = size_of(axis), c = way.x;
+    if (s == 0) {
+        if (!(c < 0)) return;
+        axis = (vec){ 0, 0, ONE };
+        c = N(-1.0f);
     } else {
-        axis = scale(axis, 1.0f / s);
+        axis = scale(axis, ratio(ONE, s));
     }
-    const float y = axis.y, z = axis.z, rest = 1.0f - c;
-    const float turned[9] = { c, z * s, -y * s, -z * s, y * y + (1.0f - y * y) * c, y * z * rest,
-                              y * s, y * z * rest, z * z + (1.0f - z * z) * c };
+    const num y = axis.y, z = axis.z, rest = ONE - c;
+    const num turned[9] = { c, times(z, s), times(-y, s), times(-z, s),
+                            times(y, y) + times(ONE - times(y, y), c), times(times(y, z), rest),
+                            times(y, s), times(times(y, z), rest), times(z, z) + times(ONE - times(z, z), c) };
     for (unsigned i = 0; i < 3u; ++i)
         for (unsigned j = 0; j < 3u; ++j) a->m[4u * i + j] = turned[3u * i + j];
 }
@@ -634,9 +666,9 @@ static void draw_extras(vf3_retail *g, uint32_t f, hair_piece piece, void *user)
         vec at = place(g, f + HEAD, load(g, row + 12u));
         for (uint32_t left = u16(g, row); left; --left, turned += 36u) {
             frame a = at_point(at);
-            for (uint32_t i = 0; i < 9u; ++i) a.m[i + i / 3u] = f32(g, turned + 4u * i);
-            at = add(at, scale((vec){ a.m[0], a.m[1], a.m[2] }, 0x1.0624dcp-4f));
-            piece(user, u32(g, row + (left > 1u ? 4u : 8u)), a.m);
+            for (uint32_t i = 0; i < 9u; ++i) a.m[i + i / 3u] = own(g, turned + 4u * i);
+            at = add(at, scale((vec){ a.m[0], a.m[1], a.m[2] }, N(0x1.0624dcp-4f)));
+            give(piece, user, u32(g, row + (left > 1u ? 4u : 8u)), &a);
         }
     }
 }
@@ -656,12 +688,12 @@ void hair_draw(vf3_retail *g, uint32_t f, hair_piece piece, void *user)
         if (flags & HIDDEN) continue;
         if (flags & (FIXED | STIFF)) {
             frame a = joint_frame(g, f + u16(g, link + R_JOINT));
-            slide(&a, load(g, link + R_FROM));
+            slide(&a, have(g, link + R_FROM));
             turn_all(&a, pitch, yaw, roll);
-            piece(user, model, a.m);
+            give(piece, user, model, &a);
             continue;
         }
-        frame a = at_point(load(g, link + L_START));
+        frame a = at_point(have(g, link + L_START));
         if (flags & LAID) {
             if ((flags & KEPT) && (u32(g, f) & 0x10u)) continue; /* the gourd is in the hand */
             uint32_t x = yaw;
@@ -672,15 +704,15 @@ void hair_draw(vf3_retail *g, uint32_t f, hair_piece piece, void *user)
             if (flags & THIN) thin(&a);
             turn(&a, 1, 2, x);
         } else {
-            point_along(&a, unit(sub(load(g, link + L_END), load(g, link + L_START))));
+            point_along(&a, unit(sub(have(g, link + L_END), have(g, link + L_START))));
             if (flags & THIN) {
                 thin(&a);
             } else if (flags & KEPT) {
-                for (uint32_t i = 0; i < 9u; ++i) wf(g, kept + 4u * i, a.m[i + i / 3u]);
+                for (uint32_t i = 0; i < 9u; ++i) put(g, kept + 4u * i, a.m[i + i / 3u]);
                 kept += 36u;
             }
         }
-        piece(user, model, a.m);
+        give(piece, user, model, &a);
     }
     fight_float_end(last);
 }
@@ -702,7 +734,7 @@ void accessories_draw(vf3_retail *g, uint32_t f, hair_piece piece, void *user)
         frame a = joint_frame(g, f + joints[u16(g, row + 2u) <= 4u ? u16(g, row + 2u) : 0u]);
         slide(&a, load(g, row + 12u));
         turn_all(&a, u16(g, row + 10u), u16(g, row + 8u), u16(g, row + 6u));
-        piece(user, u16(g, row + 4u), a.m);
+        give(piece, user, u16(g, row + 4u), &a);
     }
     fight_float_end(last);
 }

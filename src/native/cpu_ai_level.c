@@ -3,6 +3,7 @@
  * A new CPU task takes one 16-byte row of odds (0x8C08B730), picked by the
  * difficulty option and a rank.  In mode 2 the rank is the "adaptive level",
  * which 0x8C08D60A raises while the fights go on. */
+#include "game_bytes.h"
 #include "cpu_ai.h"
 
 #include <fenv.h>
@@ -109,13 +110,14 @@ void vf3_cpu_load_odds(vf3_cpu_brain *brain, vf3_cpu_env *env)
         ++rom->errors;
         return;
     }
-    for (unsigned i = 0; i < 4; ++i) row |= (uint32_t)rom->data[slot + i] << (8u * i);
+    for (unsigned i = 0; i < 4; ++i) row |= game_program(rom->data, (uint32_t)slot + i) << (8u * i);
     row += (uint32_t)rank * 16u - IMAGE_BASE;
     if ((size_t)row + 16u > rom->size) {
         ++rom->errors;
         return;
     }
-    memcpy(brain->odds, rom->data + row, sizeof brain->odds);
+    for (uint32_t i = 0; i < sizeof brain->odds; ++i)
+        ((uint8_t *)brain->odds)[i] = (uint8_t)game_program(rom->data, row + i);
 }
 
 void vf3_cpu_init(vf3_cpu_brain *brain, vf3_cpu_env *env)

@@ -22,9 +22,9 @@ static int on_time(const script *s) { return s->frame == s->due; }
 static int fighting(const script *s) { return !(u32(s->g, G_MODE) & DEMO); }
 static int fighting_now(const script *s) { return fighting(s) && !(u32(s->g, G_PHASE) & DEMO); }
 static uint32_t arg8(const script *s, uint32_t i) { return u8(s->g, s->at + i); }
-static uint32_t arg16(const script *s, uint32_t i) { return u16(s->g, s->at + i); }
-static uint32_t arg32(const script *s, uint32_t i) { return u32(s->g, s->at + i); }
-static float argf(const script *s, uint32_t i) { return f32(s->g, s->at + i); }
+static uint32_t arg16(const script *s, uint32_t i) { return packed16(s->g, s->at + i); }
+static uint32_t arg32(const script *s, uint32_t i) { return packed32(s->g, s->at + i); }
+static float argf(const script *s, uint32_t i) { return packedf(s->g, s->at + i); }
 
 /* Drunken Shun hits harder by as many per cent as Shun has drunk. */
 static int32_t scaled(const script *s, uint32_t value)

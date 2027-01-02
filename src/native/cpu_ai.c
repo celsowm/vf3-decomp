@@ -1,4 +1,5 @@
 /* Retail CPU opponent AI: the behaviour handlers.  docs/re/cpu_ai_recon.md. */
+#include "game_bytes.h"
 #include "cpu_ai.h"
 
 #define IMAGE_BASE 0x0C010000u
@@ -16,7 +17,7 @@ static uint32_t rom_u8(vf3_cpu_ai_rom *rom, uint32_t address)
         ++rom->errors;
         return 0;
     }
-    return rom->data[at];
+    return game_program(rom->data, (uint32_t)at);
 }
 
 static uint32_t rom_u16(vf3_cpu_ai_rom *rom, uint32_t address)

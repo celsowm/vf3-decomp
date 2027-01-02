@@ -271,7 +271,7 @@ static void look_at_self(vf3_retail *g, uint32_t f, uint32_t other) /* 0x0C0B010
     w16(g, f + F_FACE_ANGLE, body_angle(g, f));
     if (stage(g) == 15u) round_room(g, f);
     else if (stage(g) == 13u) open_room(g, f);
-    else corner_room(g, f);
+    else if (!rests(g, f)) corner_room(g, f);
     w16(g, f + F_AIR_FRAMES, fall_frames(g, f));
     check_ring(g, f);
 

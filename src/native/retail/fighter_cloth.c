@@ -230,7 +230,7 @@ static void clear_legs(vf3_retail *g, uint32_t f, uint32_t panel, uint32_t after
 static vec unit(vec a)
 {
     const float square = dot(a, a);
-    return square > 0.0f ? scale(a, (float)(1.0 / sqrt((double)square))) : a;
+    return square > 0.0f ? scale(a, inverse_root(square)) : a;
 }
 static vec both(vec a, vec b) { return unit(add(unit(a), unit(b))); }
 

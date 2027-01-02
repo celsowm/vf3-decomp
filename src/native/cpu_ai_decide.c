@@ -4,6 +4,7 @@
  * context, steps a few timers, and lets a chain of rules replace the current
  * behaviour.  The first rule that fires wins.  The behaviour (cpu_ai.c) then
  * turns into a pad byte. */
+#include "game_bytes.h"
 #include "cpu_ai.h"
 
 #include <string.h>
@@ -231,7 +232,7 @@ static int spacing_applies(const vf3_cpu_context *context, vf3_cpu_env *env)
         ++env->rom.errors;
         return 0;
     }
-    for (unsigned i = 0; i < 4; ++i) mask |= (uint32_t)env->rom.data[at + i] << (8u * i);
+    for (unsigned i = 0; i < 4; ++i) mask |= game_program(env->rom.data, (uint32_t)at + i) << (8u * i);
     return (context->flags28 & mask) != 0u;
 }
 

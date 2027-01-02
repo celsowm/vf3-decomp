@@ -98,7 +98,7 @@ static void catch_low(vf3_retail *g, const blow *b)
     w32(g, b->f + F_NEXT_REQUEST, motion);
     const uint32_t throw = motion_command(g, motion, 5);
     if (!throw) return;
-    w32(g, b->attacker + F_NEXT_REQUEST, ASK(THROWS, 0) + u16(g, throw + 1u));
+    w32(g, b->attacker + F_NEXT_REQUEST, ASK(THROWS, 0) + packed16(g, throw + 1u));
     w8(g, b->attacker + F_DAMAGE, u8(g, throw + 3u));
 }
 
@@ -294,8 +294,8 @@ static int32_t fall(vf3_retail *g, blow *b)
     stun_after(g, f, b->damage - 22);
     const uint32_t own = motion_command(g, motion, 0x11);
     if (own) {
-        b->force *= f32(g, own + 3u);
-        return (int32_t)u16(g, own + 1u);
+        b->force *= packedf(g, own + 3u);
+        return (int32_t)packed16(g, own + 1u);
     }
     const unsigned how = u32(g, f + F_FLAGS) & M_JUMP ? 2u : b->level == 3u ? 1u : 0u;
     int32_t rise = (int32_t)u16(g, b->weight + 0x18u + 2u * how);
@@ -346,7 +346,7 @@ void strike_held(vf3_retail *g, uint32_t attacker, uint32_t f)
 {
     const uint32_t action = u32(g, f + F_ACTION), motion = action & 0xFFFFu;
     const uint32_t throw = motion_command(g, motion, 5);
-    uint32_t next = u16(g, throw + 1u), damage = u8(g, throw + 3u), flags = u32(g, attacker + F_FLAGS);
+    uint32_t next = packed16(g, throw + 1u), damage = u8(g, throw + 3u), flags = u32(g, attacker + F_FLAGS);
     if (action & 0x8000u) next ^= 0x8000u;
     w32(g, attacker + F_NEXT_REQUEST, ASK(THROWS, 0) + next);
     w32(g, attacker + F_Y, u32(g, f + F_Y));

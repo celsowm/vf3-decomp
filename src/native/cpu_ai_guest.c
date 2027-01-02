@@ -8,10 +8,17 @@
 #define RANK 0x0C29BCEFu
 #define PHASE 0x0C29B864u
 
+/* A field of one, two or four bytes, or a block the host does not look into. */
+#ifdef VF3_PAGED_RAM
+#define PLACE(size, address) (size == 1u ? (address) ^ 3u : size == 2u ? (address) ^ 2u : (address))
+#else
+#define PLACE(size, address) (address)
+#endif
 #define FIELD(field, address) \
     do { \
-        if (write) memcpy(at(context, address), &(field), sizeof(field)); \
-        else memcpy(&(field), at(context, address), sizeof(field)); \
+        uint8_t *const place = at(context, PLACE(sizeof(field), address)); \
+        if (write) memcpy(place, &(field), sizeof(field)); \
+        else memcpy(&(field), place, sizeof(field)); \
     } while (0)
 
 /* The fields both fighters are read for. */

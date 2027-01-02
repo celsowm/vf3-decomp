@@ -2,6 +2,8 @@
  * 0x8C07829A, 0x8C07825E and 0x8C0781BA.  docs/re/moves.md. */
 #include "move_script.h"
 
+#include "game_bytes.h"
+
 #include <fenv.h>
 #include <string.h>
 
@@ -45,7 +47,7 @@ static uint32_t image8(vf3_move_env *env, uint32_t address)
         ++env->errors;
         return 0;
     }
-    return env->image[offset];
+    return game_program(env->image, offset);
 }
 
 static uint32_t image16(vf3_move_env *env, uint32_t address)
@@ -63,13 +65,11 @@ static uint32_t image32(vf3_move_env *env, uint32_t address)
 static uint32_t record_get(vf3_move_env *env, const uint8_t *record,
                            uint32_t offset, unsigned bytes)
 {
-    uint32_t value = 0;
     if (offset > VF3_MOVE_ACTOR_SIZE - bytes) {
         ++env->errors;
         return 0;
     }
-    for (unsigned i = 0; i < bytes; ++i) value |= (uint32_t)record[offset + i] << (8u * i);
-    return value;
+    return game_get(record, offset, bytes);
 }
 
 static void record_put(vf3_move_env *env, uint32_t offset, uint32_t value,
@@ -79,7 +79,7 @@ static void record_put(vf3_move_env *env, uint32_t offset, uint32_t value,
         ++env->errors;
         return;
     }
-    for (unsigned i = 0; i < bytes; ++i) env->self[offset + i] = (uint8_t)(value >> (8u * i));
+    game_put(env->self, offset, value, bytes);
 }
 
 #define SELF8(off) record_get(env, env->self, (off), 1u)
@@ -154,15 +154,13 @@ static int motion_record(vf3_move_env *env, uint32_t id, uint32_t kind, size_t *
 {
     id &= 0x1FFFu;
     if (!id || id >= 0x0B90u || 4u * (size_t)id > env->motion_size) return 0;
-    const uint8_t *entry = env->motion + 4u * (id - 1u);
-    size_t offset = 12u + ((uint32_t)entry[0] | (uint32_t)entry[1] << 8 |
-                           (uint32_t)entry[2] << 16 | (uint32_t)entry[3] << 24);
+    size_t offset = 12u + game_get(env->motion, 4u * (id - 1u), 4u);
     for (;;) {
         if (offset >= env->motion_size) {
             ++env->errors;
             return 0;
         }
-        const uint32_t type = env->motion[offset];
+        const uint32_t type = game_get(env->motion, (uint32_t)offset, 1u);
         if (type == kind) {
             *at = offset;
             return 1;
@@ -187,7 +185,7 @@ static int can_start(vf3_move_env *env, uint32_t request)
         ++env->errors;
         return 0;
     }
-    const uint32_t needed = env->motion[at + 5u] | (uint32_t)env->motion[at + 6u] << 8;
+    const uint32_t needed = game_get(env->motion, (uint32_t)at + 5u, 2u);
     return !(needed > SELF16(0x64u));
 }
 
