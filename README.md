@@ -59,8 +59,17 @@ between matches are the port's own, without ending movies or name entry. X or
 the controller's East button goes back one screen and returns to the menu from
 a completed match.
 
-Up and Down cycle through the six main menu entries. Normal Mode and Options
-work; the other four report that their mode is unavailable.
+Up and Down cycle through the six main menu entries. Normal Mode, Training and
+Options work; the other three report that their mode is unavailable.
+
+Training asks for both fighters and a stage on the game's own page, with the
+original's hidden way to Dural (down, up, right, left, START) and START held
+for the other suit. Nothing costs health and the clock stands; the top of the
+screen counts the best and the last combination of each side, and the left
+side lists what was entered and for how long. START opens the page with the
+command screen, the COM level (0 repeats one attack, 1 to 9, or one it finds
+by itself), the attack and its frequency. `training_test extract/gamedata`
+checks the rules and plays every drill.
 
 Options has the game's lines, ranges and defaults (`src/native/settings.c`),
 drawn with its own cells. Match point, difficulty, time limit and both energies

@@ -1,9 +1,8 @@
 #include "native_port_settings.h"
 #include "fight.h"
-#include "pvr_texture.h"
+#include "native_port_cells.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 
 enum { SIDE = 512, FONT_SIDE = 256, FONT = 2 };
 
@@ -34,24 +33,6 @@ static void keep(const vf3_settings *settings)
     SDL_free(path);
 }
 
-static SDL_Texture *load_page(SDL_Renderer *renderer, const loaded_asset *file, unsigned page)
-{
-    const PolTextureDesc desc = { .width = SIDE, .height = SIDE, .raw_flags = 0x100,
-                                  .data_offset = page * SIDE * SIDE * 2u };
-    uint32_t *pixels = malloc(SIDE * SIDE * sizeof *pixels);
-    SDL_Texture *texture = NULL;
-    if (pixels && vf3_pvr_texture_decode(file->data, file->size, &desc, pixels, SIDE * SIDE) == 0)
-        texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, SIDE, SIDE);
-    if (texture && (!SDL_UpdateTexture(texture, NULL, pixels, SIDE * (int)sizeof *pixels)
-                    || !SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND)
-                    || !SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_PIXELART))) {
-        SDL_DestroyTexture(texture);
-        texture = NULL;
-    }
-    free(pixels);
-    return texture;
-}
-
 bool vf3_port_settings_open(vf3_port_settings *screen, SDL_Renderer *renderer,
                             const vf3_asset_pack *pack)
 {
@@ -60,7 +41,7 @@ bool vf3_port_settings_open(vf3_port_settings *screen, SDL_Renderer *renderer,
         if (vf3_port_asset_load(pack, "CP_OPT.BIN", &file) != 0)
             return SDL_SetError("cannot read CP_OPT.BIN");
         for (unsigned i = 0; i < SDL_arraysize(screen->pages); ++i)
-            screen->pages[i] = load_page(renderer, &file, i);
+            screen->pages[i] = vf3_port_cells_page(renderer, &file, i * SIDE * SIDE * 2u, SIDE, SIDE, 0);
         vf3_port_assets_release(&file, 1);
         if (!screen->pages[0] || !screen->pages[1]) return false;
     }
@@ -94,35 +75,12 @@ void vf3_port_settings_step(vf3_port_settings *screen, uint32_t pressed, bool re
     if (remember) keep(&screen->settings);
 }
 
-/* A cell of the table at 0x0C11ABB0: the page, then x, y, width and height in
- * units of eight texels. */
-typedef struct {
-    uint8_t page, x, y, w, h;
-} cell;
+typedef vf3_port_cell cell;
+typedef vf3_port_cells view;
 
-typedef struct {
-    SDL_Renderer *renderer;
-    SDL_Texture *const *pages;
-    SDL_Texture *font;
-    float left, sx, sy;
-} view;
-
-/* 0x8C081CE8: a cell at a column and row of the 62 x 48 screen. */
 static bool put(const view *v, unsigned column, unsigned row, const cell *c)
 {
-    const float side = c->page == FONT ? FONT_SIDE : SIDE;
-    const float x0 = v->left + 8.0f * (float)column * v->sx, x1 = x0 + 8.0f * c->w * v->sx;
-    const float y0 = 8.0f * (float)row * v->sy, y1 = y0 + 8.0f * c->h * v->sy;
-    const float u0 = 8.0f * c->x / side, u1 = u0 + 8.0f * c->w / side;
-    const float v0 = 1.0f - 8.0f * c->y / side, v1 = v0 - 8.0f * c->h / side;
-    const SDL_FColor white = {1, 1, 1, 1};
-    const SDL_Vertex corners[] = {
-        {{x0, y0}, white, {u0, v0}}, {{x1, y0}, white, {u1, v0}},
-        {{x0, y1}, white, {u0, v1}}, {{x1, y1}, white, {u1, v1}}
-    };
-    const int order[] = {0, 1, 2, 1, 3, 2};
-    return SDL_RenderGeometry(v->renderer, c->page == FONT ? v->font : v->pages[c->page],
-                              corners, 4, order, 6);
+    return vf3_port_cells_put(v, (float)column, (float)row, c, 1);
 }
 
 /* 0x8C082E00.  Every line has its words twice, the chosen one first. */
@@ -161,9 +119,9 @@ static bool digit(const view *v, unsigned column, unsigned row, unsigned n)
 bool vf3_port_settings_draw(const vf3_port_settings *screen, SDL_Renderer *renderer,
                             SDL_Texture *font, int width, int height)
 {
-    const float scale = (float)height / 480.0f;
-    const view v = {renderer, screen->pages, font, ((float)width - 640.0f * scale) * 0.5f,
-                    1.29f * scale, 1.25f * scale};
+    static const uint16_t sizes[][2] = {{SIDE, SIDE}, {SIDE, SIDE}, {FONT_SIDE, FONT_SIDE}};
+    SDL_Texture *const pages[] = {screen->pages[0], screen->pages[1], font};
+    const view v = vf3_port_cells_view(renderer, pages, sizes, width, height);
     bool ok = put(&v, 26, 3, &title);
     for (unsigned i = 0; ok && i < VF3_SET_LINES; ++i) {
         const unsigned row = rows[i].row, other = i != screen->line;
@@ -184,7 +142,7 @@ bool vf3_port_settings_draw(const vf3_port_settings *screen, SDL_Renderer *rende
         const char *message = "Not in this build yet";
         ok = SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255)
             && SDL_RenderDebugText(renderer, ((float)width - 8.0f * (float)SDL_strlen(message)) * 0.5f,
-                                   464.0f * scale, message);
+                                   464.0f * (float)height / 480.0f, message);
     }
     return ok;
 }

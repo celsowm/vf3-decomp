@@ -7,6 +7,7 @@
 #include "fighter_view.h"
 #include "retail/retail_fight.h"
 #include "retail/retail_opponent.h"
+#include "training.h"
 
 /* The start of a round: its number, "Ready" and "Go" at the end. */
 enum { VF3_PORT_READY_FRAMES = 108, VF3_PORT_SAY_ROUND = 80, VF3_PORT_SAY_READY = 43 };
@@ -20,6 +21,8 @@ typedef struct {
     vf3_retail_options options;
     int8_t rank;             /* the fight of the ladder, from 1 */
     bool decided;
+    vf3_training *training;  /* of a training match; NULL in the others */
+    unsigned outside;        /* fields since somebody left the ring */
     uint32_t sounds[16];     /* asked for in the last frame */
     unsigned sound_count;
 } vf3_port_retail;
@@ -42,6 +45,9 @@ bool vf3_port_retail_begin(vf3_port_retail *retail, const vf3_port_retail_match 
 void vf3_port_retail_step(vf3_port_retail *retail, vf3_native_fight *fight, uint32_t input,
                           const uint32_t *opponent_input, const vf3_stage_heightmap *terrain,
                           uint16_t camera_yaw);
+
+/* The training page was left; `restart` when the opponent has to begin anew. */
+void vf3_port_retail_drill(vf3_port_retail *retail, bool restart);
 
 /* Port input to the game's pad byte. */
 uint8_t vf3_port_retail_pad(uint32_t input);

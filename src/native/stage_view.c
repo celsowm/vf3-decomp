@@ -216,10 +216,10 @@ size_t vf3_stage_st0d_sky_rows(vf3_stage_sky_sprite tile, uint64_t tick,
     return count;
 }
 
-/* The height maps run the other way along Z than the actors' world. */
+/* The height maps run along Z as the camera does, against the actors' world. */
 static float camera_ground_height(const void *terrain, float x, float z)
 {
-    return vf3_stage_height(terrain, x, -z);
+    return vf3_stage_height(terrain, x, z);
 }
 
 static void track_channel(vf3_camera_motion *channel, const float input[3],
@@ -267,7 +267,7 @@ vf3_stage_camera vf3_stage_camera_track(vf3_stage_camera camera,
                                 camera_ground_height, terrain, eye, target);
     if (terrain->stage == 0x0b) {
         /* Anchor the preview to the floor without changing the view angle. */
-        const float floor = vf3_stage_height(terrain, target[0], -target[2]);
+        const float floor = vf3_stage_height(terrain, target[0], target[2]);
         eye[1] += floor;
         target[1] += floor;
     }

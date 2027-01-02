@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "fight.h"
+#include "retail/retail_fight.h"
 
 enum { ROWS = 15, ROW_HEIGHT = 27, LIST_TOP = 76, LEFT = 36, COMMAND = 398, ICON = 22,
        LETTER = 9, LETTER_HEIGHT = 18, FIGHTERS = 13,
@@ -145,6 +146,26 @@ static float command(const canvas *c, float x, float y, const vf3_move *move, un
         if (step->let_go) x = write(c, x + 2, y + 2, 1e9f, "let G go");
     }
     return x;
+}
+
+void vf3_port_movelist_pad(SDL_Renderer *renderer, SDL_Texture *icons, SDL_Texture *letters,
+                           float x, float y, uint8_t pad, uint32_t fields)
+{
+    static const struct { uint8_t pad, way; } ways[] = {
+        {VF3_PAD_DOWN, VF3_WAY_DOWN}, {VF3_PAD_UP, VF3_WAY_UP},
+        {VF3_PAD_RIGHT, VF3_WAY_FORWARD}, {VF3_PAD_LEFT, VF3_WAY_BACK}
+    };
+    const canvas c = {renderer, icons, letters};
+    char held[16];
+    uint8_t way = 0;
+    for (unsigned i = 0; i < SDL_arraysize(ways); ++i)
+        if (pad & ways[i].pad) way |= ways[i].way;
+    SDL_snprintf(held, sizeof held, "%u", (unsigned)SDL_min(fields, 9999u));
+    const vf3_move entered = {.step_count = 1, .steps = {{.ways = {way}, .way_count = 1,
+                              .buttons = (uint8_t)(pad & 15u)}}};
+    ink(&c, 255, 255, 255);
+    write(&c, x, y + 2, 1e9f, held);
+    command(&c, x + 5 * LETTER, y, &entered, 0);
 }
 
 static const char *condition(const vf3_move *move)

@@ -66,6 +66,8 @@ typedef struct {
     uint8_t time_limit, recovery; /* as in settings.h */
 } vf3_retail_options;
 void vf3_retail_fight_set(vf3_retail_fight *fight, const vf3_retail_options *options);
+/* The next rounds are training: blows are counted and cost no health. */
+void vf3_retail_fight_training(vf3_retail_fight *fight, bool on);
 
 /* Both fighters by their number in the game, 0 (Akira) to 12, and their
  * costumes, which are that number or one of 13 to 25. */

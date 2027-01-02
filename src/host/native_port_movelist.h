@@ -30,4 +30,8 @@ void vf3_port_movelist_step(vf3_port_movelist *list, uint32_t input, uint32_t pr
 void vf3_port_movelist_draw(const vf3_port_movelist *list, SDL_Renderer *renderer,
                             SDL_Texture *icons, SDL_Texture *letters, int width, int height);
 
+/* What a pad byte of retail_fight.h holds, and for how many fields. */
+void vf3_port_movelist_pad(SDL_Renderer *renderer, SDL_Texture *icons, SDL_Texture *letters,
+                           float x, float y, uint8_t pad, uint32_t fields);
+
 #endif

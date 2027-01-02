@@ -74,13 +74,28 @@ static void look(vf3_port_retail *retail)
         vf3_retail_fight_view(retail->core, side, &retail->now[side]);
 }
 
+static void drill(vf3_port_retail *retail, bool fresh)
+{
+    const vf3_training *training = retail->training;
+    vf3_retail_opponent_drill(retail->core, &(vf3_retail_drill){
+        training->level, training->attack, training->frequency, fresh});
+}
+
+void vf3_port_retail_drill(vf3_port_retail *retail, bool restart)
+{
+    drill(retail, restart);
+    if (restart)
+        vf3_retail_opponent_start(&retail->cpu, retail->core, 1, retail->difficulty, retail->rank);
+}
+
 static void begin_round(vf3_port_retail *retail, vf3_native_fight *fight)
 {
     vf3_retail_fight_round(retail->core, retail->kinds, retail->costumes, fight->timer_frames);
     vf3_retail_opponent_start(&retail->cpu, retail->core, 1, retail->difficulty, retail->rank);
     retail->decided = false;
     retail->sound_count = 0;
-    fight->ready_frames = VF3_PORT_READY_FRAMES;
+    retail->outside = 0;
+    fight->ready_frames = retail->training ? 0 : VF3_PORT_READY_FRAMES;
     look(retail);
     memcpy(retail->before, retail->now, sizeof retail->before);
     publish(retail, fight);
@@ -99,9 +114,36 @@ bool vf3_port_retail_begin(vf3_port_retail *retail, const vf3_port_retail_match 
     memcpy(retail->costumes, match->costumes, sizeof retail->costumes);
     retail->rank = match->rank;
     vf3_retail_fight_set(retail->core, &retail->options);
+    vf3_retail_fight_training(retail->core, retail->training != NULL);
+    if (retail->training) drill(retail, true);
     vf3_retail_fight_rafts(retail->core, terrain->platforms);
     begin_round(retail, fight);
     return true;
+}
+
+/* A training fight has no end: the clock stands, and who leaves the ring
+ * starts again with the other a moment later. */
+static void train(vf3_port_retail *retail, vf3_native_fight *fight, uint8_t pad)
+{
+    enum { OUTSIDE_FIELDS = 120, COMBINATION = 0x224A };
+    const uint8_t *ram = vf3_retail_fight_memory(retail->core)->ram;
+    uint16_t damage[2];
+    for (unsigned side = 0; side < 2; ++side)
+        memcpy(&damage[side], ram + (vf3_retail_fighter(side) - VF3_RAM_BASE) + COMBINATION, sizeof damage[side]);
+    vf3_training_count(retail->training, pad, damage);
+    retail->training->reached = (uint8_t)retail->cpu.env.adaptive_level;
+    fight->round_started = 0;
+    fight->hitstop_tick = false;
+    fight->hitstop_remaining = 0;
+    retail->outside += retail->now[0].out || retail->now[1].out || retail->outside;
+    /* The game's own clock must not run out either. */
+    if (retail->outside > OUTSIDE_FIELDS || !--fight->timer_frames) {
+        fight->timer_frames = fight->round_time_frames;
+        begin_round(retail, fight);
+        fight->round_started = 1;
+        return;
+    }
+    publish(retail, fight);
 }
 
 void vf3_port_retail_step(vf3_port_retail *retail, vf3_native_fight *fight, uint32_t input,
@@ -122,6 +164,10 @@ void vf3_port_retail_step(vf3_port_retail *retail, vf3_native_fight *fight, uint
     vf3_retail_fight_step(core, pads);
     look(retail);
 
+    if (retail->training) {
+        train(retail, fight, pads[0]);
+        return;
+    }
     vf3_native_played_round round;
     for (unsigned side = 0; side < 2; ++side) {
         round.health[side] = retail->now[side].health;

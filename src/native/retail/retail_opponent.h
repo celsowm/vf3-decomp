@@ -16,6 +16,15 @@ typedef struct {
  * 1.  Call it for every round. */
 void vf3_retail_opponent_start(vf3_retail_opponent *cpu, vf3_retail_fight *fight, unsigned side,
                                uint8_t setting, int8_t rank);
+/* What the opponent does in training: a level, or with level 0 an attack and
+ * how often.  `fresh` forgets the level it has found.  Call it before a start
+ * and after a change; the level counts from the next start. */
+typedef struct {
+    uint8_t level, attack, frequency;
+    bool fresh;
+} vf3_retail_drill;
+void vf3_retail_opponent_drill(vf3_retail_fight *fight, const vf3_retail_drill *drill);
+
 uint8_t vf3_retail_opponent_pad(vf3_retail_opponent *cpu, vf3_retail_fight *fight);
 
 #endif
