@@ -57,6 +57,15 @@ typedef struct {
 } vf3_retail_piece;
 enum { VF3_RETAIL_PIECES = 160 };
 
+/* The points of a fighter's loose panels, one panel after the other in the order
+ * of vf3_fighter_cloth_find: position and normal, in the joint each is sewn to. */
+enum { VF3_RETAIL_PANELS = 4, VF3_RETAIL_CLOTH_POINTS = 250 };
+typedef struct {
+    unsigned panels;
+    uint16_t count[VF3_RETAIL_PANELS];
+    float points[VF3_RETAIL_CLOTH_POINTS][6];
+} vf3_retail_cloth;
+
 typedef struct vf3_retail_fight vf3_retail_fight;
 
 vf3_retail_fight *vf3_retail_fight_create(void);
@@ -91,6 +100,9 @@ void vf3_retail_fight_training(vf3_retail_fight *fight, bool on);
  * costumes, which are that number or one of 13 to 25. */
 void vf3_retail_fight_round(vf3_retail_fight *fight, const uint8_t kinds[2],
                             const uint8_t costumes[2], unsigned ticks);
+/* ROB_xxx.POL of the costume that `side` wears in the coming rounds, where its
+ * loose panels are; it is copied.  Without it the fighter has none. */
+bool vf3_retail_fight_costume(vf3_retail_fight *fight, unsigned side, const vf3_retail_file *body);
 /* Where the camera looks, which decides the sides of the screen. */
 void vf3_retail_fight_camera(vf3_retail_fight *fight, uint16_t yaw);
 void vf3_retail_fight_step(vf3_retail_fight *fight, const uint8_t pads[2]);
@@ -105,6 +117,7 @@ void vf3_retail_fight_view(const vf3_retail_fight *fight, unsigned side, vf3_ret
 /* Hair, braids, sashes, hats, masks: how many, at most VF3_RETAIL_PIECES. */
 unsigned vf3_retail_fight_pieces(vf3_retail_fight *fight, unsigned side,
                                  vf3_retail_piece pieces[VF3_RETAIL_PIECES]);
+void vf3_retail_fight_cloth(const vf3_retail_fight *fight, unsigned side, vf3_retail_cloth *cloth);
 
 /* The memory and a fighter's record in it, for the CPU player and the tests. */
 vf3_retail *vf3_retail_fight_memory(vf3_retail_fight *fight);

@@ -73,6 +73,7 @@ static void look(vf3_port_retail *retail)
     for (unsigned side = 0; side < 2; ++side) {
         vf3_retail_fight_view(retail->core, side, &retail->now[side]);
         retail->piece_count[side] = vf3_retail_fight_pieces(retail->core, side, retail->pieces[side]);
+        vf3_retail_fight_cloth(retail->core, side, &retail->cloth[side]);
     }
 }
 
@@ -80,6 +81,7 @@ static void remember(vf3_port_retail *retail)
 {
     memcpy(retail->before, retail->now, sizeof retail->before);
     memcpy(retail->earlier, retail->pieces, sizeof retail->earlier);
+    memcpy(retail->cloth_before, retail->cloth, sizeof retail->cloth_before);
     memcpy(retail->earlier_count, retail->piece_count, sizeof retail->earlier_count);
 }
 
@@ -124,6 +126,8 @@ bool vf3_port_retail_begin(vf3_port_retail *retail, const vf3_port_retail_match 
     if (!vf3_retail_fight_load(retail->core, &files)) return false;
     memcpy(retail->kinds, match->kinds, sizeof retail->kinds);
     memcpy(retail->costumes, match->costumes, sizeof retail->costumes);
+    for (unsigned side = 0; side < 2; ++side)
+        if (!vf3_retail_fight_costume(retail->core, side, &match->bodies[side])) return false;
     retail->rank = match->rank;
     vf3_retail_fight_set(retail->core, &retail->options);
     vf3_retail_fight_training(retail->core, retail->training != NULL);
@@ -274,6 +278,18 @@ void vf3_port_retail_pose(const vf3_port_retail *retail, unsigned side, float al
             const float from = retail->before[side].joints[i][j];
             joints[i][j] = from + (retail->now[side].joints[i][j] - from) * alpha;
         }
+}
+
+void vf3_port_retail_cloth(const vf3_port_retail *retail, unsigned side, float alpha,
+                           vf3_retail_cloth *cloth)
+{
+    const vf3_retail_cloth *from = &retail->cloth_before[side];
+    unsigned points = 0;
+    *cloth = retail->cloth[side];
+    for (unsigned i = 0; i < cloth->panels; ++i) points += cloth->count[i];
+    for (unsigned i = 0; i < points; ++i)
+        for (unsigned k = 0; k < 6; ++k)
+            cloth->points[i][k] = from->points[i][k] + (cloth->points[i][k] - from->points[i][k]) * alpha;
 }
 
 bool vf3_port_retail_piece(const vf3_port_retail *retail, unsigned side, unsigned index, float alpha,

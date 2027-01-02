@@ -1088,13 +1088,23 @@ static bool begin_retail_match(vf3_port_retail *retail, vf3_native_fight *fight,
     const loaded_asset *mothead, const loaded_asset *pack, int8_t rank,
     vf3_asset_pack *archive, vf3_port_audio *audio)
 {
+    loaded_asset bodies[2] = {{0}};
+    for (unsigned side = 0; side < 2; ++side) {
+        char name[16];
+        snprintf(name, sizeof name, "ROB_%s.POL", title_costumes[actors[side].desc->costume].suffix);
+        if (vf3_port_asset_load(archive, name, &bodies[side]) != 0)
+            fprintf(stderr, "vf3port: cannot load %s\n", name);
+    }
     const vf3_port_retail_match match = {
+        .bodies = { { bodies[0].data, bodies[0].size }, { bodies[1].data, bodies[1].size } },
         .mothead = { mothead->data, mothead->size }, .pack = { pack->data, pack->size },
         .terrain = terrain, .rank = rank,
         .kinds = { actors[0].desc->kind, actors[1].desc->kind },
         .costumes = { actors[0].desc->costume, actors[1].desc->costume }
     };
-    if (vf3_port_retail_begin(retail, &match, fight)) {
+    const bool begun = vf3_port_retail_begin(retail, &match, fight);
+    vf3_port_assets_release(bodies, SDL_arraysize(bodies));
+    if (begun) {
         vf3_port_sound_match(&audio->match, archive, retail->program.data, retail->program.size,
                              terrain->stage, match.kinds);
         return true;
@@ -2629,6 +2639,9 @@ int main(int argc, char **argv)
                 const vf3_stage_projection root = vf3_stage_project(&render_camera,
                     joints[0][12], joints[0][13], joints[0][14]);
                 fighter_raster.actor_depth = root.depth;
+                vf3_retail_cloth cloth;
+                vf3_port_retail_cloth(&retail, actor, render_alpha, &cloth);
+                vf3_port_costume_move_cloth(assets->view, &cloth);
                 if (!vf3_port_costume_draw(renderer, assets->view, assets->desc->costume, &fighter,
                         joints, root, shown->face, gaze[actor], true) ||
                     !vf3_port_costume_draw_hands(renderer, &assets->view->body, &fighter, joints, root,

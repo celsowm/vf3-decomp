@@ -3,6 +3,7 @@
 #include "pol.h"
 #include "pose_data.h"
 #include "pvr_texture.h"
+#include "retail/fighter_pieces.h"
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -390,30 +391,28 @@ bool vf3_title_load_travel(const char *archive, const vf3_title_data *data, titl
     return load_title_faces(archive, &cast->faces, rows);
 }
 
+/* Each panel is a chain of its own, its two faces sharing the points' order. */
 static bool append_fight_cloth_links(const unsigned char *pol, uint32_t size,
     unsigned costume, PolLinkNode *links, uint32_t *count)
 {
-    /* ROB chain heads and attachment rows matched against retail cloth
-     * submissions. Use the POL rest vertices for the live fight preview. */
-    static const struct { uint32_t node; uint8_t attachment; } panels[TITLE_COSTUME_COUNT][4] = {
-        [0]  = {{0x5120, 11}, {0x4400, 11}},
-        [4]  = {{0x5b80, 11}, {0x3fa8, 11}},
-        [11] = {{0x8988, 7}, {0x9f38, 3}},
-        [12] = {{0x4210, 11}},
-        [19] = {{0x5808, 11}, {0x6150, 11}, {0x47e8, 11}, {0x4f98, 11}},
-        [21] = {{0x3c08, 0}},
-    };
-    for (size_t i = 0; i < SDL_arraysize(panels[costume]); ++i) {
-        const uint32_t node = panels[costume][i].node;
-        if (!node)
-            break;
-        if (node > size || size - node < 48u)
+    uint32_t model;
+    unsigned joint;
+    for (unsigned i = 0; vf3_fighter_cloth_find(costume, i, &model, &joint); ++i) {
+        vf3_fighter_piece piece;
+        PolHeader header;
+        if (!vf3_fighter_piece_find(costume, model, &piece) || pol_header(pol, size, &header) != 0 ||
+            piece.slot >= header.slot_count)
             return false;
-        const uint8_t attachment = panels[costume][i].attachment;
-        links[(*count)++] = (PolLinkNode){node, attachment, POL_LINK_NEW_CHAIN};
-        const uint32_t next = vf3_title_head_word(pol + node + 0x2c);
-        if (next)
-            links[(*count)++] = (PolLinkNode){next, attachment, 0};
+        const uint32_t slot = vf3_title_head_word(pol + header.slot_table_offset + piece.slot * 4u);
+        if (!slot || (slot & 1u) || slot > size - 4u)
+            return false;
+        uint32_t node = vf3_title_head_word(pol + slot), flags = POL_LINK_NEW_CHAIN;
+        for (unsigned face = 0; node && face < 2; ++face, flags = 0) {
+            if (node > size || size - node < 48u)
+                return false;
+            links[(*count)++] = (PolLinkNode){node, (uint8_t)joint, (uint8_t)flags};
+            node = vf3_title_head_word(pol + node + 0x2c);
+        }
     }
     return true;
 }

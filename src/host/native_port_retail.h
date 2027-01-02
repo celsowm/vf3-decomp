@@ -19,6 +19,7 @@ typedef struct {
     vf3_retail_view now[2], before[2];
     vf3_retail_piece pieces[2][VF3_RETAIL_PIECES], earlier[2][VF3_RETAIL_PIECES];
     unsigned piece_count[2], earlier_count[2];
+    vf3_retail_cloth cloth[2], cloth_before[2];
     uint8_t kinds[2], costumes[2], difficulty;
     vf3_retail_options options;
     int8_t rank;             /* the fight of the ladder, from 1 */
@@ -32,7 +33,7 @@ typedef struct {
 } vf3_port_retail;
 
 typedef struct {
-    vf3_retail_file mothead, pack;
+    vf3_retail_file mothead, pack, bodies[2]; /* ROB_xxx.POL of each costume */
     const vf3_stage_heightmap *terrain;
     uint8_t kinds[2], costumes[2];
     int8_t rank;
@@ -78,5 +79,8 @@ void vf3_port_retail_pose(const vf3_port_retail *retail, unsigned side, float al
 /* The same for one of its hanging pieces; false after the last. */
 bool vf3_port_retail_piece(const vf3_port_retail *retail, unsigned side, unsigned index, float alpha,
                            vf3_retail_piece *piece);
+/* And for its loose panels. */
+void vf3_port_retail_cloth(const vf3_port_retail *retail, unsigned side, float alpha,
+                           vf3_retail_cloth *cloth);
 
 #endif

@@ -5,6 +5,7 @@
 #include "fighter_view.h"
 #include "motion_pose.h"
 #include "pose_data.h"
+#include "retail/retail_fight.h"
 #include "title_records.h"
 #include <SDL3/SDL.h>
 
@@ -92,6 +93,8 @@ bool vf3_port_costume_draw(SDL_Renderer *renderer, title_costume_view *view,
 bool vf3_port_costume_draw_hands(SDL_Renderer *renderer, vf3_fighter_view *body,
     const vf3_native_fighter *fighter, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
     vf3_stage_projection root, const vf3_native_hand_blend hands[2]);
+/* Moves the loose panels of a costume loaded with them; the next draw shows it. */
+void vf3_port_costume_move_cloth(title_costume_view *view, const vf3_retail_cloth *cloth);
 /* One piece that hangs from the fighter, by the program's number. */
 bool vf3_port_costume_draw_piece(SDL_Renderer *renderer, title_costume_view *view, unsigned costume,
     const vf3_native_fighter *fighter, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],

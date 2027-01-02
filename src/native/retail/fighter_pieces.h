@@ -17,4 +17,8 @@ typedef struct {
 /* False when this costume has no such piece. */
 bool vf3_fighter_piece_find(unsigned costume, uint32_t model, vf3_fighter_piece *piece);
 
+/* The loose panels of a costume (fighter_cloth.h) in the program's order, and
+ * the joint that each is sewn to.  False after the last. */
+bool vf3_fighter_cloth_find(unsigned costume, unsigned index, uint32_t *model, unsigned *joint);
+
 #endif

@@ -712,6 +712,16 @@ if(NOT MSVC)
     target_link_libraries(retail_hair_test PRIVATE m)
 endif()
 
+# Skirts, tails and sleeves of every costume, against the original program:
+# retail_cloth_test extract/gamedata
+add_executable(retail_cloth_test
+    tests/retail_cloth_test.c tests/retail_rig.c tests/sh4_runner.c)
+target_include_directories(retail_cloth_test PRIVATE tests src/native src)
+target_link_libraries(retail_cloth_test PRIVATE vf3retailfight)
+if(NOT MSVC)
+    target_link_libraries(retail_cloth_test PRIVATE m)
+endif()
+
 # Every attack and throw of every fighter with the pad, then compared in both:
 # retail_moves_test extract/gamedata [FIGHTER|all [OPPONENT|all [TRIES [check]]]]
 add_executable(retail_moves_test

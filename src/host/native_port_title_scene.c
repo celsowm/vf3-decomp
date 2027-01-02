@@ -76,6 +76,30 @@ static bool draw_title_slot(SDL_Renderer *renderer, vf3_fighter_view *view, uint
     return !required;
 }
 
+void vf3_port_costume_move_cloth(title_costume_view *view, const vf3_retail_cloth *cloth)
+{
+    PolScene *scene = &view->body.scene;
+    for (uint32_t m = 0; m < scene->mesh_count; ++m) {
+        const PolMesh *mesh = &scene->meshes[m];
+        /* The body is the first chain and each panel the next. */
+        if (!mesh->linked || !mesh->chain || mesh->chain > cloth->panels)
+            continue;
+        const unsigned panel = mesh->chain - 1u, count = cloth->count[panel];
+        unsigned first = 0;
+        for (unsigned i = 0; i < panel; ++i) first += cloth->count[i];
+        for (uint32_t i = mesh->first_index; i < mesh->first_index + mesh->index_count; ++i) {
+            PolMeshVertex *vertex = &scene->vertices[scene->indices[i]];
+            if (vertex->source >= 2u * count)
+                continue;
+            /* The other face has the same points and looks the other way. */
+            const float side = vertex->source < count ? 1.0f : -1.0f;
+            const float *point = cloth->points[first + vertex->source % count];
+            vertex->x = point[0]; vertex->y = point[1]; vertex->z = point[2];
+            vertex->nx = side * point[3]; vertex->ny = side * point[4]; vertex->nz = side * point[5];
+        }
+    }
+}
+
 bool vf3_port_costume_draw_piece(SDL_Renderer *renderer, title_costume_view *view, unsigned costume,
     const vf3_native_fighter *fighter, float matrices[VF3_NATIVE_ATTACHMENT_COUNT][16],
     vf3_stage_projection root, uint32_t model, const float matrix[16])

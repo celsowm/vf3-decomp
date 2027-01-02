@@ -2,6 +2,7 @@
 #include "retail_fight.h"
 
 #include "fighter_core.h"
+#include "fighter_cloth.h"
 #include "fighter_hair.h"
 #include "move_task.h"
 
@@ -14,6 +15,7 @@ enum {
     FIRST_BLOCK = 0x0C29BB9C, LAST_BLOCK = 0x0C29BBFC,
     OUTLINES = 0x0C119B78,     /* halves: how far before this each stage's walls are */
     STAGE_RECORDS = 0x0C110B88, /* 0x40 bytes each, the flags first */
+    CLOTH_TASK_B = 0x0C29BBE0,
     WIN_ROWS = 0x0C102E34,     /* six rows, a motion for each character */
     ROUND_OPTION = 0x0C11E50E, ROUND_LENGTHS = 0x0C10BDBC, /* in 64 frames */
     GRAVITY = 0x3B32674F,      /* per frame, a float */
@@ -39,6 +41,8 @@ struct vf3_retail_fight {
     uint32_t events; /* what kind of round comes next */
     uint16_t left;   /* health of the last round's winner */
     uint8_t stays;   /* that winner; 2 for nobody */
+    uint8_t *body[2]; /* ROB_xxx.POL of each costume */
+    size_t body_size[2];
 };
 
 vf3_retail *vf3_retail_fight_memory(vf3_retail_fight *fight) { return &fight->g; }
@@ -61,7 +65,19 @@ void vf3_retail_fight_destroy(vf3_retail_fight *fight)
 {
     if (!fight) return;
     free(fight->g.ram);
+    free(fight->body[0]);
+    free(fight->body[1]);
     free(fight);
+}
+
+bool vf3_retail_fight_costume(vf3_retail_fight *fight, unsigned side, const vf3_retail_file *body)
+{
+    free(fight->body[side]);
+    fight->body[side] = body->size ? malloc(body->size) : NULL;
+    fight->body_size[side] = fight->body[side] ? body->size : 0;
+    if (!fight->body[side]) return false;
+    memcpy(fight->body[side], body->data, body->size);
+    return true;
 }
 
 void vf3_retail_fight_sounds(vf3_retail_fight *fight,
@@ -103,6 +119,8 @@ bool vf3_retail_fight_load(vf3_retail_fight *fight, const vf3_retail_files *file
         w32(g, at, block);
         block += 0x8000u;
     }
+    /* This block starts where the contact keeps two words of its own. */
+    w32(g, CLOTH_TASK_B, u32(g, CLOTH_TASK_B) + 0x1000u);
     w32(g, G_PLAYER_A, FIGHTER_A);
     w32(g, G_PLAYER_B, FIGHTER_B);
     w32(g, G_MOTHEAD, MOTHEAD);
@@ -197,6 +215,10 @@ void vf3_retail_fight_round(vf3_retail_fight *fight, const uint8_t kinds[2],
     hair_begin(g, FIGHTER_A, 0);
     hair_begin(g, FIGHTER_B, 0);
     hair_step(g);
+    for (unsigned side = 0; side < 2u; ++side) {
+        cloth_begin(g, vf3_retail_fighter(side), fight->body[side], fight->body_size[side]);
+        cloth_step(g, vf3_retail_fighter(side));
+    }
     fight_float_end(last);
 }
 
@@ -296,6 +318,8 @@ void vf3_retail_fight_step(vf3_retail_fight *fight, const uint8_t pads[2])
     move_hands(g, FIGHTER_A);
     move_hands(g, FIGHTER_B);
     hair_step(g);
+    cloth_step(g, FIGHTER_A);
+    cloth_step(g, FIGHTER_B);
     if (runs) w32(g, G_CLOCK, u32(g, G_CLOCK) - 1u);
     fight_float_end(last);
 }
@@ -321,6 +345,20 @@ static void keep_piece(void *user, uint32_t model, const float matrix[16])
     vf3_retail_piece *piece = &list->pieces[list->count++];
     piece->model = model;
     memcpy(piece->matrix, matrix, sizeof piece->matrix);
+}
+
+void vf3_retail_fight_cloth(const vf3_retail_fight *fight, unsigned side, vf3_retail_cloth *cloth)
+{
+    const vf3_retail *g = &fight->g;
+    unsigned used = 0;
+    cloth_panel panel;
+    for (cloth->panels = 0; cloth->panels < VF3_RETAIL_PANELS
+         && cloth_get(g, vf3_retail_fighter(side), cloth->panels, &panel); ++cloth->panels) {
+        cloth->count[cloth->panels] = (uint16_t)panel.count;
+        for (uint32_t i = 0; i < panel.count && used < VF3_RETAIL_CLOTH_POINTS; ++i, ++used)
+            for (uint32_t k = 0; k < 6u; ++k)
+                cloth->points[used][k] = f32(g, panel.points + i * CLOTH_VERTEX_SIZE + 4u * k);
+    }
 }
 
 unsigned vf3_retail_fight_pieces(vf3_retail_fight *fight, unsigned side,
