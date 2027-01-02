@@ -457,7 +457,7 @@ static void arcade_screen(const hud_view *hud, const hud_view *letters, const vf
 
 void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *atlas, SDL_Texture *font, SDL_Texture *page,
                       const vf3_native_fight *fight, unsigned fps, int width, int height,
-                      bool main_menu, const vf3_arcade_run *arcade, const vf3_team *team)
+                      bool main_menu, bool versus, const vf3_arcade_run *arcade, const vf3_team *team)
 {
     /* Sprite rectangle globals in the ST01 snapshot. Center the original
      * 640x480 display within the SDL viewport, as for the fight camera. */
@@ -494,6 +494,13 @@ void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *atlas, SDL_Texture *font, SD
         return;
     if (arcade && arcade->screen != VF3_ARCADE_OFF && arcade->screen != VF3_ARCADE_FIGHTING) {
         arcade_screen(&hud, &letters, arcade);
+    } else if (versus && fight->phase == VF3_NATIVE_MATCH_END) {
+        /* Two people see the same screen, so it names the side; the port's words. */
+        if (fight->player.rounds == fight->cpu.rounds)
+            tile(&hud, 184, 160, say_draw);
+        else
+            centred(&letters, 240, fight->player.rounds > fight->cpu.rounds ? "1P WINS" : "2P WINS");
+        centred(&letters, 296, "Start to choose again   Kick for the main menu");
     } else if (fight->phase == VF3_NATIVE_MATCH_END) {
         match_result(&hud, fight->player.rounds > fight->cpu.rounds);
         centred(&letters, 296, "Enter for a rematch   R to restart");

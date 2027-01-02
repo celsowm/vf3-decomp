@@ -59,9 +59,19 @@ between matches are the port's own, without ending movies or name entry. X or
 the controller's East button goes back one screen and returns to the menu from
 a completed match.
 
-Up and Down cycle through the six main menu entries. Normal Mode, Team
-Battle, Training and Options work; the other two report that their mode is
-unavailable.
+Up and Down cycle through the main menu: Team Battle, Normal Mode, Training,
+VS Records, History and Options, and the two VS modes when a gamepad is
+connected.
+
+VS Normal and VS Team are for two people: with one gamepad the keyboard is the
+first player, with two each has one. Both choose at the same time, then the
+challenger chooses the stage, and after a match the one who lost; with the
+stage select option off the stages come in turn. START or punch after a match
+chooses again and kick leaves. VS Records counts these matches as the console
+does (`src/native/records.c`, `records_test`) over its 17 pages, and the port
+keeps them by itself. History plays the disc's movie, and the ending joins it
+once Normal Mode or Team Battle is cleared; the pictures are decoded by
+pl_mpeg (`third_party/pl_mpeg`, MIT) and the sound by `src/media/adx.c`.
 
 Team Battle asks for as many fighters as the match point option says, with
 START for the other suit, and then leaves a second in which punch changes the
@@ -82,8 +92,8 @@ checks the rules and plays every drill.
 Options has the game's lines, ranges and defaults (`src/native/settings.c`),
 drawn with its own cells. Match point, difficulty, time limit and both energies
 apply to the next Normal Mode match or team, energy recovery to Team Battle,
-and the values are kept between games. Stage select and ranking mode only hold their value so far;
-key assign and the sound test have no screen yet.
+stage select to the VS modes, and the values are kept between games. Ranking mode only holds its
+value so far; key assign and the sound test have no screen yet.
 
 The logo fade uses the 128-field retail sequence. The stand-alone preview
 still needs the idle demonstration fight and the remaining soundtrack cues.

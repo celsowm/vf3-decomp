@@ -124,6 +124,19 @@ bool vf3_port_retail_begin(vf3_port_retail *retail, const vf3_port_retail_match 
     return true;
 }
 
+void vf3_port_retail_combination(const vf3_port_retail *retail, unsigned side, unsigned *hits,
+                                 unsigned *damage)
+{
+    enum { COMBINATION = 0x224A, JUGGLE_HITS = 0x201D, THROW_HITS = 0x2365 };
+    const uint8_t *ram = vf3_retail_fight_memory(retail->core)->ram;
+    const uint8_t *attacker = ram + (vf3_retail_fighter(side) - VF3_RAM_BASE);
+    const uint8_t *victim = ram + (vf3_retail_fighter(side ^ 1u) - VF3_RAM_BASE);
+    uint16_t points;
+    memcpy(&points, attacker + COMBINATION, sizeof points);
+    *damage = points;
+    *hits = (unsigned)victim[JUGGLE_HITS] + victim[THROW_HITS];
+}
+
 /* A training fight has no end: the clock stands, and who leaves the ring
  * starts again with the other a moment later. */
 static void train(vf3_port_retail *retail, vf3_native_fight *fight, uint8_t pad)

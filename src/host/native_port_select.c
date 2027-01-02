@@ -76,51 +76,74 @@ void vf3_port_select_free(vf3_port_select *select)
         vf3_fighter_view_free(&select->scenes[i]);
 }
 
-void vf3_port_select_open(vf3_port_select *select, const vf3_team_choice *team)
+void vf3_port_select_open(vf3_port_select *select, unsigned players, vf3_team_choice *teams)
 {
-    select->team = team;
-    select->cursor = 0;
+    for (unsigned i = 0; i < 2; ++i)
+        select->sides[i] = (vf3_port_select_side){
+            .cursor = i ? COLUMNS - 1u : 0, .first_head = true, .team = teams ? &teams[i] : NULL
+        };
+    select->players = players;
     select->elapsed = 0;
-    select->head_age = 0;
-    select->first_head = true;
     select->active = true;
     select->rejected = false;
 }
 
-bool vf3_port_select_step(vf3_port_select *select, uint32_t pressed, uint32_t available_kinds,
-                          uint8_t *player_kind)
+static void move_cursor(vf3_port_select_side *side, uint32_t pressed)
 {
-    if (select->elapsed < 100 + 19 * 64)
-        ++select->elapsed;
-    ++select->head_age;
-    if (pressed & VF3_NATIVE_KICK) {
-        select->active = false;
-        return false;
-    }
     const int horizontal = !!(pressed & VF3_NATIVE_MOVE_RIGHT) - !!(pressed & VF3_NATIVE_MOVE_LEFT);
     const int vertical = !!(pressed & VF3_NATIVE_MOVE_FWD) - !!(pressed & VF3_NATIVE_MOVE_BACK);
-    if (horizontal || vertical) {
-        unsigned row = select->cursor / COLUMNS;
-        const int column = (int)(select->cursor % COLUMNS);
-        row ^= vertical != 0;
-        const unsigned cursor = row * COLUMNS + (column + COLUMNS + horizontal) % COLUMNS;
-        if (cursor != select->cursor) {
-            select->head_age = 0;
-            select->first_head = false;
+    const unsigned row = side->cursor / COLUMNS ^ (vertical != 0);
+    const int column = (int)(side->cursor % COLUMNS);
+    const unsigned cursor = row * COLUMNS + (unsigned)((column + COLUMNS + horizontal) % COLUMNS);
+    if (cursor == side->cursor) return;
+    side->head_age = 0;
+    side->first_head = false;
+    side->cursor = cursor;
+}
+
+bool vf3_port_select_step(vf3_port_select *select, const uint32_t pressed[2],
+                          uint32_t available_kinds, uint8_t kinds[2])
+{
+    bool all = true;
+    if (select->elapsed < 100 + 19 * 64)
+        ++select->elapsed;
+    for (unsigned i = 0; i < select->players; ++i) {
+        vf3_port_select_side *side = &select->sides[i];
+        vf3_team_choice *team = side->team;
+        const bool full = team && team->count == team->size;
+        ++side->head_age;
+        if ((pressed[i] & VF3_NATIVE_KICK) && !full) {
+            if (side->done) {
+                side->done = false;
+            } else {
+                select->active = false;
+                return false;
+            }
+        } else if (full) {
+            side->done = side->done || vf3_team_order(team, (pressed[i] & VF3_NATIVE_PUNCH) != 0);
+        } else if (!side->done) {
+            if (pressed[i] & (VF3_NATIVE_MOVE_LEFT | VF3_NATIVE_MOVE_RIGHT |
+                              VF3_NATIVE_MOVE_FWD | VF3_NATIVE_MOVE_BACK)) {
+                move_cursor(side, pressed[i]);
+                select->rejected = false;
+            }
+            if (pressed[i] & (VF3_NATIVE_START | VF3_NATIVE_PUNCH)) {
+                const uint8_t kind = roster[side->cursor].kind;
+                if (!(available_kinds & (UINT32_C(1) << kind))) {
+                    select->rejected = true;
+                } else if (team) {
+                    vf3_team_pick(team, kind, (pressed[i] & VF3_NATIVE_START) != 0);
+                } else {
+                    side->kind = kind;
+                    side->done = true;
+                }
+            }
         }
-        select->cursor = cursor;
-        select->rejected = false;
+        kinds[i] = side->kind;
+        all = all && side->done;
     }
-    if (!(pressed & (VF3_NATIVE_START | VF3_NATIVE_PUNCH)))
-        return false;
-    const uint8_t kind = roster[select->cursor].kind;
-    if (!(available_kinds & (UINT32_C(1) << kind))) {
-        select->rejected = true;
-        return false;
-    }
-    *player_kind = kind;
-    select->active = false;
-    return true;
+    select->active = !all;
+    return all;
 }
 
 typedef struct {
@@ -181,6 +204,13 @@ static const select_sprite backdrop[] = {
     {0, 48, 319.92f, 346.75f, 0, .9375f, .484375f, .46875f}
 };
 
+/* The second player's frame, cell 0x417A, and "VS." between both, 0x417B. */
+static const select_sprite versus[] = {
+    {319.92f, 48, 639.84f, 346.75f, .484375f, .9375f, .96875f, .46875f},
+    {288.96f, 248, 361.20f, 286.75f, .421875f, .6875f, .53125f, .625f}
+};
+#define RIGHT_PANEL 319.92f
+
 static const select_sprite grid[] = {
     {0, 348, 639.84f, 486.75f, 0, .99609375f, .96875f, .78125f},
     {41.28f, 348, 598.56f, 466.75f, .0625f, .99609375f, .90625f, .8125f}
@@ -206,14 +236,16 @@ static bool draw_sprite(SDL_Renderer *renderer, SDL_Texture *texture, select_spr
     return SDL_RenderGeometry(renderer, texture, vertices, 4, indices, 6);
 }
 
-static bool draw_portrait(vf3_port_select *select, SDL_Renderer *renderer,
+static bool draw_portrait(vf3_port_select *select, unsigned place, SDL_Renderer *renderer,
     const vf3_asset_pack *pack, vf3_fighter_raster *raster, float left, float scale,
     const SDL_Rect *aperture)
 {
-    const select_head *head = &head_views[select->cursor];
-    vf3_fighter_view *view = &select->heads[select->cursor];
-    vf3_fighter_view *scene = &select->scenes[select->cursor];
-    const unsigned part_count = head_part_counts[select->cursor];
+    const vf3_port_select_side *side = &select->sides[place];
+    const select_head *head = &head_views[side->cursor];
+    vf3_fighter_view *view = &select->heads[side->cursor];
+    vf3_fighter_view *scene = &select->scenes[side->cursor];
+    const unsigned part_count = head_part_counts[side->cursor];
+    left += RIGHT_PANEL * scale * (float)place;
     if (!view->scene.meshes) {
         char model[16], texture[16];
         snprintf(model, sizeof model, "MKAO_%s.POL", head->model);
@@ -234,10 +266,10 @@ static bool draw_portrait(vf3_port_select *select, SDL_Renderer *renderer,
     }
     const SDL_Rect panel = {(int)(left + 21 * scale), (int)(59 * scale),
                             (int)(288 * scale), (int)(280 * scale)};
-    const unsigned gap = select->first_head ? HEAD_ENTRY_GAP : HEAD_MOVE_GAP;
-    if (select->head_age < gap)
+    const unsigned gap = side->first_head ? HEAD_ENTRY_GAP : HEAD_MOVE_GAP;
+    if (side->head_age < gap)
         return true;
-    const unsigned lists = select->head_age - gap;
+    const unsigned lists = side->head_age - gap;
     /* M * Rz(theta) turns the model before it is projected. */
     const float theta = -(float)(lists * HEAD_SPIN_UNITS) * 6.28318531f / 65536.0f;
     const float c = cosf(theta), s = sinf(theta);
@@ -264,7 +296,7 @@ static bool draw_portrait(vf3_port_select *select, SDL_Renderer *renderer,
     /* Rigid parts the capture shows (Kage's mask, buns, ...): the head's
      * projection after the part's own part-local to head-space map. */
     for (unsigned i = 0; drawn && i < part_count; ++i) {
-        const select_part *part = &head_parts[select->cursor][i];
+        const select_part *part = &head_parts[side->cursor][i];
         float composed[3][4], local_light[4] = {light[0]};
         for (unsigned row = 0; row < 3; ++row) {
             for (unsigned col = 0; col < 4; ++col) {
@@ -347,25 +379,53 @@ static select_sprite name_cell(uint8_t kind, float x, float y)
 }
 
 /* 0x8C07D214: the places of the team, and who has them so far. */
-static bool draw_team(const vf3_port_select *select, SDL_Renderer *renderer, SDL_Texture *atlas,
-                      float left, float scale)
+static bool draw_team(const vf3_port_select *select, unsigned place, SDL_Renderer *renderer,
+                      SDL_Texture *atlas, float left, float scale)
 {
-    const vf3_team_choice *team = select->team;
+    const vf3_port_select_side *side = &select->sides[place];
+    const vf3_team_choice *team = side->team;
+    const float column = place ? 33.0f : 3.0f;
     for (unsigned i = 0; i < team->size; ++i) {
         const float y = 60.0f + 30.0f * (float)i;
-        const float u = 96.0f + 16.0f * (float)(i + 1u);
-        const select_sprite digit = {30.96f, y, 51.6f, y + 28.75f, u / 512.0f, 1 - 440 / 512.0f,
-                                     (u + 16) / 512.0f, 1 - 463 / 512.0f};
+        const float u = (place ? 0.0f : 96.0f) + 16.0f * (float)(i + 1u);
+        const select_sprite digit = {column * 10.32f, y, (column + 2) * 10.32f, y + 28.75f, u / 512.0f,
+                                     1 - 440 / 512.0f, (u + 16) / 512.0f, 1 - 463 / 512.0f};
         if (!draw_sprite(renderer, atlas, digit, left, scale)) return false;
-        if (i < team->count + 1u && i < team->size) {
-            const uint8_t kind = i < team->count ? team->costume[i] % VF3_TEAM_OTHER_SUIT
-                                                 : roster[select->cursor].kind;
-            /* Who is under the cursor blinks in the next place. */
-            if (i == team->count && select->elapsed % 16u >= 8u) continue;
-            if (!draw_sprite(renderer, atlas, name_cell(kind, 61.92f, y), left, scale)) return false;
-        }
+        if (i > team->count) continue;
+        const uint8_t kind = i < team->count ? team->costume[i] % VF3_TEAM_OTHER_SUIT
+                                             : roster[side->cursor].kind;
+        /* Who is under the cursor blinks in the next place. */
+        if (i == team->count && select->elapsed % 16u >= 8u) continue;
+        if (!draw_sprite(renderer, atlas, name_cell(kind, (column + 3) * 10.32f, y), left, scale))
+            return false;
     }
     return true;
+}
+
+/* 0x8C07D214 too: the name over the portrait, on the right at the column of
+ * 0x0C0F42A8. */
+static bool draw_name(const vf3_port_select *select, unsigned place, SDL_Renderer *renderer,
+                      SDL_Texture *atlas, float left, float scale)
+{
+    static const uint8_t columns[] = {49, 49, 49, 51, 53, 47, 53, 51, 51, 49, 51, 53, 37};
+    const vf3_port_select_side *side = &select->sides[place];
+    if (side->team) return draw_team(select, place, renderer, atlas, left, scale);
+    const uint8_t kind = roster[side->cursor].kind;
+    return draw_sprite(renderer, atlas, name_cell(kind, 10.32f * (float)(place ? columns[kind] : 3u), 68),
+                       left, scale);
+}
+
+/* The frame in the roster with the player's number; cells 0x417D to 0x417F,
+ * the last for both on the same fighter. */
+static bool draw_cursor(const vf3_port_select *select, unsigned place, SDL_Renderer *renderer,
+                        SDL_Texture *atlas, float left, float scale)
+{
+    const unsigned at = select->sides[place].cursor;
+    const bool both = select->players == 2 && at == select->sides[place ^ 1u].cursor;
+    const float u = .140625f * (float)(both ? 2u : place);
+    const float x = 41.28f + 92.88f * (float)(at % COLUMNS), y = 348 + 60.0f * (float)(at / COLUMNS);
+    return draw_sprite(renderer, atlas, (select_sprite){x, y, x + 92.88f, y + 58.75f,
+                       u, .6875f, u + .140625f, .59375f}, left, scale);
 }
 
 bool vf3_port_select_draw(vf3_port_select *select, SDL_Renderer *renderer,
@@ -374,33 +434,40 @@ bool vf3_port_select_draw(vf3_port_select *select, SDL_Renderer *renderer,
 {
     const float scale = height / 480.0f, left = (width - 640.0f * scale) * .5f;
     const SDL_Rect aperture = {(int)left, 0, (int)(640.0f * scale), height};
-    SDL_Texture *const *pages = select->pages[select->team != NULL];
+    SDL_Texture *const *pages = select->pages[select->sides[0].team != NULL];
     SDL_Texture *atlas = pages[1];
+    const bool two = select->players == 2;
     bool ok = SDL_SetRenderClipRect(renderer, &aperture) &&
               SDL_SetTextureScaleMode(pages[0], SDL_SCALEMODE_NEAREST);
     for (unsigned i = 0; ok && i < SDL_arraysize(backdrop); ++i)
         ok = draw_sprite(renderer, pages[0], backdrop[i], left, scale);
+    if (two) ok = ok && draw_sprite(renderer, pages[0], versus[0], left, scale);
 
-    ok = ok && draw_portrait(select, renderer, pack, raster, left, scale, &aperture) &&
-         SDL_SetTextureScaleMode(atlas, SDL_SCALEMODE_NEAREST) &&
+    for (unsigned i = 0; ok && i < select->players; ++i)
+        ok = draw_portrait(select, i, renderer, pack, raster, left, scale, &aperture);
+    ok = ok && SDL_SetTextureScaleMode(atlas, SDL_SCALEMODE_NEAREST) &&
          draw_sprite(renderer, atlas, grid[0], left, scale) &&
          SDL_SetTextureScaleMode(atlas, SDL_SCALEMODE_LINEAR) &&
          draw_sprite(renderer, atlas, grid[1], left, scale) &&
          SDL_SetTextureScaleMode(atlas, SDL_SCALEMODE_NEAREST);
     for (unsigned i = 0; ok && i < SDL_arraysize(caption); ++i)
         ok = draw_sprite(renderer, atlas, caption[i], left, scale);
-    ok = ok && draw_timer(renderer, atlas, select->elapsed, left, scale) &&
-         draw_profile(renderer, atlas, profile_labels, SDL_arraysize(profile_labels), left, scale) &&
-         draw_profile(renderer, atlas, profile_values[select->cursor],
-                      SDL_arraysize(profile_values[0]), left, scale);
-    if (select->elapsed % 32 < 24)
-        ok = ok && draw_start_prompt(renderer, font, left, scale);
-    const float x = 41.28f + 92.88f * (select->cursor % COLUMNS);
-    const float y = 348 + 60.0f * (select->cursor / COLUMNS);
-    const select_sprite cursor = {x, y, x + 92.88f, y + 58.75f, 0, .6875f, .140625f, .59375f};
-    ok = ok && draw_sprite(renderer, atlas, cursor, left, scale) &&
-         (select->team ? draw_team(select, renderer, atlas, left, scale) :
-          draw_sprite(renderer, atlas, name_cell(roster[select->cursor].kind, 30.96f, 68), left, scale));
+    ok = ok && draw_timer(renderer, atlas, select->elapsed, left, scale);
+    if (two) {
+        ok = ok && draw_sprite(renderer, atlas, versus[1], left, scale);
+    } else {
+        ok = ok && draw_profile(renderer, atlas, profile_labels, SDL_arraysize(profile_labels), left, scale) &&
+             draw_profile(renderer, atlas, profile_values[select->sides[0].cursor],
+                          SDL_arraysize(profile_values[0]), left, scale);
+        if (select->elapsed % 32 < 24)
+            ok = ok && draw_start_prompt(renderer, font, left, scale);
+    }
+    for (unsigned i = 0; ok && i < select->players; ++i) {
+        /* A frame blinks until its fighter is taken. */
+        if (!two || select->sides[i].done || (select->elapsed + 8u * i) % 16u < 12u)
+            ok = draw_cursor(select, i, renderer, atlas, left, scale);
+        ok = ok && draw_name(select, i, renderer, atlas, left, scale);
+    }
     if (select->rejected)
         ok = ok && SDL_SetRenderDrawColor(renderer, 18, 13, 10, 255) &&
              SDL_RenderDebugText(renderer, left + 350.88f * scale, 318 * scale, "Choose Akira or Wolf");

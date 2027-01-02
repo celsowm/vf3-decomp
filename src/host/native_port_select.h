@@ -9,26 +9,37 @@
 
 enum { VF3_PORT_ROSTER_SIZE = 12 };
 
+/* Who chooses on one side of the screen. */
+typedef struct {
+    unsigned cursor;
+    unsigned head_age; /* lists since the cursor arrived on the current head */
+    bool first_head;   /* the head shown since the scene opened, not after a move */
+    uint8_t kind;      /* the fighter taken */
+    bool done;         /* of two players, the one who waits for the other */
+    vf3_team_choice *team; /* the team being chosen, or NULL */
+} vf3_port_select_side;
+
 typedef struct {
     SDL_Texture *pages[2][2];   /* of CP_SELVF, then of Team Battle's CP_SELTB */
     vf3_fighter_view heads[VF3_PORT_ROSTER_SIZE];
     vf3_fighter_view scenes[VF3_PORT_ROSTER_SIZE]; /* whole POL, for the head's rigid parts */
-    unsigned cursor;
+    vf3_port_select_side sides[2];
+    unsigned players;  /* 1 or 2 */
     unsigned elapsed;
-    unsigned head_age; /* lists since the cursor arrived on the current head */
-    bool first_head;   /* the head shown since the scene opened, not after a move */
     bool active;
     bool rejected;
-    const vf3_team_choice *team; /* the team being chosen, or NULL */
 } vf3_port_select;
 
 bool vf3_port_select_load(vf3_port_select *select, SDL_Renderer *renderer,
                           const vf3_asset_pack *pack);
 void vf3_port_select_free(vf3_port_select *select);
-/* `team` is borrowed while the screen is open. */
-void vf3_port_select_open(vf3_port_select *select, const vf3_team_choice *team);
-bool vf3_port_select_step(vf3_port_select *select, uint32_t pressed, uint32_t available_kinds,
-                          uint8_t *player_kind);
+/* `teams`, one for each player, are borrowed while the screen is open; NULL to
+ * choose a single fighter. */
+void vf3_port_select_open(vf3_port_select *select, unsigned players, vf3_team_choice *teams);
+/* One field; true when everybody has chosen.  `kinds` are the fighters taken
+ * without teams.  Going back clears `active` without that. */
+bool vf3_port_select_step(vf3_port_select *select, const uint32_t pressed[2],
+                          uint32_t available_kinds, uint8_t kinds[2]);
 bool vf3_port_select_draw(vf3_port_select *select, SDL_Renderer *renderer,
                           const vf3_asset_pack *pack, vf3_fighter_raster *raster,
                           SDL_Texture *font, int width, int height);

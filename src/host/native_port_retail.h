@@ -51,6 +51,10 @@ void vf3_port_retail_step(vf3_port_retail *retail, vf3_native_fight *fight, uint
 /* The training page was left; `restart` when the opponent has to begin anew. */
 void vf3_port_retail_drill(vf3_port_retail *retail, bool restart);
 
+/* The combination that `side` has landed last. */
+void vf3_port_retail_combination(const vf3_port_retail *retail, unsigned side, unsigned *hits,
+                                 unsigned *damage);
+
 /* Port input to the game's pad byte. */
 uint8_t vf3_port_retail_pad(uint32_t input);
 

@@ -36,6 +36,9 @@
 #include "native_port_title_card.h"
 #include "native_port_menu.h"
 #include "native_port_select.h"
+#include "native_port_movie.h"
+#include "native_port_records.h"
+#include "native_port_stage_select.h"
 #include "native_port_settings.h"
 #include "native_port_training.h"
 #include "native_port_hud.h"
@@ -1013,6 +1016,64 @@ static void log_fight(const vf3_port_retail *retail, uint64_t tick)
     }
 }
 
+/* Pictures on the way to the last frame: VF3_CAPTURE_AT="60,300" adds
+ * "x-60.png" and "x-300.png" to the capture "x.png". Returns the next one after `tick`. */
+static uint64_t next_picture(uint64_t tick, uint64_t last)
+{
+    const char *list = SDL_getenv("VF3_CAPTURE_AT");
+    uint64_t next = last;
+    while (list && *list) {
+        char *end;
+        const uint64_t at = SDL_strtoull(list, &end, 10);
+        if (end == list) break;
+        if (at > tick && at < next) next = at;
+        list = *end == ',' ? end + 1 : end;
+    }
+    return next;
+}
+
+static bool save_picture(SDL_Renderer *renderer, const char *path)
+{
+    SDL_Surface *surface = SDL_RenderReadPixels(renderer, NULL);
+    const bool saved = surface && vf3_save_preview_png(surface, path);
+    SDL_DestroySurface(surface);
+    if (!saved) fprintf(stderr, "vf3port: cannot capture %s: %s\n", path, SDL_GetError());
+    return saved;
+}
+
+/* The matches of two people. */
+typedef struct {
+    bool on;
+    unsigned matches;      /* so far, for the stages in turn */
+    uint8_t champion;      /* who won the last one; the other chooses the stage */
+    uint8_t costume[2], stage;
+    bool counted;          /* this match is in the records */
+    unsigned over;         /* fields since it ended */
+    unsigned damage[2];    /* of the combinations seen last */
+} versus_play;
+
+static void versus_record(versus_play *versus, vf3_port_records *book, const vf3_port_retail *retail,
+                          const vf3_native_fight *fight)
+{
+    const uint8_t kinds[2] = {fight->player.fighter_kind, fight->cpu.fighter_kind};
+    for (unsigned side = 0; side < 2; ++side) {
+        unsigned hits, damage;
+        vf3_port_retail_combination(retail, side, &hits, &damage);
+        if (damage && damage != versus->damage[side])
+            vf3_records_combination(&book->records, kinds[side], hits, damage);
+        versus->damage[side] = damage;
+    }
+    if (fight->phase != VF3_NATIVE_MATCH_END || versus->counted) return;
+    versus->counted = true;
+    versus->over = 0;
+    if (fight->player.rounds == fight->cpu.rounds) return;
+    versus->champion = fight->player.rounds < fight->cpu.rounds;
+    vf3_records_match(&book->records, kinds, versus->champion,
+        fight->round_result == VF3_NATIVE_RESULT_RING_OUT ? VF3_RECORD_RING_OUT :
+        fight->round_result == VF3_NATIVE_RESULT_TIMEOUT ? VF3_RECORD_JUDGE : VF3_RECORD_KNOCKOUT);
+    vf3_port_records_keep(book);
+}
+
 static void audio_tick(vf3_port_audio *audio, const vf3_native_fight *fight,
                        const vf3_port_retail *retail)
 {
@@ -1051,6 +1112,9 @@ int main(int argc, char **argv)
     vf3_fighter_view fight_arena = {0};
     title_costume_view fight_costumes[SDL_arraysize(preview_fighters)] = {{0}};
     title_costume_view arcade_costume_view = {0}; /* the ladder's opponent */
+    vf3_port_records book = {0};
+    vf3_port_stage_select stage_select = {0};
+    vf3_port_movie *movie = NULL;
     title_costume_view pair_views[2] = {{0}}; /* of a training match or a bout of teams */
     fight_fighter_desc pair_descs[2] = {{0}};
     vf3_port_training practice = {0};
@@ -1465,6 +1529,7 @@ int main(int argc, char **argv)
     uint64_t tick_accumulator = 0;
     bool first_gpu_frame = gpu_raster;
     uint64_t fight_ticks = title_capture ? title_field : 0;
+    uint64_t picture = capture && frame_limit ? next_picture(0, frame_limit) : frame_limit;
     uint64_t opening_ticks = fight_ticks;
     float title_wall_alpha[2] = {1.0f, 1.0f};
     float fight_wall_alpha[2] = {1.0f, 1.0f};
@@ -1480,7 +1545,10 @@ int main(int argc, char **argv)
     vf3_arcade_run arcade = {0};
     uint32_t arcade_seed = 0;
     unsigned arcade_slot = 0;
-    vf3_team_choice team_choice = {0};
+    vf3_team_choice team_choice[2] = {{0}};
+    versus_play versus = {0};
+    uint64_t movie_fields = 0;
+    double movie_offset = 0;
     vf3_team team = {0};        /* its size is 0 outside Team Battle */
     uint8_t team_stage = 0;
     bool team_bout = false;     /* the next pair of the same match */
@@ -1490,14 +1558,15 @@ int main(int argc, char **argv)
     fight_fighter_desc arcade_cpu_desc = {0};
     const uint8_t versus_stage = stage;
     vf3_port_settings_init(&settings, interactive);
+    vf3_port_records_init(&book, interactive);
     const uint32_t versus_round_frames = fight.round_time_frames;
     const uint8_t versus_rounds = fight.rounds_to_win;
     uint64_t title_wall_tick = 0;
     vf3_native_fighter previous_player = fight.player;
     vf3_native_fighter previous_cpu = fight.cpu;
-    uint32_t pending_edges = 0;
-    uint32_t previous_input = 0;
-    uint32_t launch_buttons = 0;
+    uint32_t pending_edges[2] = {0};
+    uint32_t previous_inputs[2] = {0};
+    uint32_t launch_buttons = 0, launch_second = 0;
     const uint32_t edge_mask = VF3_NATIVE_PUNCH | VF3_NATIVE_KICK |
                                VF3_NATIVE_THROW | VF3_NATIVE_ESCAPE | VF3_NATIVE_START | VF3_NATIVE_REMATCH;
     const uint32_t directions = VF3_NATIVE_MOVE_FWD | VF3_NATIVE_MOVE_BACK |
@@ -1512,10 +1581,11 @@ int main(int argc, char **argv)
             else vf3_port_input_event(&event);
         }
         if (!running) break;
-        const uint32_t input = vf3_port_input_read();
+        uint32_t inputs[2];
+        vf3_port_input_read(inputs);
         const uint32_t sampled_edges = title && fight.phase == VF3_NATIVE_TITLE
             ? edge_mask | directions : edge_mask;
-        pending_edges |= input & sampled_edges;
+        for (unsigned i = 0; i < 2; ++i) pending_edges[i] |= inputs[i] & sampled_edges;
         const uint64_t now = SDL_GetPerformanceCounter();
         uint64_t elapsed = first_gpu_frame ? 0 : now - previous_counter;
         previous_counter = now;
@@ -1526,9 +1596,9 @@ int main(int argc, char **argv)
             elapsed = max_elapsed;
         tick_accumulator += elapsed * FPS;
         while (!title_capture && tick_accumulator >= clock_frequency &&
-               (!frame_limit || fight_ticks < frame_limit)) {
-            uint32_t tick_input = input | pending_edges;
-            uint32_t opponent_input = 0;
+               (!frame_limit || fight_ticks < picture)) {
+            uint32_t tick_input = inputs[0] | pending_edges[0];
+            uint32_t opponent_input = inputs[1] | pending_edges[1];
             bool has_opponent_input = false;
             if (physics_input) {
                 if (!read_physics_input(physics_input, &tick_input, &opponent_input,
@@ -1538,11 +1608,37 @@ int main(int argc, char **argv)
                     goto done_sdl;
                 }
             }
-            pending_edges = 0;
-            uint32_t pressed = tick_input & ~previous_input;
-            previous_input = tick_input;
+            SDL_zeroa(pending_edges);
+            const uint32_t held_before = previous_inputs[0], second_before = previous_inputs[1];
+            uint32_t pressed = tick_input & ~held_before, second_pressed = opponent_input & ~second_before;
+            previous_inputs[0] = tick_input;
+            previous_inputs[1] = opponent_input;
+            if (!versus.on) {
+                /* One person: every device is theirs. */
+                if (!has_opponent_input || fight.phase == VF3_NATIVE_TITLE) {
+                    pressed = (tick_input | opponent_input) & ~(held_before | second_before);
+                    tick_input |= opponent_input;
+                }
+                second_pressed = 0;
+            }
             launch_buttons &= tick_input;
             tick_input &= ~launch_buttons;
+            launch_second &= opponent_input;
+            opponent_input &= ~launch_second;
+            if (movie) {
+                const double heard = interactive ? vf3_port_movie_heard(movie) : -1;
+                const double by_field = (double)++movie_fields / FPS;
+                if (heard >= 0) movie_offset = heard - by_field;
+                if ((pressed & (VF3_NATIVE_PUNCH | VF3_NATIVE_KICK | VF3_NATIVE_START)) ||
+                    !vf3_port_movie_step(movie, by_field + movie_offset)) {
+                    vf3_port_movie_close(movie);
+                    movie = NULL;
+                    audio.title_music = false; /* from the beginning again */
+                }
+                ++fight_ticks;
+                tick_accumulator -= clock_frequency;
+                continue;
+            }
             if (movelist.open) {
                 vf3_port_movelist_step(&movelist, tick_input, pressed);
                 if (!movelist.open) launch_buttons = tick_input;
@@ -1615,6 +1711,10 @@ int main(int argc, char **argv)
                                 (unsigned long long)fight_ticks, arcade.fight,
                                 screens[arcade.screen]);
                         shown_screen = arcade.screen;
+                        if (arcade.screen == VF3_ARCADE_ENDED && arcade.won && !book.records.ending) {
+                            book.records.ending = true;
+                            vf3_port_records_keep(&book);
+                        }
                     }
                     if (action == VF3_ARCADE_LOAD_FIGHT) {
                         launch_buttons = tick_input & (VF3_NATIVE_START | VF3_NATIVE_PUNCH);
@@ -1631,13 +1731,43 @@ int main(int argc, char **argv)
                     held |= VF3_NATIVE_START;
                 tick_input &= ~held;
                 pressed &= ~held;
+            } else if (versus.on && fight.phase != VF3_NATIVE_TITLE) {
+                enum { AFTER_MATCH = 300, SHOWN = 60 };
+                const uint32_t either = pressed | second_pressed;
+                const bool over = fight.phase == VF3_NATIVE_MATCH_END;
+                if (over) ++versus.over;
+                /* The blows of the last round are not an answer yet. */
+                const bool shown = over && versus.over >= SHOWN;
+                to_menu = shown && (either & VF3_NATIVE_KICK);
+                if (shown && !to_menu && (versus.over >= AFTER_MATCH ||
+                                         (either & (VF3_NATIVE_START | VF3_NATIVE_PUNCH)))) {
+                    /* Both choose again. */
+                    const bool teams = team.size != 0;
+                    retail.team = false;
+                    team.size = 0;
+                    fight.phase = VF3_NATIVE_TITLE;
+                    fight.round_started = 0;
+                    for (unsigned i = 0; teams && i < 2; ++i)
+                        vf3_team_open(&team_choice[i], settings.settings.value[VF3_SET_MATCH_POINT]);
+                    vf3_port_select_open(&select, 2, teams ? team_choice : NULL);
+                    SDL_SetWindowTitle(window, "VF3tb Native C Port | Character Select");
+                    audio_tick(&audio, &fight, &retail);
+                    ++fight_ticks;
+                    tick_accumulator -= clock_frequency;
+                    continue;
+                }
+                /* START pauses on the console; nothing here restarts a match. */
+                tick_input &= ~(uint32_t)(VF3_NATIVE_START | VF3_NATIVE_REMATCH);
+                opponent_input &= ~(uint32_t)(VF3_NATIVE_START | VF3_NATIVE_REMATCH);
             } else {
                 to_menu = title && fight.phase == VF3_NATIVE_MATCH_END &&
                           (pressed & VF3_NATIVE_KICK);
             }
             if (to_menu) {
-                const vf3_port_mode mode = team.size ? VF3_PORT_TEAM_BATTLE : VF3_PORT_NORMAL;
+                const vf3_port_mode mode = versus.on ? (team.size ? VF3_PORT_VS_TEAM : VF3_PORT_VS_NORMAL)
+                                                     : team.size ? VF3_PORT_TEAM_BATTLE : VF3_PORT_NORMAL;
                 arcade.screen = VF3_ARCADE_OFF;
+                versus.on = false;
                 retail.team = false;
                 team.size = 0;
                 fight.phase = VF3_NATIVE_TITLE;
@@ -1689,23 +1819,38 @@ int main(int argc, char **argv)
             contact.failed = false;
             if (was_title) {
                 if (select.active) {
-                    uint8_t kind = 0;
-                    bool chosen;
-                    if (!select.team) {
-                        chosen = vf3_port_select_step(&select, pressed, available_kinds, &kind);
-                    } else if (team_choice.count == team_choice.size) {
-                        chosen = vf3_team_order(&team_choice, (pressed & VF3_NATIVE_PUNCH) != 0);
-                        select.active = !chosen;
-                    } else {
-                        if (vf3_port_select_step(&select, pressed, available_kinds, &kind)) {
-                            vf3_team_pick(&team_choice, kind, (pressed & VF3_NATIVE_START) != 0);
-                            select.active = true;
+                    uint8_t kinds[2] = {0};
+                    const bool teams = select.sides[0].team != NULL;
+                    const bool chosen = vf3_port_select_step(&select,
+                        (const uint32_t[]){pressed, second_pressed}, available_kinds, kinds);
+                    if (chosen && versus.on) {
+                        team.size = teams ? team_choice[0].size : 0;
+                        for (unsigned i = 0; i < 2; ++i) {
+                            /* 0x0C0C2F3C: without teams the second player wears the other suit. */
+                            versus.costume[i] = (uint8_t)(kinds[i] + (i ? VF3_TEAM_OTHER_SUIT : 0));
+                            for (unsigned n = 0; n < team.size; ++n)
+                                team.costume[i][n] = team_choice[i].costume[n];
+                            if (teams) kinds[i] = team.costume[i][0] % VF3_TEAM_OTHER_SUIT;
                         }
-                        chosen = false;
-                    }
-                    if (chosen) {
+                        launch_buttons = tick_input & (VF3_NATIVE_START | VF3_NATIVE_PUNCH);
+                        launch_second = opponent_input & (VF3_NATIVE_START | VF3_NATIVE_PUNCH);
+                        versus.stage = vf3_port_stage_in_turn(versus.matches);
+                        if (settings.settings.value[VF3_SET_STAGE_SELECT] == 0) {
+                            if (!vf3_port_stage_select_open(&stage_select, renderer, &pack, kinds,
+                                                            versus.champion ^ 1u)) {
+                                fprintf(stderr, "vf3port: cannot open stage selection: %s\n", SDL_GetError());
+                                goto done_sdl;
+                            }
+                            SDL_SetWindowTitle(window, "VF3tb Native C Port | Stage Select");
+                        } else {
+                            fight_request = true;
+                            ++fight_ticks;
+                            tick_accumulator -= clock_frequency;
+                            break;
+                        }
+                    } else if (chosen) {
                         unsigned slot = 0;
-                        while (preview_fighters[slot].kind != kind)
+                        while (preview_fighters[slot].kind != (teams ? 0 : kinds[0]))
                             ++slot;
                         arcade_slot = slot;
                         if (arcade_wanted) {
@@ -1718,13 +1863,40 @@ int main(int argc, char **argv)
                             arcade_seed = seed;
                         }
                         team.size = 0;
-                        if (select.team) vf3_team_begin(&team, &team_choice, &arcade_seed);
+                        if (teams) vf3_team_begin(&team, &team_choice[0], &arcade_seed);
                         launch_buttons = tick_input & (VF3_NATIVE_START | VF3_NATIVE_PUNCH);
                         fight_request = true;
                         ++fight_ticks;
                         tick_accumulator -= clock_frequency;
                         break;
                     } else if (!select.active) {
+                        versus.on = false;
+                        menu.active = true;
+                        SDL_SetWindowTitle(window, "VF3tb Native C Port | Main Menu");
+                    }
+                } else if (stage_select.active) {
+                    const uint8_t picked = vf3_port_stage_select_step(&stage_select,
+                        stage_select.chooser ? second_pressed : pressed);
+                    if (picked) {
+                        versus.stage = picked;
+                        launch_buttons = tick_input & (VF3_NATIVE_START | VF3_NATIVE_PUNCH | VF3_NATIVE_KICK);
+                        launch_second = opponent_input & (VF3_NATIVE_START | VF3_NATIVE_PUNCH | VF3_NATIVE_KICK);
+                        fight_request = true;
+                        ++fight_ticks;
+                        tick_accumulator -= clock_frequency;
+                        break;
+                    }
+                } else if (book.active) {
+                    const char *film = vf3_port_records_step(&book, pressed);
+                    if (film) {
+                        movie = vf3_port_movie_open(renderer, &pack, film);
+                        if (!movie)
+                            fprintf(stderr, "vf3port: cannot play %s: %s\n", film, SDL_GetError());
+                        movie_fields = 0;
+                        movie_offset = 0;
+                        if (movie && audio.stream) SDL_ClearAudioStream(audio.stream);
+                    }
+                    if (!book.active) {
                         menu.active = true;
                         SDL_SetWindowTitle(window, "VF3tb Native C Port | Main Menu");
                     }
@@ -1752,10 +1924,12 @@ int main(int argc, char **argv)
                         break;
                     }
                 } else if (menu.active) {
-                    const bool chosen = vf3_port_menu_step(&menu, pressed);
-                    const bool teams = menu.mode == VF3_PORT_TEAM_BATTLE;
-                    if (chosen && (menu.mode == VF3_PORT_TRAINING || teams) &&
-                        (!retail.core || (teams && !arcade_wanted))) {
+                    const bool chosen = vf3_port_menu_step(&menu, pressed,
+                        has_opponent_input || vf3_port_input_pads() > 0);
+                    const bool two = menu.mode == VF3_PORT_VS_TEAM || menu.mode == VF3_PORT_VS_NORMAL;
+                    const bool teams = menu.mode == VF3_PORT_TEAM_BATTLE || menu.mode == VF3_PORT_VS_TEAM;
+                    if (chosen && (menu.mode == VF3_PORT_TRAINING || teams || two) &&
+                        (!retail.core || (teams && !two && !arcade_wanted))) {
                         menu.active = menu.unavailable = true; /* they need the game's program */
                     } else if (chosen && menu.mode == VF3_PORT_TRAINING) {
                         if (!vf3_port_training_open(&practice, renderer, &pack)) {
@@ -1769,14 +1943,23 @@ int main(int argc, char **argv)
                             goto done_sdl;
                         }
                         SDL_SetWindowTitle(window, "VF3tb Native C Port | Options");
+                    } else if (chosen && (menu.mode == VF3_PORT_VS_RECORDS || menu.mode == VF3_PORT_HISTORY)) {
+                        const bool history = menu.mode == VF3_PORT_HISTORY;
+                        if (!vf3_port_records_open(&book, renderer, &pack, history)) {
+                            fprintf(stderr, "vf3port: cannot open the records: %s\n", SDL_GetError());
+                            goto done_sdl;
+                        }
+                        SDL_SetWindowTitle(window, history ? "VF3tb Native C Port | History"
+                                                           : "VF3tb Native C Port | VS Records");
                     } else if (chosen) {
                         if (!select.pages[1][1] && !vf3_port_select_load(&select, renderer, &pack)) {
                             fprintf(stderr, "vf3port: cannot load character selection: %s\n", SDL_GetError());
                             goto done_sdl;
                         }
-                        if (teams)
-                            vf3_team_open(&team_choice, settings.settings.value[VF3_SET_MATCH_POINT]);
-                        vf3_port_select_open(&select, teams ? &team_choice : NULL);
+                        for (unsigned i = 0; teams && i < 2; ++i)
+                            vf3_team_open(&team_choice[i], settings.settings.value[VF3_SET_MATCH_POINT]);
+                        if (two) versus = (versus_play){.on = true};
+                        vf3_port_select_open(&select, two ? 2 : 1, teams ? team_choice : NULL);
                         SDL_SetWindowTitle(window, "VF3tb Native C Port | Character Select");
                     } else if (!menu.active) {
                         SDL_SetWindowTitle(window, "VF3tb Native C Port | Opening Preview");
@@ -1789,8 +1972,9 @@ int main(int argc, char **argv)
                 }
             } else if (retail.core) {
                 vf3_port_retail_step(&retail, &fight, tick_input,
-                                     has_opponent_input ? &opponent_input : NULL, &terrain,
+                                     has_opponent_input || versus.on ? &opponent_input : NULL, &terrain,
                                      (uint16_t)camera.filter.yaw);
+                if (versus.on) versus_record(&versus, &book, &retail, &fight);
                 if (fight_log)
                     log_fight(&retail, fight_ticks);
             } else if (has_opponent_input) {
@@ -1980,7 +2164,8 @@ int main(int argc, char **argv)
         if (fight_request) {
             fight_request = false;
             const bool ladder = arcade.screen != VF3_ARCADE_OFF;
-            const bool teams = ladder && team.size;
+            const bool rules = ladder || versus.on; /* the options hold */
+            const bool teams = rules && team.size;
             const unsigned slot = arcade_slot;
             const fight_fighter_desc *player_desc = &preview_fighters[slot];
             const fight_fighter_desc *cpu_desc;
@@ -2010,19 +2195,24 @@ int main(int argc, char **argv)
                     goto done_sdl;
                 }
             }
-            if (teams && !team_bout) {
+            if (versus.on && !team_bout) {
+                ++versus.matches;
+                versus.counted = false;
+                versus.damage[0] = versus.damage[1] = 0;
+            }
+            if (teams && !versus.on && !team_bout) {
                 vf3_team_meet(&team, arcade.fight);
                 team_stage = vf3_team_stage(&team, arcade.fight, throw_image, throw_image_size,
                                             &arcade_seed) & 15u;
                 if (!team_stage) team_stage = versus_stage;
             }
-            if (practice.on || teams) {
+            if (practice.on || teams || versus.on) {
                 const unsigned lost[2] = {
                     team_bout ? (unsigned)fight.cpu.rounds : 0, team_bout ? (unsigned)fight.player.rounds : 0
                 };
                 for (unsigned i = 0; i < 2; ++i) {
                     const uint8_t costume = teams ? vf3_team_member(&team, i, lost[i])
-                                                  : practice.choice.costume[i];
+                                            : versus.on ? versus.costume[i] : practice.choice.costume[i];
                     if (team_bout && pair_descs[i].costume == costume)
                         continue; /* the winner stays */
                     pair_descs[i] = *fighter_of_kind(costume % VF3_TRAIN_ALTERNATE);
@@ -2042,7 +2232,7 @@ int main(int argc, char **argv)
                 player_view = &pair_views[0];
                 cpu_view = &pair_views[1];
                 cpu_kind = cpu_desc->kind;
-                wanted_stage = teams ? team_stage : practice.choice.stage;
+                wanted_stage = versus.on ? versus.stage : teams ? team_stage : practice.choice.stage;
             } else if (!ladder) {
                 if (!moves_path)
                     opponent = normal_opponent(slot);
@@ -2078,10 +2268,10 @@ int main(int argc, char **argv)
             catch_data = NULL;
             bind_fight_actor(&fight_actors[0], &fight.player, player_desc, player_bank, player_view);
             bind_fight_actor(&fight_actors[1], &fight.cpu, cpu_desc, cpu_bank, cpu_view);
-            fight.round_time_frames = ladder ? vf3_settings_seconds(&settings.settings) * 60u : versus_round_frames;
-            fight.rounds_to_win = ladder ? (uint8_t)settings.settings.value[VF3_SET_MATCH_POINT] : versus_rounds;
+            fight.round_time_frames = rules ? vf3_settings_seconds(&settings.settings) * 60u : versus_round_frames;
+            fight.rounds_to_win = rules ? (uint8_t)settings.settings.value[VF3_SET_MATCH_POINT] : versus_rounds;
             retail.team = teams;
-            if (ladder && retail.core) {
+            if (rules && retail.core) {
                 fight.health_limit = vf3_settings_health(&settings.settings, 0);
                 fight.cpu_health_limit = vf3_settings_health(&settings.settings, 1);
                 retail.difficulty = (uint8_t)settings.settings.value[VF3_SET_DIFFICULTY];
@@ -2107,6 +2297,9 @@ int main(int argc, char **argv)
             if (ladder)
                 fprintf(stderr, "vf3port: fight %u of %u, %s against %s on ST%02X\n",
                         arcade.fight, (unsigned)VF3_ARCADE_FIGHTS, player_desc->label,
+                        cpu_desc->label, (unsigned)wanted_stage);
+            else if (versus.on)
+                fprintf(stderr, "vf3port: %s against %s on ST%02X\n", player_desc->label,
                         cpu_desc->label, (unsigned)wanted_stage);
         } else if (fight.phase == VF3_NATIVE_TITLE) {
             wanted_stage = versus_stage;
@@ -2174,8 +2367,9 @@ int main(int argc, char **argv)
             tick_accumulator %= clock_frequency;
         }
         const bool opening_active = fight.phase == VF3_NATIVE_TITLE && opening.pair_count &&
-                                    !menu.active && !select.active && !settings.active && !practice.choosing;
-        if (!title_capture && (!opening_music_frames || fight.phase != VF3_NATIVE_TITLE ||
+                                    !menu.active && !select.active && !settings.active && !practice.choosing &&
+                                    !book.active && !stage_select.active && !movie;
+        if (!title_capture && !movie && (!opening_music_frames || fight.phase != VF3_NATIVE_TITLE ||
                                (opening_active && !first_gpu_frame))) {
             vf3_port_audio_pump(&audio);
         }
@@ -2198,7 +2392,8 @@ int main(int argc, char **argv)
         vf3_native_fighter render_player = fight.player;
         vf3_native_fighter render_cpu = fight.cpu;
         const bool final_frame = title_capture || (frame_limit && fight_ticks == frame_limit);
-        const float render_alpha = final_frame || fight.hitstop_tick ? 1.0f :
+        const bool picture_frame = frame_limit && fight_ticks == picture;
+        const float render_alpha = final_frame || picture_frame || fight.hitstop_tick ? 1.0f :
                                    (float)tick_accumulator / (float)clock_frequency;
         render_player.x = previous_player.x +
                           (fight.player.x - previous_player.x) * render_alpha;
@@ -2218,6 +2413,21 @@ int main(int argc, char **argv)
             if (!vf3_port_select_draw(&select, renderer, &pack, &fighter_raster, hud_font,
                                       WIDTH, HEIGHT)) {
                 fprintf(stderr, "vf3port: cannot draw character selection: %s\n", SDL_GetError());
+                goto done_sdl;
+            }
+            goto present_frame;
+        }
+        if (stage_select.active) {
+            if (!vf3_port_stage_select_draw(&stage_select, renderer, WIDTH, HEIGHT)) {
+                fprintf(stderr, "vf3port: cannot draw stage selection: %s\n", SDL_GetError());
+                goto done_sdl;
+            }
+            goto present_frame;
+        }
+        if (movie || book.active) {
+            if (!(movie ? vf3_port_movie_draw(movie, renderer, WIDTH, HEIGHT)
+                        : vf3_port_records_draw(&book, renderer, hud_font, WIDTH, HEIGHT))) {
+                fprintf(stderr, "vf3port: cannot draw the records: %s\n", SDL_GetError());
                 goto done_sdl;
             }
             goto present_frame;
@@ -2512,20 +2722,21 @@ int main(int argc, char **argv)
                 vf3_port_training_draw(&practice, renderer, hud, letters, WIDTH, HEIGHT);
             else
                 vf3_port_draw_ui(renderer, hud, hud_font, letters, &fight,
-                                 FPS, WIDTH, HEIGHT, title, &arcade, retail.team ? &team : NULL);
+                                 FPS, WIDTH, HEIGHT, title, versus.on, &arcade, retail.team ? &team : NULL);
         }
 present_frame:
         if (final_frame) {
-            if (capture) {
-                SDL_Surface *surface = SDL_RenderReadPixels(renderer, NULL);
-                const bool saved = surface && vf3_save_preview_png(surface, capture);
-                SDL_DestroySurface(surface);
-                if (!saved) {
-                    fprintf(stderr, "vf3port: cannot capture %s: %s\n", capture, SDL_GetError());
-                    goto done_sdl;
-                }
-            }
+            if (capture && !save_picture(renderer, capture)) goto done_sdl;
             running = 0;
+        } else if (picture_frame) {
+            char *path = NULL;
+            const bool saved = SDL_asprintf(&path, "%.*s-%llu.png",
+                                            (int)SDL_max((int)SDL_strlen(capture) - 4, 0), capture,
+                                            (unsigned long long)fight_ticks) >= 0 &&
+                               save_picture(renderer, path);
+            SDL_free(path);
+            if (!saved) goto done_sdl;
+            picture = next_picture(fight_ticks, frame_limit);
         }
         const uint64_t present_start = trace ? SDL_GetPerformanceCounter() : 0;
         if (!SDL_RenderPresent(renderer)) {
@@ -2563,6 +2774,9 @@ present_frame:
     result = 0;
 done_sdl:
     vf3_port_costume_free(&arcade_costume_view);
+    vf3_port_movie_close(movie);
+    vf3_port_records_free(&book);
+    vf3_port_stage_select_free(&stage_select);
     vf3_port_costume_free(&pair_views[0]);
     vf3_port_costume_free(&pair_views[1]);
     vf3_port_training_free(&practice);
