@@ -637,14 +637,14 @@ static int project_mesh(vf3_fighter_view *view, const PolMesh *mesh,
 
 int vf3_fighter_view_draw_projected_head(vf3_fighter_view *view,
     const float projection[3][4], const float light[4], unsigned costume,
-    unsigned face_slot, float left, float scale)
+    unsigned face_slot, unsigned rest_slot, float left, float scale)
 {
     const float origin[3] = {0};
     for (uint32_t i = 0; i < view->scene.mesh_count; ++i) {
         const PolMesh *mesh = &view->scene.meshes[i];
         const unsigned slot = mesh->linked && mesh->chain < VF3_FACE_SLOT_COUNT
             ? view->face_slot_by_chain[mesh->chain] : mesh->slot_index;
-        if ((slot == 3 || slot == face_slot) &&
+        if ((slot == rest_slot || slot == face_slot) &&
             project_mesh(view, mesh, projection, light, origin, left, scale) != 0)
             return -1;
     }

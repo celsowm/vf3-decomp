@@ -362,13 +362,9 @@ cursor, eight biography rows and two countdown digits. The first change from
 countdown shows zero until the player confirms or cancels.
 
 The large panel draws the original `MKAO_*.POL` head and eye meshes with
-their `MKAO_*.TEX` textures. The capture tool matches vertices by UV within
-each material and solves for screen X times W, screen Y times W and W from
-the original model-space vertices. Across the 12 heads, the fits use
-37–169 matched vertices per head, with maximum screen-space error under
-0.00005 px in those points. The head turns and blinks as measured in
-[select_head_motion.md](select_head_motion.md); the lists before a head appears
-and the blink schedule are preview parameters. Gaze, transitions and automatic
+their `MKAO_*.TEX` textures. Where they stand,
+turn, blink and wave their hair is recovered from the program
+([select_head_motion.md](select_head_motion.md)). Gaze, transitions and automatic
 selection at timeout remain open.
 
 The original native fight slice wires Akira and Wolf in both roles. The expanded

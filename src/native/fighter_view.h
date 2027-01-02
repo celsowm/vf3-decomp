@@ -204,10 +204,10 @@ int vf3_fighter_view_draw_eyes(SDL_Renderer *renderer, vf3_fighter_view *view,
     const float scene_matrix[16], unsigned costume, const uint16_t turns[2][2],
     float center_x, float ground_y, float scale);
 /* Projection rows map POL-local XYZ1 to screen_x*w, screen_y*w and w.
- * face_slot names the face drawn with the head (slot 1, or an eyelid slot 4-7). */
+ * The head is its face, which changes, and the slot of all the rest. */
 int vf3_fighter_view_draw_projected_head(vf3_fighter_view *view,
     const float projection[3][4], const float light[4], unsigned costume,
-    unsigned face_slot, float left, float scale);
+    unsigned face_slot, unsigned rest_slot, float left, float scale);
 
 /* Draw the meshes of one POL slot of a whole-scene view with a projection that
  * already includes the part's offset. */

@@ -3,11 +3,12 @@
 
 #include "native_port_assets.h"
 #include "fighter_view.h"
+#include "retail/portrait.h"
 #include "team.h"
 
 #include <SDL3/SDL.h>
 
-enum { VF3_PORT_ROSTER_SIZE = 12 };
+enum { VF3_PORT_ROSTER_SIZE = 12, VF3_PORT_HEADS = 26 /* costumes */ };
 
 /* Who chooses on one side of the screen. */
 typedef struct {
@@ -21,8 +22,9 @@ typedef struct {
 
 typedef struct {
     SDL_Texture *pages[2][2];   /* of CP_SELVF, then of Team Battle's CP_SELTB */
-    vf3_fighter_view heads[VF3_PORT_ROSTER_SIZE];
-    vf3_fighter_view scenes[VF3_PORT_ROSTER_SIZE]; /* whole POL, for the head's rigid parts */
+    vf3_portraits *portraits; /* NULL without the program: no heads */
+    vf3_fighter_view heads[VF3_PORT_HEADS];
+    vf3_fighter_view scenes[VF3_PORT_HEADS]; /* whole POL, for the head's rigid parts */
     vf3_port_select_side sides[2];
     unsigned players;  /* 1 or 2 */
     unsigned elapsed;
@@ -30,8 +32,9 @@ typedef struct {
     bool rejected;
 } vf3_port_select;
 
+/* `program` is 1ST_READ.BIN, for the heads. */
 bool vf3_port_select_load(vf3_port_select *select, SDL_Renderer *renderer,
-                          const vf3_asset_pack *pack);
+                          const vf3_asset_pack *pack, const void *program, size_t size);
 void vf3_port_select_free(vf3_port_select *select);
 /* `teams`, one for each player, are borrowed while the screen is open; NULL to
  * choose a single fighter. */

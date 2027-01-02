@@ -106,7 +106,10 @@ int main(int argc, char **argv)
     if (!mine.ram || rig_load(&rig, argv[1], "MTAKIJAC.BIN", 1)) return 1;
     sh4_write(&rig.cpu, 0x0C29BB60u, 1, 4); /* as the program does when it starts */
     sh4_add_hook(&rig.cpu, 0x0C0A7662u, take_original, &want);
-    for (unsigned costume = 0; costume < COSTUMES; ++costume) {
+    /* The second time around they are the turning heads of the selection. */
+    for (unsigned turn = 0; turn < 2u * COSTUMES; ++turn) {
+        const unsigned costume = turn % COSTUMES;
+        const int portrait = turn >= COSTUMES;
         const unsigned costumes[2] = { costume, (costume + 5u) % COSTUMES };
         static const uint8_t kinds[COSTUMES] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
                                                  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 10, 12 };
@@ -122,8 +125,8 @@ int main(int argc, char **argv)
             const uint32_t f = RIG_FIGHTER(i);
             sh4_write(&rig.cpu, f + F_CHARACTER, kinds[costumes[i]], 1);
             memcpy(mine.ram, rig.ram, VF3_RAM_SIZE);
-            if (sh4_call(&rig.cpu, 0x0C093B54u, &f, 1, 1000000u)) return 1;
-            hair_begin(&mine, f, 0);
+            if (sh4_call(&rig.cpu, portrait ? 0x0C0944F2u : 0x0C093B54u, &f, 1, 1000000u)) return 1;
+            hair_begin(&mine, f, portrait);
             wrong += compare_state(rig.ram + at, mine.ram + at, 0, &worst);
         }
         for (unsigned frame = 1; frame <= frames && !wrong; ++frame) {
@@ -155,7 +158,7 @@ int main(int argc, char **argv)
             }
         }
         strands += drawn;
-        printf("costumes %u and %u: %u pieces drawn, %s\n", costumes[0], costumes[1], drawn,
+        printf("%s %u and %u: %u pieces drawn, %s\n", portrait ? "heads" : "costumes", costumes[0], costumes[1], drawn,
                wrong ? "DIFFERENT" : "same");
         failures += wrong != 0;
     }

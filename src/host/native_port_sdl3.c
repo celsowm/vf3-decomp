@@ -1962,7 +1962,8 @@ int main(int argc, char **argv)
                         SDL_SetWindowTitle(window, history ? "VF3tb Native C Port | History"
                                                            : "VF3tb Native C Port | VS Records");
                     } else if (chosen) {
-                        if (!select.pages[1][1] && !vf3_port_select_load(&select, renderer, &pack)) {
+                        if (!select.pages[1][1] && !vf3_port_select_load(&select, renderer, &pack,
+                                                                           throw_image, throw_image_size)) {
                             fprintf(stderr, "vf3port: cannot load character selection: %s\n", SDL_GetError());
                             goto done_sdl;
                         }

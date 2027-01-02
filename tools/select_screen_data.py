@@ -254,38 +254,6 @@ def write_data(stream, captures, models, exporter):
         for i in range(0, len(fields), 3):
             stream.write("        " + ", ".join(fields[i:i + 3]) + ",\n")
         stream.write("    },\n")
-    stream.write("};\n\nstatic const select_part head_parts[][32] = {\n")
-    head_part_counts = {}
-    for code, last in ROSTER:
-        points = subprocess.check_output([exporter, models / f"MKAO_{code}.POL"], text=True)
-        frame = spin_start(captures, last)
-        transform = project(captures[frame], points)[0]
-        parts = find_parts(captures[frame], points, transform)
-        if len(parts) > PART_TABLE:
-            raise ValueError(f"{code}: {len(parts)} rigid parts, the table holds {PART_TABLE}")
-        head_part_counts[code] = len(parts)
-        print(f"{code}: rigid parts (slot x{len(parts)}): " +
-              " ".join(str(slot) for slot, _ in parts))
-        stream.write("    { /* " + code + " */\n")
-        for slot, a in parts:
-            stream.write(f"        {{{slot}, {{" + ", ".join(
-                "{" + ", ".join(f"{v:.8f}f" for v in row) + "}" for row in a) + "}},\n")
-        stream.write("    },\n")
-    stream.write("};\n\nstatic const unsigned head_part_counts[] = {" +
-                 ", ".join(str(head_part_counts[code]) for code, _ in ROSTER) + "};\n")
-    stream.write("\nstatic const select_head head_views[] = {\n")
-    for code, last in ROSTER:
-        points = subprocess.check_output([exporter, models / f"MKAO_{code}.POL"], text=True)
-        frame = spin_start(captures, last)
-        result = project(captures[frame], points)
-        if result is None:
-            raise ValueError(f"no projection for {code} at TA {frame}")
-        transform, light, count, error = result
-        print(f"{code}: spin starts at TA {frame}, {count} vertices, maximum error {error:.6f} px")
-        stream.write(f'    {{ "{code}", {EYE_COSTUME[code]}, {{ /* TA {frame}, first list of the head */\n')
-        for row in transform:
-            stream.write("        {" + ", ".join(f"{v:.8f}f" for v in row) + "},\n")
-        stream.write("    }, {" + ", ".join(f"{v:.8f}f" for v in light) + "} },\n")
     stream.write("};\n")
 
 
