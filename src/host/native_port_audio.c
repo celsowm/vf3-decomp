@@ -194,7 +194,7 @@ void vf3_port_audio_match_tick(vf3_port_audio *audio, const vf3_native_fight *fi
     audio->music_target = 0.56f;
     for (unsigned i = 0; i < count; ++i) vf3_port_sound_play(match, sounds[i]);
     if (fight->phase == VF3_NATIVE_FIGHT) {
-        if (fight->ready_frames == VF3_PORT_SAY_ROUND)
+        if (fight->ready_frames == VF3_PORT_SAY_ROUND && !fight->sudden_death)
             vf3_port_sound_play(match, VF3_SAY_ROUND_1 + SDL_min(fight->round_number, 7u) - 1u);
         else if (fight->ready_frames == VF3_PORT_SAY_READY)
             vf3_port_sound_play(match, VF3_SAY_READY);

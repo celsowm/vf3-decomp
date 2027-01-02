@@ -19,7 +19,7 @@ enum {
     PHASE_FIGHT = 0x00400000,
     PHASE_OVER = 0x00200000,
     MODE_NORMAL = 0x01000000,
-    EVENT_TRAINING = 0x00020000,
+    EVENT_TRAINING = 0x00020000, EVENT_TEAM = 4, EVENT_SUDDEN_DEATH = 0x08000000,
     RAFT_TASK = 0x0C29BBC8, RAFT_OBJECT = 0x94, RAFTS = 0xD4, RAFT_SIZE = 0xB0,
     HAND = 0x20C8, HAND_SIZE = 0xB4, HAND_TARGET = 52, HAND_NOW = 104,
     HAND_PHASE = 0x9C, HAND_STEP = 0xA0
@@ -35,6 +35,9 @@ struct vf3_retail_fight {
     unsigned choice;
     bool celebrated;
     bool training;
+    uint32_t events; /* what kind of round comes next */
+    uint16_t left;   /* health of the last round's winner */
+    uint8_t stays;   /* that winner; 2 for nobody */
 };
 
 vf3_retail *vf3_retail_fight_memory(vf3_retail_fight *fight) { return &fight->g; }
@@ -47,6 +50,7 @@ vf3_retail_fight *vf3_retail_fight_create(void)
     fight->g.ram = calloc(1, VF3_RAM_SIZE);
     fight->winner = -1;
     fight->health[0] = fight->health[1] = VF3_RETAIL_HEALTH;
+    fight->stays = 2;
     if (fight->g.ram) return fight;
     free(fight);
     return NULL;
@@ -152,6 +156,19 @@ void vf3_retail_fight_set(vf3_retail_fight *fight, const vf3_retail_options *opt
     w8(&fight->g, 0x0C11E518u, options->recovery);
 }
 
+void vf3_retail_fight_after(vf3_retail_fight *fight, const vf3_retail_bout *last, bool team)
+{
+    vf3_retail *g = &fight->g;
+    fight->events = (team ? EVENT_TEAM : 0u) | (last->sudden_death ? EVENT_SUDDEN_DEATH : 0u);
+    fight->stays = team ? last->winner : 2;
+    fight->left = last->health;
+    w8(g, 0x0C29BCE0u, last->number);
+    w8(g, 0x0C29BCDDu, last->winner);
+    w8(g, 0x0C29BCDCu, !last->knockout);
+    w16(g, 0x0C29C172u, last->health);
+    w32(g, 0x0C29C120u, (uint32_t)last->seconds << 6);
+}
+
 void vf3_retail_fight_training(vf3_retail_fight *fight, bool on) { fight->training = on; }
 
 void vf3_retail_fight_round(vf3_retail_fight *fight, const uint8_t kinds[2],
@@ -163,13 +180,15 @@ void vf3_retail_fight_round(vf3_retail_fight *fight, const uint8_t kinds[2],
     fight->celebrated = false;
     memset(&fight->input, 0, sizeof fight->input);
     w32(g, G_PHASE, PHASE_FIGHT);
-    w32(g, G_EVENTS, fight->training ? EVENT_TRAINING : 0u);
+    w32(g, G_EVENTS, fight->training ? EVENT_TRAINING : fight->events);
     w32(g, G_PAUSE, 0);
     w32(g, 0x0C29BB64u, 0); /* nobody speaks */
     w32(g, G_CLOCK, ticks);
     fight->ticks = ticks;
     place(g, 0, kinds[0], costumes[0], fight->health[0]);
     place(g, 1, kinds[1], costumes[1], fight->health[1]);
+    /* Without recovery the record still holds what was left. */
+    if (fight->stays < 2u) w16(g, vf3_retail_fighter(fight->stays) + F_HEALTH, fight->left);
     create_fighter(g, FIGHTER_A);
     create_fighter(g, FIGHTER_B);
     begin_contact(g, u32(g, 0x0C29BBA0u));

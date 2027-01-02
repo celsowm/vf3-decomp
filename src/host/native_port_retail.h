@@ -21,6 +21,8 @@ typedef struct {
     vf3_retail_options options;
     int8_t rank;             /* the fight of the ladder, from 1 */
     bool decided;
+    bool team;               /* each round brings other fighters: begin again when one starts */
+    vf3_retail_bout last;    /* how the last round went */
     vf3_training *training;  /* of a training match; NULL in the others */
     unsigned outside;        /* fields since somebody left the ring */
     uint32_t sounds[16];     /* asked for in the last frame */
@@ -38,7 +40,7 @@ typedef struct {
 bool vf3_port_retail_open(vf3_port_retail *retail, const void *program, size_t size);
 void vf3_port_retail_close(vf3_port_retail *retail);
 
-/* Loads a pair and a stage and starts the first round. */
+/* Loads a pair and a stage and starts a round of the match in `fight`. */
 bool vf3_port_retail_begin(vf3_port_retail *retail, const vf3_port_retail_match *match,
                            vf3_native_fight *fight);
 /* One frame of the match.  Without an opponent's input the game's CPU plays. */

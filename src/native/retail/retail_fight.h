@@ -66,6 +66,17 @@ typedef struct {
     uint8_t time_limit, recovery; /* as in settings.h */
 } vf3_retail_options;
 void vf3_retail_fight_set(vf3_retail_fight *fight, const vf3_retail_options *options);
+/* What the last round leaves for the next one.  In a team battle its winner
+ * stays and recovers by the option; after a draw at the last point of both, both
+ * start with a sliver of health. */
+typedef struct {
+    uint8_t number;   /* of the coming round, from 1 */
+    uint8_t winner;   /* 0 or 1; 2 for nobody */
+    uint16_t health;  /* what the winner had left */
+    uint16_t seconds; /* left on the clock */
+    bool knockout, sudden_death;
+} vf3_retail_bout;
+void vf3_retail_fight_after(vf3_retail_fight *fight, const vf3_retail_bout *last, bool team);
 /* The next rounds are training: blows are counted and cost no health. */
 void vf3_retail_fight_training(vf3_retail_fight *fight, bool on);
 

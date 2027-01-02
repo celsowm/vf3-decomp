@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "arcade.h"
+#include "team.h"
 #include "asset_pack.h"
 #include "collision.h"
 #include "native_port_moves.h"
@@ -55,7 +56,6 @@ typedef struct {
     uint8_t kind;
     uint8_t costume;
     const char *motion_code;
-    SDL_FRect hud_name;
     const char *label;
     uint16_t idle, punch;
 } fight_fighter_desc;
@@ -63,23 +63,23 @@ typedef struct {
 enum { PREVIEW_AKIRA, PREVIEW_WOLF, PREVIEW_PAI, PREVIEW_LAU };
 
 static const fight_fighter_desc preview_fighters[] = {
-    {0, 0, "AKI", {0, 408, 48, 16}, "AKIRA", 0x41a, 0x62f},
-    {7, 20, "WOL", {144, 408, 48, 16}, "WOLF", 0x5c8, 0x611},
-    {6, 19, "PAI", {0}, "PAI", 0x952, 0x966},
-    {4, 4, "LAU", {0}, "LAU", 0x956, 0x5d2},
-    {5, 18, "JEF", {0}, "JEFFRY", 0x955, 0x615},
-    {3, 16, "KAG", {0}, "KAGE-MARU", 0x953, 0x604},
-    {12, 12, "RIK", {0}, "TAKA-ARASHI", 0x70c, 0x337},
-    {11, 11, "AIK", {0}, "AOI", 0x2a9, 0x61a},
-    {10, 10, "TOU", {0}, "LION", 0x40c, 0x609},
-    {8, 21, "SUI", {0}, "SHUN DI", 0x177, 0x645},
-    {1, 1, "JAC", {0}, "JACKY", 0x954, 0x5ef},
-    {2, 15, "SAR", {0}, "SARAH", 0x3f5, 0x5f9}
+    {0, 0, "AKI", "AKIRA", 0x41a, 0x62f},
+    {7, 20, "WOL", "WOLF", 0x5c8, 0x611},
+    {6, 19, "PAI", "PAI", 0x952, 0x966},
+    {4, 4, "LAU", "LAU", 0x956, 0x5d2},
+    {5, 18, "JEF", "JEFFRY", 0x955, 0x615},
+    {3, 16, "KAG", "KAGE-MARU", 0x953, 0x604},
+    {12, 12, "RIK", "TAKA-ARASHI", 0x70c, 0x337},
+    {11, 11, "AIK", "AOI", 0x2a9, 0x61a},
+    {10, 10, "TOU", "LION", 0x40c, 0x609},
+    {8, 21, "SUI", "SHUN DI", 0x177, 0x645},
+    {1, 1, "JAC", "JACKY", 0x954, 0x5ef},
+    {2, 15, "SAR", "SARAH", 0x3f5, 0x5f9}
 };
 
 /* Dural is only met, never chosen. */
 static const fight_fighter_desc dural_fighter =
-    {9, 9, "DUR", {0, 0, 0, 0}, "DURAL", 0x41a, 0x62f};
+    {9, 9, "DUR", "DURAL", 0x41a, 0x62f};
 
 static const fight_fighter_desc *fighter_of_kind(uint8_t kind)
 {
@@ -1051,8 +1051,8 @@ int main(int argc, char **argv)
     vf3_fighter_view fight_arena = {0};
     title_costume_view fight_costumes[SDL_arraysize(preview_fighters)] = {{0}};
     title_costume_view arcade_costume_view = {0}; /* the ladder's opponent */
-    title_costume_view practice_views[2] = {{0}};
-    fight_fighter_desc practice_descs[2] = {{0}};
+    title_costume_view pair_views[2] = {{0}}; /* of a training match or a bout of teams */
+    fight_fighter_desc pair_descs[2] = {{0}};
     vf3_port_training practice = {0};
     vf3_fighter_view stage_environment = {0};
     vf3_st0b_platform *platform_frames = NULL;
@@ -1480,6 +1480,10 @@ int main(int argc, char **argv)
     vf3_arcade_run arcade = {0};
     uint32_t arcade_seed = 0;
     unsigned arcade_slot = 0;
+    vf3_team_choice team_choice = {0};
+    vf3_team team = {0};        /* its size is 0 outside Team Battle */
+    uint8_t team_stage = 0;
+    bool team_bout = false;     /* the next pair of the same match */
     bool practice_restarts = false; /* the level was changed behind START */
     bool fight_request = false; /* a match to set up before the next picture */
     vf3_arcade_screen shown_screen = VF3_ARCADE_OFF;
@@ -1632,12 +1636,15 @@ int main(int argc, char **argv)
                           (pressed & VF3_NATIVE_KICK);
             }
             if (to_menu) {
+                const vf3_port_mode mode = team.size ? VF3_PORT_TEAM_BATTLE : VF3_PORT_NORMAL;
                 arcade.screen = VF3_ARCADE_OFF;
+                retail.team = false;
+                team.size = 0;
                 fight.phase = VF3_NATIVE_TITLE;
                 fight.round_started = 0;
                 fight.round_time_frames = versus_round_frames;
                 fight.rounds_to_win = versus_rounds;
-                menu = (vf3_port_menu){.mode = VF3_PORT_NORMAL, .active = true};
+                menu = (vf3_port_menu){.mode = mode, .active = true};
                 opening_ticks = 0;
                 SDL_SetWindowTitle(window, "VF3tb Native C Port | Main Menu");
                 audio_tick(&audio, &fight, &retail);
@@ -1682,8 +1689,21 @@ int main(int argc, char **argv)
             contact.failed = false;
             if (was_title) {
                 if (select.active) {
-                    uint8_t kind;
-                    if (vf3_port_select_step(&select, pressed, available_kinds, &kind)) {
+                    uint8_t kind = 0;
+                    bool chosen;
+                    if (!select.team) {
+                        chosen = vf3_port_select_step(&select, pressed, available_kinds, &kind);
+                    } else if (team_choice.count == team_choice.size) {
+                        chosen = vf3_team_order(&team_choice, (pressed & VF3_NATIVE_PUNCH) != 0);
+                        select.active = !chosen;
+                    } else {
+                        if (vf3_port_select_step(&select, pressed, available_kinds, &kind)) {
+                            vf3_team_pick(&team_choice, kind, (pressed & VF3_NATIVE_START) != 0);
+                            select.active = true;
+                        }
+                        chosen = false;
+                    }
+                    if (chosen) {
                         unsigned slot = 0;
                         while (preview_fighters[slot].kind != kind)
                             ++slot;
@@ -1697,6 +1717,8 @@ int main(int argc, char **argv)
                                 arcade.fight = arcade_first;
                             arcade_seed = seed;
                         }
+                        team.size = 0;
+                        if (select.team) vf3_team_begin(&team, &team_choice, &arcade_seed);
                         launch_buttons = tick_input & (VF3_NATIVE_START | VF3_NATIVE_PUNCH);
                         fight_request = true;
                         ++fight_ticks;
@@ -1731,8 +1753,10 @@ int main(int argc, char **argv)
                     }
                 } else if (menu.active) {
                     const bool chosen = vf3_port_menu_step(&menu, pressed);
-                    if (chosen && menu.mode == VF3_PORT_TRAINING && !retail.core) {
-                        menu.active = menu.unavailable = true; /* it needs the game's program */
+                    const bool teams = menu.mode == VF3_PORT_TEAM_BATTLE;
+                    if (chosen && (menu.mode == VF3_PORT_TRAINING || teams) &&
+                        (!retail.core || (teams && !arcade_wanted))) {
+                        menu.active = menu.unavailable = true; /* they need the game's program */
                     } else if (chosen && menu.mode == VF3_PORT_TRAINING) {
                         if (!vf3_port_training_open(&practice, renderer, &pack)) {
                             fprintf(stderr, "vf3port: cannot open training: %s\n", SDL_GetError());
@@ -1746,11 +1770,13 @@ int main(int argc, char **argv)
                         }
                         SDL_SetWindowTitle(window, "VF3tb Native C Port | Options");
                     } else if (chosen) {
-                        if (!select.pages[0] && !vf3_port_select_load(&select, renderer, &pack)) {
+                        if (!select.pages[1][1] && !vf3_port_select_load(&select, renderer, &pack)) {
                             fprintf(stderr, "vf3port: cannot load character selection: %s\n", SDL_GetError());
                             goto done_sdl;
                         }
-                        vf3_port_select_open(&select);
+                        if (teams)
+                            vf3_team_open(&team_choice, settings.settings.value[VF3_SET_MATCH_POINT]);
+                        vf3_port_select_open(&select, teams ? &team_choice : NULL);
                         SDL_SetWindowTitle(window, "VF3tb Native C Port | Character Select");
                     } else if (!menu.active) {
                         SDL_SetWindowTitle(window, "VF3tb Native C Port | Opening Preview");
@@ -1943,6 +1969,10 @@ int main(int argc, char **argv)
             }
             audio_tick(&audio, &fight, &retail);
             tick_accumulator -= clock_frequency;
+            if (retail.team && fight.round_started) {
+                team_bout = fight_request = true;
+                break;
+            }
         }
         /* Set up the match the selection or the ladder asked for. */
         uint8_t wanted_stage = stage;
@@ -1950,6 +1980,7 @@ int main(int argc, char **argv)
         if (fight_request) {
             fight_request = false;
             const bool ladder = arcade.screen != VF3_ARCADE_OFF;
+            const bool teams = ladder && team.size;
             const unsigned slot = arcade_slot;
             const fight_fighter_desc *player_desc = &preview_fighters[slot];
             const fight_fighter_desc *cpu_desc;
@@ -1957,7 +1988,7 @@ int main(int argc, char **argv)
             unsigned opponent = slot ^ 1u;
             uint8_t cpu_kind;
             wanted_stage = versus_stage;
-            if (ladder) {
+            if (ladder && !teams) {
                 cpu_kind = arcade.ladder[arcade.fight - 1u];
                 arcade_cpu_desc = *fighter_of_kind(cpu_kind);
                 arcade_cpu_desc.costume = vf3_arcade_costume(player_desc->costume, cpu_kind);
@@ -1979,27 +2010,39 @@ int main(int argc, char **argv)
                     goto done_sdl;
                 }
             }
-            if (practice.on) {
+            if (teams && !team_bout) {
+                vf3_team_meet(&team, arcade.fight);
+                team_stage = vf3_team_stage(&team, arcade.fight, throw_image, throw_image_size,
+                                            &arcade_seed) & 15u;
+                if (!team_stage) team_stage = versus_stage;
+            }
+            if (practice.on || teams) {
+                const unsigned lost[2] = {
+                    team_bout ? (unsigned)fight.cpu.rounds : 0, team_bout ? (unsigned)fight.player.rounds : 0
+                };
                 for (unsigned i = 0; i < 2; ++i) {
-                    const uint8_t costume = practice.choice.costume[i];
-                    practice_descs[i] = *fighter_of_kind(costume % VF3_TRAIN_ALTERNATE);
-                    practice_descs[i].costume = costume;
-                    vf3_port_costume_free(&practice_views[i]);
-                    practice_views[i] = (title_costume_view){0};
+                    const uint8_t costume = teams ? vf3_team_member(&team, i, lost[i])
+                                                  : practice.choice.costume[i];
+                    if (team_bout && pair_descs[i].costume == costume)
+                        continue; /* the winner stays */
+                    pair_descs[i] = *fighter_of_kind(costume % VF3_TRAIN_ALTERNATE);
+                    pair_descs[i].costume = costume;
+                    vf3_port_costume_free(&pair_views[i]);
+                    pair_views[i] = (title_costume_view){0};
                     vf3_fighter_raster_forget_textures(&fighter_raster);
                     if (!vf3_port_costume_load(renderer, &pack, &fighter_raster, costume,
-                            (0x0fu << 4) | (1u << 14), true, &practice_views[i])) {
+                            (0x0fu << 4) | (1u << 14), true, &pair_views[i])) {
                         fprintf(stderr, "vf3port: cannot load %s's costume: %s\n",
-                                practice_descs[i].label, SDL_GetError());
+                                pair_descs[i].label, SDL_GetError());
                         goto done_sdl;
                     }
                 }
-                player_desc = &practice_descs[0];
-                cpu_desc = &practice_descs[1];
-                player_view = &practice_views[0];
-                cpu_view = &practice_views[1];
+                player_desc = &pair_descs[0];
+                cpu_desc = &pair_descs[1];
+                player_view = &pair_views[0];
+                cpu_view = &pair_views[1];
                 cpu_kind = cpu_desc->kind;
-                wanted_stage = practice.choice.stage;
+                wanted_stage = teams ? team_stage : practice.choice.stage;
             } else if (!ladder) {
                 if (!moves_path)
                     opponent = normal_opponent(slot);
@@ -2037,6 +2080,7 @@ int main(int argc, char **argv)
             bind_fight_actor(&fight_actors[1], &fight.cpu, cpu_desc, cpu_bank, cpu_view);
             fight.round_time_frames = ladder ? vf3_settings_seconds(&settings.settings) * 60u : versus_round_frames;
             fight.rounds_to_win = ladder ? (uint8_t)settings.settings.value[VF3_SET_MATCH_POINT] : versus_rounds;
+            retail.team = teams;
             if (ladder && retail.core) {
                 fight.health_limit = vf3_settings_health(&settings.settings, 0);
                 fight.cpu_health_limit = vf3_settings_health(&settings.settings, 1);
@@ -2054,9 +2098,12 @@ int main(int argc, char **argv)
                 retail.difficulty = (uint8_t)settings.settings.value[VF3_SET_DIFFICULTY];
                 retail.options = (vf3_retail_options){ { VF3_RETAIL_HEALTH, VF3_RETAIL_HEALTH }, 3, 0 };
             }
-            fight.phase = VF3_NATIVE_TITLE;
-            fight.start_down = 0;
-            vf3_native_fight_step_with_contact(&fight, VF3_NATIVE_START, NULL, NULL);
+            if (!team_bout) {
+                retail.last = (vf3_retail_bout){.winner = 2};
+                fight.phase = VF3_NATIVE_TITLE;
+                fight.start_down = 0;
+                vf3_native_fight_step_with_contact(&fight, VF3_NATIVE_START, NULL, NULL);
+            }
             if (ladder)
                 fprintf(stderr, "vf3port: fight %u of %u, %s against %s on ST%02X\n",
                         arcade.fight, (unsigned)VF3_ARCADE_FIGHTS, player_desc->label,
@@ -2077,11 +2124,14 @@ int main(int argc, char **argv)
                 vf3_st0b_motion_init(&platform_motion);
             terrain.platforms = stage != 0x0b ? NULL :
                 platform_frames ? platform_frames : platform_motion.platforms;
-            stage_effects_init(&fx, stage, &fight, &terrain);
+            if (!team_bout) {
+                stage_effects_init(&fx, stage, &fight, &terrain);
+                glass = (vf3_st07_glass){0};
+            }
+            team_bout = false;
             platform_frame = 0;
             platform_load_count = 0;
             SDL_zeroa(platform_offsets);
-            glass = (vf3_st07_glass){0};
             body_push = (vf3_fight_push){0};
             round_tick = 0;
             fight_wall_alpha[0] = fight_wall_alpha[1] = 1.0f;
@@ -2456,19 +2506,13 @@ int main(int argc, char **argv)
             }
             }
         } else {
-            const SDL_FRect hud_names[] = {
-                fight_actors[0].desc->hud_name, fight_actors[1].desc->hud_name
-            };
-            const char *const hud_labels[] = {
-                fight_actors[0].desc->label, fight_actors[1].desc->label
-            };
             if (movelist.open)
                 vf3_port_movelist_draw(&movelist, renderer, hud, letters, WIDTH, HEIGHT);
             else if (practice.on)
                 vf3_port_training_draw(&practice, renderer, hud, letters, WIDTH, HEIGHT);
             else
-                vf3_port_draw_ui(renderer, hud, hud_font, letters, &fight, hud_names, hud_labels,
-                                 FPS, WIDTH, HEIGHT, title, &arcade);
+                vf3_port_draw_ui(renderer, hud, hud_font, letters, &fight,
+                                 FPS, WIDTH, HEIGHT, title, &arcade, retail.team ? &team : NULL);
         }
 present_frame:
         if (final_frame) {
@@ -2519,6 +2563,9 @@ present_frame:
     result = 0;
 done_sdl:
     vf3_port_costume_free(&arcade_costume_view);
+    vf3_port_costume_free(&pair_views[0]);
+    vf3_port_costume_free(&pair_views[1]);
+    vf3_port_training_free(&practice);
     vf3_port_retail_close(&retail);
     SDL_free(retail_cpu_image);
     SDL_free(throw_image);

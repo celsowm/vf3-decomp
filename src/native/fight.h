@@ -288,6 +288,8 @@ typedef struct {
     int round_started;
     unsigned ready_frames;   /* until the round's "Go"; only played matches have it */
     int round_winner;        /* 1 player, -1 CPU, 0 none; set when a round ends */
+    bool sudden_death;       /* a played match was even at its last point */
+    bool draws_count;        /* played matches give both a point for a draw */
     /* Optional preview pause after a strike. Zero disables each outcome. */
     unsigned preview_hitstop_hit_ticks, preview_hitstop_block_ticks;
     unsigned hitstop_remaining;

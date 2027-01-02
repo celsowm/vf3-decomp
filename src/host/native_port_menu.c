@@ -15,7 +15,7 @@ bool vf3_port_menu_step(vf3_port_menu *menu, uint32_t pressed)
     }
     if (pressed & (VF3_NATIVE_PUNCH | VF3_NATIVE_START)) {
         if (menu->mode == VF3_PORT_NORMAL || menu->mode == VF3_PORT_TRAINING ||
-            menu->mode == VF3_PORT_OPTIONS) {
+            menu->mode == VF3_PORT_TEAM_BATTLE || menu->mode == VF3_PORT_OPTIONS) {
             menu->active = false;
             return true;
         }

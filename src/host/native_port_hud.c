@@ -295,6 +295,7 @@ static const SDL_FRect say_ready = {360, 0, 128, 64}, say_game_over = {288, 128,
     say_knockout = {232, 224, 96, 48}, say_draw = {328, 224, 112, 48},
     say_round = {0, 312, 80, 32}, say_stage = {320, 360, 64, 16},
     say_ring_out = {0, 64, 312, 64}, say_time_up = {312, 64, 200, 64},
+    say_sudden_death = {0, 128, 288, 48},
     say_you_win = {0, 176, 176, 48}, say_you = {0, 176, 80, 48}, say_lose = {176, 176, 104, 48};
 
 static int cpu_limit(const vf3_native_fight *fight)
@@ -338,8 +339,30 @@ static void match_result(const hud_view *hud, bool won)
     }
 }
 
+/* 0x8C080920: a fighter's name; a team has them one below the other, in other
+ * colours for those who have lost. */
+static void name(const hud_view *hud, unsigned kind, unsigned line, bool right, bool lost, float wider)
+{
+    /* The cells of 0x0C0F4276, in units of eight texels. */
+    static const struct { uint8_t x, y, w; } names[] = {
+        {0, 51, 6}, {36, 51, 6}, {42, 51, 6}, {30, 51, 6}, {6, 51, 6}, {24, 51, 6}, {12, 51, 6},
+        {18, 51, 6}, {48, 51, 6}, {55, 28, 6}, {54, 51, 6}, {55, 45, 6}, {48, 45, 7}
+    };
+    if (kind >= SDL_arraysize(names)) return;
+    const float x = right ? 8.0f * (float)(60 - names[kind].w) + wider : 16.0f - wider;
+    tile(hud, x, 56.0f + 16.0f * (float)line,
+         (SDL_FRect){8.0f * names[kind].x, 8.0f * (float)(names[kind].y + (lost ? 2 : 4)),
+                     8.0f * names[kind].w, 16});
+}
+
+static void roster(const hud_view *hud, const vf3_team *team, unsigned side, int lost, float wider)
+{
+    for (int i = 0; i < team->size; ++i)
+        name(hud, team->costume[side][i] % VF3_TEAM_OTHER_SUIT, (unsigned)i, side != 0, i < lost, wider);
+}
+
 static void status(const hud_view *hud, SDL_Texture *font, const vf3_native_fight *fight,
-                   const SDL_FRect names[2], unsigned seconds, int segments)
+                   unsigned seconds, int segments, const vf3_team *team)
 {
     const float wider = 8.0f * (float)(segments - LIFE_SEGMENTS);
     life(hud, segments, fight->player.health, fight->health_limit, false);
@@ -356,10 +379,13 @@ static void status(const hud_view *hud, SDL_Texture *font, const vf3_native_figh
         tile(&timer, 224, 24, (SDL_FRect){16.0f * (seconds / 10u), 40, 16, 24});
         tile(&timer, 240, 24, (SDL_FRect){16.0f * (seconds % 10u), 40, 16, 24});
     }
-    if (names[0].w > 0)
-        tile(hud, 16.0f - wider, 56, names[0]);
-    if (names[1].w > 0)
-        tile(hud, 432.0f + wider, 56, names[1]);
+    if (team) {
+        roster(hud, team, 0, fight->cpu.rounds, wider);
+        roster(hud, team, 1, fight->player.rounds, wider);
+    } else {
+        name(hud, fight->player.fighter_kind, 0, false, false, wider);
+        name(hud, fight->cpu.fighter_kind, 0, true, false, wider);
+    }
     rounds(hud, fight->player.rounds, fight->rounds_to_win, false);
     rounds(hud, fight->cpu.rounds, fight->rounds_to_win, true);
     if (fight->phase == VF3_NATIVE_ROUND_END)
@@ -430,9 +456,8 @@ static void arcade_screen(const hud_view *hud, const hud_view *letters, const vf
 }
 
 void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *atlas, SDL_Texture *font, SDL_Texture *page,
-                      const vf3_native_fight *fight, const SDL_FRect names[2],
-                      const char *const labels[2], unsigned fps, int width, int height,
-                      bool main_menu, const vf3_arcade_run *arcade)
+                      const vf3_native_fight *fight, unsigned fps, int width, int height,
+                      bool main_menu, const vf3_arcade_run *arcade, const vf3_team *team)
 {
     /* Sprite rectangle globals in the ST01 snapshot. Center the original
      * 640x480 display within the SDL viewport, as for the fight camera. */
@@ -448,11 +473,7 @@ void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *atlas, SDL_Texture *font, SD
     /* What a wide screen adds at each side goes to the gauges. */
     const int segments = LIFE_SEGMENTS + (int)SDL_max(hud.left / hud.sx / 8.0f, 0.0f);
     const float wider = 8.0f * (float)(segments - LIFE_SEGMENTS);
-    status(&hud, font, fight, names, (fight->timer_frames + fps - 1u) / fps, segments);
-    if (names[0].w <= 0)
-        text(&letters, 16.0f - wider, 56, labels[0]);
-    if (names[1].w <= 0)
-        text(&letters, 480.0f + wider - 8.0f * (float)SDL_strlen(labels[1]), 56, labels[1]);
+    status(&hud, font, fight, (fight->timer_frames + fps - 1u) / fps, segments, team);
     if (arcade && arcade->screen == VF3_ARCADE_FIGHTING) {
         /* 0x8C080E60: on the side without a player. */
         tile(&hud, 384.0f + wider, 344, say_stage);
@@ -460,7 +481,9 @@ void vf3_port_draw_ui(SDL_Renderer *r, SDL_Texture *atlas, SDL_Texture *font, SD
     }
     if (fight->phase == VF3_NATIVE_FIGHT && fight->ready_frames &&
         fight->ready_frames <= VF3_PORT_SAY_ROUND) {
-        if (fight->ready_frames > VF3_PORT_SAY_READY) {
+        if (fight->ready_frames > VF3_PORT_SAY_READY && fight->sudden_death) {
+            tile(&hud, 104, 160, say_sudden_death);
+        } else if (fight->ready_frames > VF3_PORT_SAY_READY) {
             tile(&hud, 192, 168, say_round);
             big_digit(&letters, 280, 168, fight->round_number % 10u, false);
         } else {

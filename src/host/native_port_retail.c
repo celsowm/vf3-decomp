@@ -90,6 +90,9 @@ void vf3_port_retail_drill(vf3_port_retail *retail, bool restart)
 
 static void begin_round(vf3_port_retail *retail, vf3_native_fight *fight)
 {
+    retail->last.number = (uint8_t)fight->round_number;
+    retail->last.sudden_death = fight->sudden_death;
+    vf3_retail_fight_after(retail->core, &retail->last, retail->team);
     vf3_retail_fight_round(retail->core, retail->kinds, retail->costumes, fight->timer_frames);
     vf3_retail_opponent_start(&retail->cpu, retail->core, 1, retail->difficulty, retail->rank);
     retail->decided = false;
@@ -176,11 +179,18 @@ void vf3_port_retail_step(vf3_port_retail *retail, vf3_native_fight *fight, uint
     }
     vf3_native_fight_step_played(fight, input, &round);
     if (fight->round_started) {
-        begin_round(retail, fight);
+        if (!retail->team || fight->round_number == 1u) begin_round(retail, fight);
         return;
     }
     if (fight->phase != VF3_NATIVE_FIGHT && !retail->decided) {
         retail->decided = true;
+        const int winner = fight->round_winner > 0 ? 0 : fight->round_winner < 0 ? 1 : 2;
+        retail->last = (vf3_retail_bout){
+            .winner = (uint8_t)winner,
+            .health = (uint16_t)(winner < 2 ? SDL_max(round.health[winner], 0) : 0),
+            .seconds = (uint16_t)(fight->timer_frames / 60u),
+            .knockout = fight->round_result == VF3_NATIVE_RESULT_KNOCKOUT
+        };
         vf3_retail_fight_decide(core, fight->round_winner > 0 ? 0 : fight->round_winner < 0 ? 1 : -1,
                                 vf3_cpu_random(&retail->cpu.env.seed));
     }

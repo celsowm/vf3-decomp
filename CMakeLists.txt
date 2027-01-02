@@ -199,6 +199,7 @@ add_library(vf3nativeview STATIC
     src/native/arcade.c
     src/native/settings.c
     src/native/training.c
+    src/native/team.c
     src/native/pair_flags.c
     src/native/body_push.c
     src/native/fight_push.c
@@ -676,6 +677,9 @@ target_link_libraries(settings_test PRIVATE vf3nativeview)
 
 add_executable(training_test tests/training_test.c)
 target_link_libraries(training_test PRIVATE vf3retailfight)
+
+add_executable(team_test tests/team_test.c)
+target_link_libraries(team_test PRIVATE vf3retailfight)
 
 # The disc's move list and the names kept for it: move_list_test extract/gamedata
 add_executable(move_list_test tests/move_list_test.c)

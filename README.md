@@ -59,8 +59,16 @@ between matches are the port's own, without ending movies or name entry. X or
 the controller's East button goes back one screen and returns to the menu from
 a completed match.
 
-Up and Down cycle through the six main menu entries. Normal Mode, Training and
-Options work; the other three report that their mode is unavailable.
+Up and Down cycle through the six main menu entries. Normal Mode, Team
+Battle, Training and Options work; the other two report that their mode is
+unavailable.
+
+Team Battle asks for as many fighters as the match point option says, with
+START for the other suit, and then leaves a second in which punch changes the
+order. Who loses a bout is out, who wins stays and recovers by the energy
+recovery option, and the ladder is nine teams, the last one of Durals. A draw
+costs both sides a fighter; where that would end the match for both, one more
+bout at a sliver of health decides it. `team_test extract/gamedata` checks this.
 
 Training asks for both fighters and a stage on the game's own page, with the
 original's hidden way to Dural (down, up, right, left, START) and START held
@@ -73,8 +81,8 @@ checks the rules and plays every drill.
 
 Options has the game's lines, ranges and defaults (`src/native/settings.c`),
 drawn with its own cells. Match point, difficulty, time limit and both energies
-apply to the next Normal Mode match, and the values are kept between games.
-Energy recovery, stage select and ranking mode only hold their value so far;
+apply to the next Normal Mode match or team, energy recovery to Team Battle,
+and the values are kept between games. Stage select and ranking mode only hold their value so far;
 key assign and the sound test have no screen yet.
 
 The logo fade uses the 128-field retail sequence. The stand-alone preview

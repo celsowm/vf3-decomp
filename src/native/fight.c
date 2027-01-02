@@ -89,6 +89,7 @@ static void reset_round(vf3_native_fight *fight)
 static void begin_match(vf3_native_fight *fight)
 {
     fight->round_number = 1;
+    fight->sudden_death = false;
     fight->player.rounds = 0;
     fight->cpu.rounds = 0;
     reset_round(fight);
@@ -126,7 +127,8 @@ static void step_round_end(vf3_native_fight *fight, uint32_t input)
         fight->phase = VF3_NATIVE_MATCH_END;
         fight->phase_frames = 0;
     } else if (fight->phase_frames >= ROUND_END_FRAMES || (input & VF3_NATIVE_START)) {
-        if (fight->round_result != VF3_NATIVE_RESULT_DRAW) ++fight->round_number;
+        /* The preview plays a draw again; a played match has counted it. */
+        if (fight->round_result != VF3_NATIVE_RESULT_DRAW || fight->draws_count) ++fight->round_number;
         reset_round(fight);
         fight->phase = VF3_NATIVE_FIGHT;
     }
@@ -240,6 +242,22 @@ static void step_fight(vf3_native_fight *fight, uint32_t input, const uint32_t *
     step_active_round(fight, input, opponent_input, contact, context);
 }
 
+/* 0x0C098C62: a draw is a point for both.  Where that would end the match for
+ * both, one more round decides it, and the player has it if that is even too. */
+static void draw_played(vf3_native_fight *fight)
+{
+    end_round(fight, VF3_NATIVE_RESULT_DRAW, 0);
+    fight->draws_count = true;
+    if (fight->player.rounds + 1 < fight->rounds_to_win || fight->cpu.rounds + 1 < fight->rounds_to_win) {
+        ++fight->player.rounds;
+        ++fight->cpu.rounds;
+    } else if (fight->sudden_death) {
+        ++fight->player.rounds;
+    } else {
+        fight->sudden_death = true;
+    }
+}
+
 void vf3_native_fight_step_played(vf3_native_fight *fight, uint32_t input,
                                   const vf3_native_played_round *round)
 {
@@ -267,12 +285,14 @@ void vf3_native_fight_step_played(vf3_native_fight *fight, uint32_t input,
         const int lead = round->health[0] - round->health[1];
         const bool lost = round->down[0] || round->out[0], won = round->down[1] || round->out[1];
         if (lost && won)
-            end_round(fight, VF3_NATIVE_RESULT_DRAW, 0);
+            draw_played(fight);
         else if (lost || won)
             end_round(fight, round->out[lost ? 0 : 1] ? VF3_NATIVE_RESULT_RING_OUT
                                                       : VF3_NATIVE_RESULT_KNOCKOUT, lost ? -1 : 1);
+        else if (!fight->timer_frames && lead)
+            end_round(fight, VF3_NATIVE_RESULT_TIMEOUT, lead);
         else if (!fight->timer_frames)
-            end_round(fight, lead ? VF3_NATIVE_RESULT_TIMEOUT : VF3_NATIVE_RESULT_DRAW, lead);
+            draw_played(fight);
     }
 }
 

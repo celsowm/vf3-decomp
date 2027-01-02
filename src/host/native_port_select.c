@@ -52,27 +52,33 @@ static SDL_Texture *texture_page(SDL_Renderer *renderer, const loaded_asset *ass
 bool vf3_port_select_load(vf3_port_select *select, SDL_Renderer *renderer,
                           const vf3_asset_pack *pack)
 {
-    loaded_asset atlas = {0};
-    if (vf3_port_asset_load(pack, "CP_SELVF.BIN", &atlas) != 0)
-        return SDL_SetError("cannot read CP_SELVF.BIN");
-    for (unsigned page = 0; page < SDL_arraysize(select->pages); ++page)
-        select->pages[page] = texture_page(renderer, &atlas, page * PAGE_SIZE);
-    vf3_port_assets_release(&atlas, 1);
-    return select->pages[0] && select->pages[1];
+    static const char *const files[] = {"CP_SELVF.BIN", "CP_SELTB.BIN"};
+    for (unsigned i = 0; i < SDL_arraysize(files); ++i) {
+        loaded_asset atlas = {0};
+        if (vf3_port_asset_load(pack, files[i], &atlas) != 0)
+            return SDL_SetError("cannot read %s", files[i]);
+        for (unsigned page = 0; page < 2; ++page)
+            select->pages[i][page] = texture_page(renderer, &atlas, page * PAGE_SIZE);
+        vf3_port_assets_release(&atlas, 1);
+        if (!select->pages[i][0] || !select->pages[i][1]) return false;
+    }
+    return true;
 }
 
 void vf3_port_select_free(vf3_port_select *select)
 {
     for (unsigned i = 0; i < SDL_arraysize(select->pages); ++i)
-        if (select->pages[i]) SDL_DestroyTexture(select->pages[i]);
+        for (unsigned page = 0; page < 2; ++page)
+            if (select->pages[i][page]) SDL_DestroyTexture(select->pages[i][page]);
     for (unsigned i = 0; i < SDL_arraysize(select->heads); ++i)
         vf3_fighter_view_free(&select->heads[i]);
     for (unsigned i = 0; i < SDL_arraysize(select->scenes); ++i)
         vf3_fighter_view_free(&select->scenes[i]);
 }
 
-void vf3_port_select_open(vf3_port_select *select)
+void vf3_port_select_open(vf3_port_select *select, const vf3_team_choice *team)
 {
+    select->team = team;
     select->cursor = 0;
     select->elapsed = 0;
     select->head_age = 0;
@@ -331,17 +337,49 @@ static bool draw_start_prompt(SDL_Renderer *renderer, SDL_Texture *font, float l
     return true;
 }
 
+static select_sprite name_cell(uint8_t kind, float x, float y)
+{
+    unsigned i = 0;
+    while (roster[i].kind != kind) ++i;
+    const unsigned u = roster[i].name_x, v = roster[i].name_y, width = roster[i].name_width;
+    return (select_sprite){x, y, x + 1.29f * (float)width, y + 28.75f, (float)u / 512.0f,
+        1 - (float)v / 512.0f, (float)(u + width) / 512.0f, 1 - (float)(v + 24) / 512.0f};
+}
+
+/* 0x8C07D214: the places of the team, and who has them so far. */
+static bool draw_team(const vf3_port_select *select, SDL_Renderer *renderer, SDL_Texture *atlas,
+                      float left, float scale)
+{
+    const vf3_team_choice *team = select->team;
+    for (unsigned i = 0; i < team->size; ++i) {
+        const float y = 60.0f + 30.0f * (float)i;
+        const float u = 96.0f + 16.0f * (float)(i + 1u);
+        const select_sprite digit = {30.96f, y, 51.6f, y + 28.75f, u / 512.0f, 1 - 440 / 512.0f,
+                                     (u + 16) / 512.0f, 1 - 463 / 512.0f};
+        if (!draw_sprite(renderer, atlas, digit, left, scale)) return false;
+        if (i < team->count + 1u && i < team->size) {
+            const uint8_t kind = i < team->count ? team->costume[i] % VF3_TEAM_OTHER_SUIT
+                                                 : roster[select->cursor].kind;
+            /* Who is under the cursor blinks in the next place. */
+            if (i == team->count && select->elapsed % 16u >= 8u) continue;
+            if (!draw_sprite(renderer, atlas, name_cell(kind, 61.92f, y), left, scale)) return false;
+        }
+    }
+    return true;
+}
+
 bool vf3_port_select_draw(vf3_port_select *select, SDL_Renderer *renderer,
                           const vf3_asset_pack *pack, vf3_fighter_raster *raster,
                           SDL_Texture *font, int width, int height)
 {
     const float scale = height / 480.0f, left = (width - 640.0f * scale) * .5f;
     const SDL_Rect aperture = {(int)left, 0, (int)(640.0f * scale), height};
-    SDL_Texture *atlas = select->pages[1];
+    SDL_Texture *const *pages = select->pages[select->team != NULL];
+    SDL_Texture *atlas = pages[1];
     bool ok = SDL_SetRenderClipRect(renderer, &aperture) &&
-              SDL_SetTextureScaleMode(select->pages[0], SDL_SCALEMODE_NEAREST);
+              SDL_SetTextureScaleMode(pages[0], SDL_SCALEMODE_NEAREST);
     for (unsigned i = 0; ok && i < SDL_arraysize(backdrop); ++i)
-        ok = draw_sprite(renderer, select->pages[0], backdrop[i], left, scale);
+        ok = draw_sprite(renderer, pages[0], backdrop[i], left, scale);
 
     ok = ok && draw_portrait(select, renderer, pack, raster, left, scale, &aperture) &&
          SDL_SetTextureScaleMode(atlas, SDL_SCALEMODE_NEAREST) &&
@@ -360,16 +398,9 @@ bool vf3_port_select_draw(vf3_port_select *select, SDL_Renderer *renderer,
     const float x = 41.28f + 92.88f * (select->cursor % COLUMNS);
     const float y = 348 + 60.0f * (select->cursor / COLUMNS);
     const select_sprite cursor = {x, y, x + 92.88f, y + 58.75f, 0, .6875f, .140625f, .59375f};
-    const unsigned name_x = roster[select->cursor].name_x;
-    const unsigned name_y = roster[select->cursor].name_y;
-    const unsigned name_width = roster[select->cursor].name_width;
-    const select_sprite name = {
-        30.96f, 68, 30.96f + 1.29f * name_width, 96.75f,
-        name_x / 512.0f, 1 - name_y / 512.0f,
-        (name_x + name_width) / 512.0f, 1 - (name_y + 24) / 512.0f
-    };
     ok = ok && draw_sprite(renderer, atlas, cursor, left, scale) &&
-         draw_sprite(renderer, atlas, name, left, scale);
+         (select->team ? draw_team(select, renderer, atlas, left, scale) :
+          draw_sprite(renderer, atlas, name_cell(roster[select->cursor].kind, 30.96f, 68), left, scale));
     if (select->rejected)
         ok = ok && SDL_SetRenderDrawColor(renderer, 18, 13, 10, 255) &&
              SDL_RenderDebugText(renderer, left + 350.88f * scale, 318 * scale, "Choose Akira or Wolf");
